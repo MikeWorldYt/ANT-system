@@ -9,7 +9,7 @@ import { pdfPages } from "./pdf-pages";
 import type { TreeNode } from "../../../services/ipc/types";
 
 const IMAGE = /\.(png|jpe?g|jfif|gif|webp|bmp|svg|avif)$/i;
-const VIDEO = /\.(mp4|m4v|webm|mov|ogv)$/i;
+const VIDEO = /\.(mp4|m4v|webm|mkv|mov|ogv)$/i;
 const AUDIO = /\.(mp3|wav|m4a|aac|ogg|oga|flac)$/i;
 // Sound turned on stays on for the next previews this long, then they start muted again.
 const SOUND_MS = 5 * 60 * 1000;
@@ -75,14 +75,14 @@ export function createPreviewPanel(): PreviewPanel {
       return;
     }
     if (kind === "audio") {
-      const audio = el("audio", { src: convertFileSrc(key, "fmmedia"), controls: "", preload: "auto" });
+      const audio = el("audio", { src: convertFileSrc(key, "fmmedia"), controls: "", controlslist: "nodownload noplaybackrate", preload: "auto" });
       withSound(audio);
       audio.autoplay = true;
       frame.replaceChildren(audio);
       return;
     }
     // Videos start on their own, muted unless the user recently turned the sound on.
-    const video = el("video", { src: convertFileSrc(key, "fmmedia"), controls: "", loop: "", playsinline: "", preload: "auto" });
+    const video = el("video", { src: convertFileSrc(key, "fmmedia"), controls: "", controlslist: "nodownload noplaybackrate", disablepictureinpicture: "", loop: "", playsinline: "", preload: "auto" });
     withSound(video);
     video.autoplay = true;
     frame.replaceChildren(video);
@@ -92,7 +92,7 @@ export function createPreviewPanel(): PreviewPanel {
       previewImage(n.relParts)
         .then((url) => {
           if (shownKey !== key || !url) return;
-          video.poster = url;
+          video.classList.add("side-preview-controls");
           frame.replaceChildren(el("img", { src: url, alt: n.name, draggable: "false" }), video, el("p", { class: "side-preview-note" }, "This video's codec is not installed in Windows; showing a still frame."));
         })
         .catch((e: unknown) => reportError("warning", e));

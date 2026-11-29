@@ -62,3 +62,7 @@
 .pdf-turn:disabled { opacity: 0.4; cursor: default; }
 .pdf-count { font-size: var(--fs-label); min-width: 48px; text-align: center; }
 .side-foot-app .icon-btn:last-child, .details-panel .automation-build { background: var(--tree-bg); }
+/* With no picture to decode, the video keeps only its control bar under the still frame. */
+.side-preview video.side-preview-controls { height: 40px; margin-top: 6px; background: none; }
+/* The panel is too narrow for the clock; the seek bar already shows where playback is. */
+.side-preview video:not(:fullscreen)::-webkit-media-controls-current-time-display, .side-preview video:not(:fullscreen)::-webkit-media-controls-time-remaining-display, .side-preview audio:not(:fullscreen)::-webkit-media-controls-current-time-display, .side-preview audio:not(:fullscreen)::-webkit-media-controls-time-remaining-display { display: none; }
