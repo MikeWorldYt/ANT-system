@@ -27,21 +27,22 @@ const MODES: Record<SearchMode, { placeholder: string; label: string }> = {
 const LIMIT = 50;
 const DELAY_MS = 200;
 // Walking the whole storage can be heavy, so it waits until typing has been idle this long.
-const REST_DELAY_MS = 5_000;
+const REST_DELAY_MS = 1_300;
 
-export function createSearchBar(): { element: HTMLElement; focus(mode: SearchMode): void } {
+export function createSearchBar(openAdvanced: (term: string) => void): { element: HTMLElement; focus(mode: SearchMode): void } {
   const input = textInput({
     class: "search-input",
     placeholder: "Search",
     "aria-label": "Search folders",
-    title: "Filter with in:folder and status:name, then pick a suggestion to make a chip. Ctrl+F focuses the search, Ctrl+K searches files.",
+    title: "Use filters in: status: owner:",
     role: "combobox",
     "aria-expanded": "false",
     "aria-controls": "search-results",
     "aria-haspopup": "listbox",
     "aria-autocomplete": "list",
   });
-  const field = el("div", { class: "search-field" }, input, guiIcon("search"));
+  const icon = el("button", { type: "button", class: "search-advanced", "aria-label": "Open Advanced Search", title: "Advanced Search" }, guiIcon("search"));
+  const field = el("div", { class: "search-field" }, input, icon);
   const list = el("ul", { class: "search-results", id: "search-results", role: "listbox", "aria-label": "Search results" });
   list.hidden = true;
   const live = el("div", { role: "status", "aria-live": "polite" });
@@ -57,8 +58,8 @@ export function createSearchBar(): { element: HTMLElement; focus(mode: SearchMod
   let dbCount = 0;
   let restPending = false;
   let items: Item[] = [];
-  // Index of the first slow-pass item, where the divider goes; -1 when there is none.
-  let divider = -1;
+  // Indexes where a divider goes: before the slow-pass items and before the support folders.
+  let dividers: number[] = [];
   let lastSuggest: { key: string; prefix: string; found: Suggestion[] } | null = null;
   let active = 0;
   let latest = 0;
@@ -98,7 +99,7 @@ export function createSearchBar(): { element: HTMLElement; focus(mode: SearchMod
       const li = el("li", { class: "search-hit", role: "option", id: `search-hit-${i}` }, ...icon, el("span", { class: "hit-name" }, item.label), el("span", { class: "hit-path" }, item.hint));
       if (item.parts) li.dataset.key = item.parts.join("/");
       li.addEventListener("click", item.pick);
-      return i === divider ? [el("li", { class: "search-divider", role: "separator" }), li] : [li];
+      return dividers.includes(i) ? [el("li", { class: "search-divider", role: "separator" }), li] : [li];
     });
     const notes = items.length === 0 ? ["No matches", ...extra] : extra;
     rows.push(...notes.map((text) => el("li", { class: "search-empty", role: "presentation" }, text)));
@@ -134,16 +135,23 @@ export function createSearchBar(): { element: HTMLElement; focus(mode: SearchMod
     lastSuggest = { key, prefix: partial, found };
     if (found.length === 0) return false;
     items = found.map((s) => ({ label: s.label, hint: s.hint, pick: () => pickSuggestion(key, before, s) }));
-    divider = -1;
+    // Folder suggestions list the support folders last; the divider sets them apart from the nodes.
+    const support = key === "in" ? found.findIndex((s) => isSupport(s.value.split("/"))) : -1;
+    dividers = support > 0 ? [support] : [];
     show();
     return true;
   }
+
+  const isSupport = (parts: string[]): boolean => parts.some((p) => /^(REV|RES|TPL|SS|REC)\./i.test(p));
 
   // Database matches first, then the rest of the storage below a divider, each capped at LIMIT.
   function renderHits(): void {
     const dbShown = Math.min(dbCount, LIMIT);
     const restShown = Math.min(hits.length - dbCount, LIMIT);
-    const picks = hits.map((_, at) => at).filter((at) => at < dbShown || (at >= dbCount && at < dbCount + restShown));
+    const shown = hits.map((_, at) => at).filter((at) => at < dbShown || (at >= dbCount && at < dbCount + restShown));
+    // Support folders and what sits in them go last, so the nodes the user looks for come first.
+    const [plain, support] = [shown.filter((at) => !isSupport(hits[at] ?? [])), shown.filter((at) => isSupport(hits[at] ?? []))];
+    const picks = [...plain, ...support];
     items = picks.map((at) => {
       const parts = hits[at] ?? [];
       return { label: parts[parts.length - 1] ?? "", hint: parts.slice(0, -1).join(" › "), parts, pick: () => void open(at) };
@@ -151,7 +159,8 @@ export function createSearchBar(): { element: HTMLElement; focus(mode: SearchMod
     const notes: string[] = [];
     if (dbCount > LIMIT) notes.push(`${dbCount - LIMIT} more, narrow the search`);
     if (restPending) notes.push("Searching the rest of the storage…");
-    divider = dbShown > 0 && restShown > 0 ? dbShown : -1;
+    const plainDb = plain.filter((at) => at < dbCount).length;
+    dividers = [plainDb > 0 && plainDb < plain.length ? plainDb : -1, plain.length > 0 && support.length > 0 ? plain.length : -1].filter((at) => at > 0);
     show(notes);
   }
 
@@ -164,7 +173,7 @@ export function createSearchBar(): { element: HTMLElement; focus(mode: SearchMod
       icon: hitIcon(hit.folder),
       pick: () => void openFile(hit),
     }));
-    divider = -1;
+    dividers = [];
     show(found.length > LIMIT ? [`${found.length - LIMIT} more, narrow the search`] : []);
   }
 
@@ -173,16 +182,23 @@ export function createSearchBar(): { element: HTMLElement; focus(mode: SearchMod
     const mine = latest;
     restPending = true;
     renderHits();
-    let rest: string[][] = [];
+    const known = new Set(hits.slice(0, dbCount).map((parts) => parts.join("/")));
+    hits = hits.slice(0, dbCount);
+    // Each folder shows as soon as the walk finds it; a newer query makes late ones drop.
+    const onHit = (parts: string[]): void => {
+      const key = parts.join("/");
+      if (mine !== latest || known.has(key)) return;
+      known.add(key);
+      hits.push(parts);
+      renderHits();
+    };
     try {
-      rest = await searchDisk(queryText());
+      await searchDisk(queryText(), onHit);
     } catch (e) {
       if (mine === latest) reportError("error", e);
     }
     if (mine !== latest) return;
     restPending = false;
-    const known = new Set(hits.slice(0, dbCount).map((parts) => parts.join("/")));
-    hits = [...hits.slice(0, dbCount), ...rest.filter((parts) => !known.has(parts.join("/")))];
     renderHits();
   }
 
@@ -198,6 +214,8 @@ export function createSearchBar(): { element: HTMLElement; focus(mode: SearchMod
     try {
       const token = splitToken(input.value);
       if (token && (await suggest(token.key, token.before, token.partial, mine))) return;
+      // A filter with no value yet waits for one instead of searching without it.
+      if (token && !token.partial) return close();
       if (mode === "files") return await runFiles(mine);
       const found = await searchNodes(queryText());
       if (mine !== latest) return;
@@ -279,16 +297,32 @@ export function createSearchBar(): { element: HTMLElement; focus(mode: SearchMod
     focused = true;
     sync();
     // Data may have changed while the box was closed, so the query runs again instead of showing old hits.
-    if (input.value.trim() || chips.length > 0) void run();
+    if (list.hidden && (input.value.trim() || chips.length > 0)) void run();
   });
   installSearchDrag(list, close);
   // Mousedown on a hit would blur the input first and close the list before the click lands.
   list.addEventListener("mousedown", (ev) => ev.preventDefault());
   input.addEventListener("blur", () => {
+    // Switching to another window keeps the hits and the storage walk; focus comes back to the box with the window.
+    if (!document.hasFocus()) return;
     focused = false;
     close();
     if (input.value === "" && chips.length === 0) setMode("folders");
     sync();
+  });
+  // The icon carries what is typed into the Advanced Search tab, which searches files too.
+  icon.addEventListener("click", (ev) => {
+    if (element.classList.contains("collapsed")) return;
+    ev.stopPropagation();
+    const term = queryText();
+    window.clearTimeout(timer);
+    window.clearTimeout(restTimer);
+    latest++;
+    input.value = "";
+    chips.length = 0;
+    redraw();
+    close();
+    openAdvanced(term);
   });
   field.addEventListener("click", () => {
     if (element.classList.contains("collapsed")) input.focus();

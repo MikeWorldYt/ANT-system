@@ -1,4 +1,4 @@
-// Search query syntax: `in:200.WORK client:Mike status: in-progress plain words`.
+// Search query syntax: `in:200.WORK exclude:node_modules client:Mike status: in-progress plain words`.
 use crate::domain::config::OWNER_KEYS;
 
 // The project owner can be searched by any of these names.
@@ -7,9 +7,9 @@ pub fn canonical_key(key: &str) -> String {
     if OWNER_KEYS.contains(&key.as_str()) { OWNER_KEYS[0].to_string() } else { key }
 }
 
-// `in` completes folders rather than a field, so it is not folded into a field name.
+// `in` and `exclude` complete folders rather than a field, so they are not folded into a field name.
 pub fn suggest_key(key: &str) -> String {
-    if key.eq_ignore_ascii_case("in") { "in".to_string() } else { canonical_key(key) }
+    if key.eq_ignore_ascii_case("in") || key.eq_ignore_ascii_case("exclude") { "in".to_string() } else { canonical_key(key) }
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -17,6 +17,31 @@ pub struct Query {
     pub scope: Option<String>,
     pub filters: Vec<(String, String)>,
     pub text: Vec<String>,
+    pub exclude: Vec<String>,
+}
+
+impl Query {
+    // A path scope rules out every folder that is neither above it nor inside it, so a walk never enters them.
+    pub fn outside_scope(&self, parts: &[String]) -> bool {
+        let Some(scope) = &self.scope else { return false };
+        let path = scope.trim_matches('/').to_ascii_lowercase();
+        if !scope.starts_with('/') && !path.contains('/') {
+            return false;
+        }
+        let joined = parts.join("/").to_ascii_lowercase();
+        !(joined == path || joined.starts_with(&format!("{path}/")) || path.starts_with(&format!("{joined}/")))
+    }
+
+    // A leading slash excludes that exact path and what is under it; a bare term excludes anything with a folder or name holding it.
+    pub fn excludes(&self, parts: &[String]) -> bool {
+        self.exclude.iter().any(|e| match e.strip_prefix('/') {
+            Some(path) => {
+                let (path, joined) = (path.trim_end_matches('/').to_ascii_lowercase(), parts.join("/").to_ascii_lowercase());
+                joined == path || joined.starts_with(&format!("{path}/"))
+            }
+            None => parts.iter().any(|p| p.to_ascii_lowercase().contains(&e.to_ascii_lowercase())),
+        })
+    }
 }
 
 pub fn parse_query(input: &str) -> Query {
@@ -33,6 +58,8 @@ pub fn parse_query(input: &str) -> Query {
                 }
                 if key.eq_ignore_ascii_case("in") {
                     query.scope = Some(value);
+                } else if key.eq_ignore_ascii_case("exclude") {
+                    query.exclude.push(value);
                 } else {
                     query.filters.push((canonical_key(key), value));
                 }
@@ -104,5 +131,15 @@ mod tests {
         let q = parse_query("Status:Hold in:");
         assert_eq!(q.filters, [pair("status", "Hold")]);
         assert_eq!(q.scope, None);
+    }
+
+    #[test]
+    fn exclude_drops_a_path_or_any_part_holding_a_term() {
+        let q = parse_query(r#"exclude:"/300.PRESENCE/01.Web" exclude:node_modules map"#);
+        assert_eq!(q.text, ["map"]);
+        let parts = |p: &str| p.split('/').map(str::to_string).collect::<Vec<_>>();
+        assert!(q.excludes(&parts("300.PRESENCE/01.Web/map")));
+        assert!(q.excludes(&parts("100.A/app/Node_Modules/map")));
+        assert!(!q.excludes(&parts("300.PRESENCE/01.Website/map")));
     }
 }

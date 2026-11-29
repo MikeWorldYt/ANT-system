@@ -47,7 +47,7 @@ interface State {
   via: string | null;
 }
 
-export type VirtualId = "favorites" | "downloads" | "review" | "board" | "documents" | "pictures" | "music" | "videos" | "desktop";
+export type VirtualId = "favorites" | "downloads" | "review" | "board" | "search" | "documents" | "pictures" | "music" | "videos" | "desktop";
 
 // The entries that list a native folder, by the root marker of their paths.
 const SYSTEM_VIRTUALS: Partial<Record<VirtualId, string>> = { downloads: DOWNLOADS_ROOT, documents: SYSTEM_ROOTS[0], pictures: SYSTEM_ROOTS[1], music: SYSTEM_ROOTS[2], videos: SYSTEM_ROOTS[3], desktop: SYSTEM_ROOTS[4] };
@@ -342,10 +342,12 @@ export function setBoardCategory(name: string | null): void {
   notify();
 }
 
-export const sortOf = (columnKey: string): ColumnSort => state.sorts[columnKey] ?? DEFAULT_SORT;
+// Search hits come from all over the storage and have no track between them, so they sort by name until the user picks another.
+export const SEARCH_SORT_KEY = "search";
+export const sortOf = (columnKey: string): ColumnSort => state.sorts[columnKey] ?? (columnKey === SEARCH_SORT_KEY ? { by: "name", dir: "asc" } : DEFAULT_SORT);
 
 // The column the selection stands in, or the first one when nothing is selected.
-export const activeColumnKey = (): string => state.selectedKey?.split("/").slice(0, -1).join("/") ?? virtualRoot(state.virtual) ?? "";
+export const activeColumnKey = (): string => (state.virtual === "search" ? SEARCH_SORT_KEY : null) ?? state.selectedKey?.split("/").slice(0, -1).join("/") ?? virtualRoot(state.virtual) ?? "";
 
 export function setColumnSort(columnKey: string, patch: Partial<ColumnSort>): void {
   state.sorts[columnKey] = { ...sortOf(columnKey), ...patch };

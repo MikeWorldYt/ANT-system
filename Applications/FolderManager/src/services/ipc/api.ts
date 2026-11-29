@@ -1,5 +1,5 @@
 // Single IPC surface: the only module that calls invoke.
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { inSystem, isFmError } from "./types";
 import { hiddenItemsShown } from "../store/view-prefs";
 import type {
@@ -222,7 +222,11 @@ export const listWorknodes = () => call<string[][]>("list_worknodes");
 export const canUndoProjectSort = () => call<boolean>("can_undo_project_sort");
 export const undoProjectSort = () => call<Mutation>("undo_project_sort");
 export const setBoard = (cards: BoardCard[]) => call<Mutation>("set_board", { cards });
-export const searchDisk = (query: string) => call<string[][]>("search_disk", { query });
+export function searchDisk(query: string, onHit: (parts: string[]) => void): Promise<void> {
+  const channel = new Channel<string[]>();
+  channel.onmessage = onHit;
+  return call<void>("search_disk", { query, onHit: channel });
+}
 export interface FileHit {
   folder: string[];
   name: string;
@@ -233,7 +237,7 @@ export interface Suggestion {
   label: string;
   hint: string;
 }
-export const suggestSearch = (key: string, prefix: string) => call<Suggestion[]>("suggest_search", { key, prefix });
+export const suggestSearch = (key: string, prefix: string, within?: string) => call<Suggestion[]>("suggest_search", { key, prefix, within: within ?? null });
 export interface UpdateInfo {
   current: string;
   latest: string;

@@ -11,6 +11,7 @@ import { parkBatch, unparkBatch, type ParkedBatch } from "./automations/batch";
 import { parkReplay, unparkReplay, type ParkedReplay } from "./automations/batch-replay";
 import type { ViewSwitcher } from "./view-switch";
 import { findNode, isVirtualShown, keyOf, leaveVirtual, notify, state } from "../services/store/state";
+import { createSearch, currentSearch, searchTerm, showSearch, type SearchJob } from "../services/store/advanced-search";
 
 export interface Trail {
   history: Place[];
@@ -31,6 +32,7 @@ interface Tab {
   split: Split | null;
   batch?: ParkedBatch | null;
   replay?: ParkedReplay | null;
+  search?: SearchJob | null;
   // The folder the view shows, which differs from the selection; undefined when the view has no single folder.
   shown?: string | null;
 }
@@ -136,6 +138,7 @@ function capture(): void {
   tab.split = currentSplit();
   tab.batch = parkBatch();
   tab.replay = parkReplay();
+  tab.search = tab.place.virtual === "search" ? currentSearch() : null;
 }
 
 async function activate(index: number): Promise<void> {
@@ -155,6 +158,7 @@ async function activate(index: number): Promise<void> {
   views?.switchTo(tab.view);
   unparkReplay(tab.replay ?? null);
   tab.replay = null;
+  showSearch(tab.search);
   // A tab from an older save has no shown folder, so it shows the one around its selection.
   state.showing = tab.shown !== undefined ? tab.shown : tab.place.virtual === null && tab.place.key !== null ? (tab.place.key.split("/").slice(0, -1).join("/") || null) : undefined;
   state.entering = null;
@@ -191,6 +195,16 @@ export function openTab(parts?: string[]): Promise<void> {
     state.entering = place.key;
     leaveVirtual();
   }
+  return activate(tabs.length - 1);
+}
+
+// The Advanced Search opens in its own tab, on the term given or on an empty search box.
+export function openSearchTab(term: string): Promise<void> {
+  if (moving) return Promise.resolve();
+  capture();
+  const tab = newTab({ virtual: "search", via: null, key: null }, new Set(), "details");
+  tab.search = createSearch(term);
+  tabs.push(tab);
   return activate(tabs.length - 1);
 }
 
@@ -240,6 +254,8 @@ export function joinTab(index: number): void {
   fillOther(tab.place, tab.expanded, tab.trail, tab.view);
 }
 
+const searchLabel = (term: string): string => (term ? `Advanced Search: ${term}` : "Advanced Search");
+
 // Tabs are narrow, so the id prefix ("01.", "PR.051_") gives way to the title; the tooltip keeps the full name.
 const withoutId = (name: string): string => name.replace(/^(?:[A-Za-z]{2,4}\.)?\d+[._]/, "") || name;
 
@@ -259,12 +275,14 @@ export function labelOf(place: Place, shown?: string | null): string {
     if (folder.length > 0) return folder[folder.length - 1] ?? "";
     return rootName(state.tree?.root);
   }
+  if (place.virtual === "search") return searchLabel(searchTerm());
   return VIRTUAL_ENTRIES.find((e) => e.id === place.virtual)?.label ?? rootName(state.tree?.root);
 }
 
 export const tabViews = (): TabView[] =>
   tabs.map((t, i) => {
-    const label = withoutId(labelOf(t.place, t.shown));
+    // A search tab in the background names its own term, not the open one.
+    const label = t.place.virtual === "search" && i !== active ? searchLabel(t.search?.term ?? "") : withoutId(labelOf(t.place, t.shown));
     const s = t.split;
     const other = s === null || s.empty ? "" : withoutId(labelOf({ virtual: s.other.virtual, via: s.other.via, key: s.other.selectedKey }));
     const halves: [string, string] | null = s === null ? null : s.right ? [other, label] : [label, other];

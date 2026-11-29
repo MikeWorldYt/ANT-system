@@ -13,13 +13,14 @@ import { installMarquee } from "../../hooks/marquee";
 import { refocusSelection } from "../../hooks/focus-return";
 import { trackPasteTarget } from "../../hooks/paste-target";
 import { bindPanes, focusedViews } from "../../hooks/split";
-import { bindTabs } from "../../hooks/tabs";
+import { bindTabs, openSearchTab } from "../../hooks/tabs";
 import { createViewSwitcher, rememberView } from "../../hooks/view-switch";
 import { openFolder } from "../../hooks/path-actions";
 import { keyOf, selectedNode, state } from "../../services/store/state";
 import { openSettings } from "./settings";
 import { createBatchView } from "./views/batch-view";
 import { createBoardView } from "./views/board-view";
+import { createAdvancedSearchView } from "./views/advanced-search-view";
 import { createSplitOverlay } from "./split-overlay";
 import { createColumnsView } from "./views/columns-view";
 import { createCardsView, createDetailsView, createGridView, createListView } from "./views/grid-view";
@@ -64,7 +65,7 @@ export function createMainWindow(app: HTMLElement) {
   bindTabs(navigator, views);
   const splitOverlay = createSplitOverlay(panes, host, rightHost);
   const tabBar = createTabBar();
-  const search = createSearchBar();
+  const search = createSearchBar((term) => void openSearchTab(term));
   navigator.element.prepend(...toolbar.navLead);
   navigator.element.append(search.element, ...toolbar.trailing);
   const openSelected = () => {
@@ -74,11 +75,14 @@ export function createMainWindow(app: HTMLElement) {
   const panel = createSidePanel({ openSelected, openSettings: (pageId) => void openSettings(pageId) });
   // The board stands beside the views, outside the host, so their drag, drop and marquee never reach its cards.
   const board = createBoardView(panes, panel.editDetails);
+  const advanced = createAdvancedSearchView();
+  // The Advanced Search box sits above the views, which list its results.
+  const stage = el("div", { class: "stage" }, advanced.element, panes);
   const batchViews = [createBatchView(panes, false), createBatchView(panes, true)];
   const batch = { render: () => batchViews.forEach((b) => b.render()) };
-  const main = el("main", { class: "app-main" }, nav.element, nav.handle, panes, board.element, ...batchViews.map((b) => b.element), ...panel.elements);
+  const main = el("main", { class: "app-main" }, nav.element, nav.handle, stage, board.element, ...batchViews.map((b) => b.element), ...panel.elements);
   app.append(tabBar.element, navigator.element, main, createStatusLine());
   installContextMenu(panes, () => views.current().focus(), viewPicker);
   installNavMenu(nav.element, () => nav.element.querySelector<HTMLElement>(".tree")?.focus({ preventScroll: true }));
-  return { views, toolbar, navigator, tabBar, splitOverlay, search, panel, board, batch, nav, openSelected };
+  return { views, toolbar, navigator, tabBar, splitOverlay, search, panel, board, advanced, batch, nav, openSelected };
 }

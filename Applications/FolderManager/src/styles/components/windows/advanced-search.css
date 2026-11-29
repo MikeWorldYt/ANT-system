@@ -1,0 +1,13 @@
+/* Advanced Search: a centered box before the first search, then a bar above the views that list its results. */
+.adv-search { flex: none; display: flex; justify-content: center; padding: 8px 16px 0; }
+.adv-search[hidden] { display: none; }
+.adv-search.start { flex: 1; align-items: center; background: var(--tree-bg); border-radius: var(--radius-md); }
+.adv-form { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 640px; }
+.adv-box { position: relative; flex: 1; min-width: 0; }
+.adv-field { display: flex; align-items: center; gap: 4px; padding: 0 8px; background: var(--field-bg); border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+.adv-field:focus-within { border-color: var(--button); box-shadow: 0 0 0 1px var(--button); }
+.adv-input { flex: 1; min-width: 60px; padding: 8px 6px; font: inherit; color: var(--text); background: transparent; border: 0; outline: none; }
+.adv-suggest { left: 12px; right: auto; max-width: 520px; }
+.adv-submit { padding-inline: 16px; border-radius: 999px; }
+.adv-status { color: var(--muted); font-size: var(--fs-caption); white-space: nowrap; }
+.adv-status:empty { display: none; }

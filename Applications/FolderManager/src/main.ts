@@ -14,7 +14,7 @@ import { handleFileDrag } from "./hooks/file-drop";
 import { answerAgent } from "./hooks/agent-ui";
 import { installShortcuts } from "./hooks/shortcuts";
 import { isRenderingOther, renderOther } from "./hooks/split";
-import { closeTab, nextTab, openTab, syncTabs } from "./hooks/tabs";
+import { closeTab, nextTab, openSearchTab, openTab, syncTabs } from "./hooks/tabs";
 import { restoreFocus, trackFieldFocus } from "./hooks/focus-return";
 import { checkForUpdates } from "./hooks/updates";
 import { startBackups } from "./hooks/backups";
@@ -30,11 +30,11 @@ import { onTourStart } from "./components/organisms/tour/onboarding-tour";
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) throw new Error("Missing #app mount point");
 
-const { views, toolbar, navigator, tabBar, splitOverlay, search, panel, board, batch, nav, openSelected } = createMainWindow(app);
+const { views, toolbar, navigator, tabBar, splitOverlay, search, panel, board, advanced, batch, nav, openSelected } = createMainWindow(app);
 bindReplay({ viewChanged: () => toolbar.render() });
 installShortcuts({
   focusSearch: () => search.focus("folders"),
-  searchFiles: () => search.focus("files"),
+  searchFiles: () => void openSearchTab(""),
   editPath: navigator.editPath,
   openSettings: () => void openSettings(),
   goUp: navigator.goUp,
@@ -80,6 +80,9 @@ subscribe(() => {
   nav.render();
   renderOther();
   board.render();
+  advanced.render();
+  // The Advanced Search tab shows its own results, so the search bar steps aside there.
+  search.element.hidden = state.virtual === "search";
   batch.render();
   panel.render();
   rememberSelection();

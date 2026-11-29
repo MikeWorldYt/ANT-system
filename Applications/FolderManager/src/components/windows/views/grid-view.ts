@@ -10,7 +10,7 @@ import { nodeToggle } from "../../atoms/node-toggle";
 import { sortedForColumns } from "../../../services/store/sort";
 import { expand } from "../../../hooks/ops";
 import { isManagedFolder, manageBox, manageHeader, managedNodes, manageSnapshot, sameManage, type ManageSnapshot } from "../../molecules/manage-row";
-import { findNode, keyOf, listed, select, selectedNode, notify, sortOf, startEdit, state, virtualRoot, type VirtualId } from "../../../services/store/state";
+import { findNode, keyOf, listed, select, selectedNode, notify, SEARCH_SORT_KEY, sortOf, startEdit, state, virtualRoot, type VirtualId } from "../../../services/store/state";
 import { virtualNodes } from "../../../services/store/virtual";
 import { isMainCategory } from "../../../services/store/node-info";
 import { openVirtual } from "../../../hooks/virtual-nav";
@@ -19,6 +19,7 @@ import { entryType, openEntry, placeEntries, rootEntries, virtualEntries, type V
 import { markNodeItem, onItemClick, openOnDouble } from "../../molecules/node-item";
 import type { TreeNode } from "../../../services/ipc/types";
 import { openFolder } from "../../../hooks/path-actions";
+import { openTab } from "../../../hooks/tabs";
 import { isTemplatesHome, newTemplateItem } from "../../molecules/new-template-item";
 import type { ViewMode } from "./view-mode";
 import { requestFolderSizes } from "../../../hooks/folder-sizes";
@@ -117,6 +118,11 @@ function createFolderView(id: string, label: string, rootClass: string, detail?:
 
   function enter(n: TreeNode): void {
     if (n.file) return;
+    // Opening a hit in place would leave the search, so it opens in its own tab.
+    if (state.virtual === "search" && folder === null) {
+      void openTab(n.relParts);
+      return;
+    }
     folder = keyOf(n.relParts);
     select(n.relParts);
   }
@@ -265,7 +271,7 @@ ${item.title}`;
       const open = folderNode();
       const empty = nodes.length === 0 && open !== null && open.children !== null;
       const legend = listing && nodes.length === 0 ? listing.empty : empty ? "Empty" : null;
-      const columnKey = folder ?? virtualRoot(state.virtual) ?? "";
+      const columnKey = folder ?? virtualRoot(state.virtual) ?? (state.virtual === "search" ? SEARCH_SORT_KEY : "");
       if (columns) root.style.setProperty("--detail-cols", detailTemplate(columnKey));
       const header = [...(isManagedFolder(folder ?? "") ? [manageHeader("manage-bar")] : []), ...(columns ? [detailsHeader(columnKey)] : [])];
       const entryOptions = { tabbable: entryTabbable, mark: markEntry };

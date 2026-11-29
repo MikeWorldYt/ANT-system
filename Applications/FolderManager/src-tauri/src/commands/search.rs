@@ -1,4 +1,5 @@
 // Search commands, answered from the index in ant.db; the slow pass walks the folders on disk.
+use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
 
 use super::{off_thread, run_unlocked};
@@ -30,10 +31,15 @@ pub async fn list_worknodes(app: AppHandle) -> R<Vec<Vec<String>>> {
 
 // Runs off the storage lock: a broad walk must not hold up edits.
 #[tauri::command]
-pub async fn search_disk(app: AppHandle, query: String) -> R<Vec<Vec<String>>> {
+pub async fn search_disk(app: AppHandle, query: String, on_hit: Channel<Vec<String>>) -> R<()> {
     off_thread(move || {
         let root = app.state::<Storage>().root()?;
-        disk_search::search_disk(&root, &parse_query(&query))
+        disk_search::search_disk_each(&root, &parse_query(&query), |parts| {
+            // A closed window stops listening; the walk simply finishes unheard.
+            if let Err(e) = on_hit.send(parts.to_vec()) {
+                eprintln!("Could not send a disk search hit: {e}");
+            }
+        })
     })
     .await?
 }
@@ -49,6 +55,6 @@ pub async fn search_files(app: AppHandle, query: String) -> R<Vec<FileHit>> {
 }
 
 #[tauri::command]
-pub async fn suggest_search(app: AppHandle, key: String, prefix: String) -> R<Vec<Suggestion>> {
-    run_unlocked(app, move |storage, _| storage.with_reader(|store| store.suggest(&suggest_key(&key), &prefix))).await
+pub async fn suggest_search(app: AppHandle, key: String, prefix: String, within: Option<String>) -> R<Vec<Suggestion>> {
+    run_unlocked(app, move |storage, _| storage.with_reader(|store| store.suggest(&suggest_key(&key), &prefix, within.as_deref()))).await
 }

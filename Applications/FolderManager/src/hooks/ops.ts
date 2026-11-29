@@ -251,6 +251,10 @@ export async function relistLevels(folders: string[][] | null): Promise<void> {
     const added = await relist(folders ?? visibleLevels(), folders !== null);
     const shownRoot = virtualRoot(state.virtual);
     if (folders === null && shownRoot !== null) await relistSystem(shownRoot);
+    if (state.virtual === "search") {
+      await loadVirtual();
+      notify();
+    }
     if (added && folders !== null) {
       void runIntake(reload);
       void checkRootFolders(resolveInvalid, deleteInvalid);

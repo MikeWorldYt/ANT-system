@@ -22,15 +22,23 @@ pub struct FileHit {
 }
 
 pub fn search_disk(root: &Path, query: &Query) -> R<Vec<Vec<String>>> {
-    let data = tree_store::load(root)?;
     let mut found = Vec::new();
-    visit(root, &mut Vec::new(), &data, &mut |folder, parts| {
-        if matches(folder, parts, query) {
-            found.push(parts.to_vec());
-        }
-        found.len() >= CAP
-    })?;
+    search_disk_each(root, query, |parts| found.push(parts.to_vec()))?;
     Ok(found)
+}
+
+// Hands each match over as soon as the walk reaches it, so a caller can show it before the walk ends.
+pub fn search_disk_each(root: &Path, query: &Query, mut on_hit: impl FnMut(&[String])) -> R<()> {
+    let data = tree_store::load(root)?;
+    let mut count = 0;
+    visit(root, &mut Vec::new(), &data, query, &mut |folder, parts| {
+        if matches(folder, parts, query) {
+            on_hit(parts);
+            count += 1;
+        }
+        count >= CAP
+    })?;
+    Ok(())
 }
 
 // A file search needs words: filters and scope alone only narrow which folders are read.
@@ -41,7 +49,7 @@ pub fn search_files(root: &Path, query: &Query) -> R<Vec<FileHit>> {
     }
     let data = tree_store::load(root)?;
     let mut failure = None;
-    visit(root, &mut Vec::new(), &data, &mut |folder, parts| {
+    visit(root, &mut Vec::new(), &data, query, &mut |folder, parts| {
         if in_query(folder, parts, query) {
             match list_files(folder) {
                 Ok(names) => found.extend(
@@ -62,16 +70,16 @@ pub fn search_files(root: &Path, query: &Query) -> R<Vec<FileHit>> {
 }
 
 // Visits every folder that is not hidden, parents first; `stop` returning true ends the walk.
-fn visit(dir: &Path, parts: &mut Vec<String>, data: &Mapping, stop: &mut dyn FnMut(&Path, &[String]) -> bool) -> R<bool> {
+fn visit(dir: &Path, parts: &mut Vec<String>, data: &Mapping, query: &Query, stop: &mut dyn FnMut(&Path, &[String]) -> bool) -> R<bool> {
     for name in list_subdirs(dir)? {
         let folder = dir.join(&name);
         parts.push(name);
-        // A hidden folder is neither matched nor read.
-        if get_node(data, parts).is_some_and(|node| flags_in(node).iter().any(|f| f == HIDDEN_FLAG)) {
+        // A hidden, excluded or out-of-scope folder is neither matched nor read.
+        if query.excludes(parts) || query.outside_scope(parts) || get_node(data, parts).is_some_and(|node| flags_in(node).iter().any(|f| f == HIDDEN_FLAG)) {
             parts.pop();
             continue;
         }
-        let done = stop(&folder, parts) || visit(&folder, parts, data, stop)?;
+        let done = stop(&folder, parts) || visit(&folder, parts, data, query, stop)?;
         parts.pop();
         if done {
             return Ok(true);
