@@ -32,7 +32,8 @@ pub fn search_disk_each(root: &Path, query: &Query, mut on_hit: impl FnMut(&[Str
     let data = tree_store::load(root)?;
     let mut count = 0;
     visit(root, &mut Vec::new(), &data, query, &mut |folder, parts| {
-        if matches(folder, parts, query) {
+        let kind = || get_node(&data, parts).and_then(|node| node.get("type")).and_then(serde_yaml::Value::as_str);
+        if matches(folder, parts, query) && query.extra.type_ok(kind()) {
             on_hit(parts);
             count += 1;
         }
@@ -41,20 +42,18 @@ pub fn search_disk_each(root: &Path, query: &Query, mut on_hit: impl FnMut(&[Str
     Ok(())
 }
 
-// A file search needs words: filters and scope alone only narrow which folders are read.
+// A file search needs words, an extension or a file filter: scope and info filters alone only narrow which folders are read.
 pub fn search_files(root: &Path, query: &Query) -> R<Vec<FileHit>> {
     let mut found = Vec::new();
-    if query.text.is_empty() {
+    if query.extra.folders_only() || (query.text.is_empty() && query.exts.is_empty() && !query.extra.picks_files()) {
         return Ok(found);
     }
     let data = tree_store::load(root)?;
     let mut failure = None;
     visit(root, &mut Vec::new(), &data, query, &mut |folder, parts| {
-        if in_query(folder, parts, query) {
+        if in_query(folder, parts, query) && query.extra.depth_ok(query.levels(parts) + 1) {
             match list_files(folder) {
-                Ok(names) => found.extend(
-                    names.into_iter().filter(|name| query.text.iter().all(|word| contains(name, word))).map(|name| FileHit { folder: parts.to_vec(), name }),
-                ),
+                Ok(names) => found.extend(names.into_iter().filter(|name| file_matches(folder, name, query)).map(|name| FileHit { folder: parts.to_vec(), name })),
                 Err(e) => failure = Some(e),
             }
         }
@@ -75,7 +74,7 @@ fn visit(dir: &Path, parts: &mut Vec<String>, data: &Mapping, query: &Query, sto
         let folder = dir.join(&name);
         parts.push(name);
         // A hidden, excluded or out-of-scope folder is neither matched nor read.
-        if query.excludes(parts) || query.outside_scope(parts) || get_node(data, parts).is_some_and(|node| flags_in(node).iter().any(|f| f == HIDDEN_FLAG)) {
+        if query.excludes(parts) || query.outside_scope(parts) || !query.extra.depth_ok(query.levels(parts)) || get_node(data, parts).is_some_and(|node| flags_in(node).iter().any(|f| f == HIDDEN_FLAG)) {
             parts.pop();
             continue;
         }
@@ -109,7 +108,19 @@ fn list_files(dir: &Path) -> R<Vec<String>> {
 
 fn matches(folder: &Path, parts: &[String], query: &Query) -> bool {
     let name = parts.last().map_or("", String::as_str);
-    in_query(folder, parts, query) && query.text.iter().all(|word| contains(name, word))
+    !query.wants_files_only()
+        && query.extra.name_ok(name)
+        && in_query(folder, parts, query)
+        && query.text.iter().all(|word| contains(name, word))
+        && (!query.extra.has_dates() || std::fs::metadata(folder).is_ok_and(|m| query.extra.meta_ok(&m, false)))
+}
+
+// Metadata is read last, only for names that already match, since it costs a call per file.
+fn file_matches(folder: &Path, name: &str, query: &Query) -> bool {
+    query.ext_matches(name)
+        && query.extra.name_ok(name)
+        && query.text.iter().all(|word| contains(name, word))
+        && (!query.extra.needs_meta() || std::fs::metadata(folder.join(name)).is_ok_and(|m| query.extra.meta_ok(&m, true)))
 }
 
 // The folder's place and info decide whether it, or the files inside it, can match.

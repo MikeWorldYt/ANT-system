@@ -78,6 +78,10 @@ impl Store {
 
     // Filters are substring matches, case-insensitive for ASCII; the scope is a path prefix.
     pub fn search(&self, query: &Query) -> R<Vec<Vec<String>>> {
+        // The index holds no sizes or dates, so those searches come from the disk walk alone.
+        if query.wants_files_only() || query.extra.has_dates() {
+            return Ok(Vec::new());
+        }
         let mut sql = String::from("SELECT path FROM node_fields WHERE key = 'name'");
         let mut args: Vec<String> = Vec::new();
         if let Some(scope) = &query.scope {
@@ -99,6 +103,11 @@ impl Store {
                 args.push(format!("%. {scope}%"));
             }
         }
+        if let Some(base) = query.extra.type_base() {
+            sql.push_str(" AND EXISTS (SELECT 1 FROM node_fields t WHERE t.path = node_fields.path AND t.key = 'type' AND (t.value = ? OR t.value LIKE ?))");
+            args.push(base.to_string());
+            args.push(format!("{base}-%"));
+        }
         for (key, value) in &query.filters {
             sql.push_str(" AND EXISTS (SELECT 1 FROM node_fields f WHERE f.path = node_fields.path AND f.key = ? AND f.value LIKE ? ESCAPE '\\')");
             args.push(key.clone());
@@ -117,7 +126,7 @@ impl Store {
         let mut stmt = self.conn.prepare(&sql).map_err(fail)?;
         let rows = stmt.query_map(rusqlite::params_from_iter(args.iter()), |r| r.get::<_, String>(0)).map_err(fail)?;
         let paths: Vec<Vec<String>> = rows.map(|r| r.map(|p| p.split('/').map(str::to_string).collect()).map_err(fail)).collect::<R<_>>()?;
-        Ok(paths.into_iter().filter(|p| !query.excludes(p)).collect())
+        Ok(paths.into_iter().filter(|p| !query.excludes(p) && query.extra.depth_ok(query.levels(p)) && query.extra.name_ok(p.last().map_or("", String::as_str))).collect())
     }
 
     // Completions for `key:` while typing; `in` completes folders, any other key completes its known values.

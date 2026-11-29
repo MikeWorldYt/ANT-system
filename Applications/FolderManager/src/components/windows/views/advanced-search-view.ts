@@ -8,7 +8,7 @@ import { startSearch } from "../../../hooks/advanced-search";
 import { notify, state } from "../../../services/store/state";
 
 export function createAdvancedSearchView(): { element: HTMLElement; render(): void } {
-  const input = textInput({ class: "adv-input", placeholder: "Search folders and files", "aria-label": "Advanced search", title: "Use filters in: status: owner:", role: "combobox", "aria-expanded": "false", "aria-controls": "adv-suggest", "aria-autocomplete": "list" });
+  const input = textInput({ class: "adv-input", placeholder: "Search folders and files", "aria-label": "Advanced search", title: "Filters: in: exclude: ext: kind: type: size: modified: created: name: depth: status: owner:", role: "combobox", "aria-expanded": "false", "aria-controls": "adv-suggest", "aria-autocomplete": "list" });
   const field = el("div", { class: "adv-field" }, input);
   const list = el("ul", { class: "search-results adv-suggest", id: "adv-suggest", role: "listbox", "aria-label": "Filter suggestions" });
   const filters = attachFilterSuggest(field, input, list);

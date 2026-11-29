@@ -24,12 +24,21 @@ export function splitToken(value: string): { before: string; key: string; partia
   return m ? { before: value.slice(0, m.index), key: (m[1] ?? "").toLowerCase(), partial: (m[2] ?? "").trimEnd() } : null;
 }
 
+// Keys that take several values, typed one after another with commas.
+export const LISTS = ["exclude", "ext", "kind"];
+
+// Values of one list key typed in a row share a chip, and its × removes them all.
 export function renderChips(field: HTMLElement, input: HTMLElement, chips: Chip[], onChange: () => void): void {
   field.querySelectorAll(".search-chip").forEach((c) => c.remove());
-  chips.forEach((chip, i) => {
+  chips.forEach((first, i) => {
+    const listed = LISTS.includes(first.key);
+    if (listed && chips[i - 1]?.key === first.key) return;
+    let end = i + 1;
+    while (listed && chips[end]?.key === first.key) end++;
+    const chip = { ...first, label: chips.slice(i, end).map((c) => c.label).join(", ") };
     const remove = el("button", { type: "button", class: "chip-x", "aria-label": `Remove ${chip.key ? `${chip.key}: ` : ""}${chip.label}`, tabindex: "-1" }, "×");
     remove.addEventListener("click", () => {
-      chips.splice(i, 1);
+      chips.splice(i, end - i);
       renderChips(field, input, chips, onChange);
       onChange();
     });

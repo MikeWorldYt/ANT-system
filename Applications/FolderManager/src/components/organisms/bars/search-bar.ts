@@ -5,6 +5,7 @@ import { guiIcon } from "../../atoms/gui-icons";
 import { findNode, reveal } from "../../../services/store/state";
 import { setStatus, reportError } from "./status-line";
 import { chipQuery, renderChips, splitToken, type Chip } from "../../molecules/search-chips";
+import { attachFilterGhost } from "../../molecules/filter-ghost";
 import { plural } from "../../../services/plural";
 import { textInput } from "../../atoms/text-input";
 import { hitIcon, installSearchDrag } from "../../../hooks/search-drag";
@@ -34,7 +35,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     class: "search-input",
     placeholder: "Search",
     "aria-label": "Search folders",
-    title: "Use filters in: status: owner:",
+    title: "Use filters in: exclude: name: depth: status: owner:",
     role: "combobox",
     "aria-expanded": "false",
     "aria-controls": "search-results",
@@ -43,6 +44,8 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
   });
   const icon = el("button", { type: "button", class: "search-advanced", "aria-label": "Open Advanced Search", title: "Advanced Search" }, guiIcon("search"));
   const field = el("div", { class: "search-field" }, input, icon);
+  // The bar searches folders, so it completes only the filters that narrow folders.
+  attachFilterGhost(field, input, ["in", "exclude", "name", "depth", "status", "owner"], () => void run());
   const list = el("ul", { class: "search-results", id: "search-results", role: "listbox", "aria-label": "Search results" });
   list.hidden = true;
   const live = el("div", { role: "status", "aria-live": "polite" });

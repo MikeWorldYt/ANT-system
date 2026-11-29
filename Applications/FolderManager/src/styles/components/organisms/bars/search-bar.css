@@ -8,7 +8,7 @@
 .search-box.collapsed .search-input { flex: none; width: 0; min-width: 0; padding: 0; opacity: 0; }
 .search-field {
   display: flex; align-items: center; gap: 4px; min-height: 32px; padding: 2px 8px; background: var(--input-bg);
-  border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden;
+  border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; position: relative;
 }
 .search-field .gui-icon { flex: none; width: 16px; height: 16px; color: var(--disabled-text); }
 .search-field:focus-within { border-color: var(--button); box-shadow: 0 0 0 1px var(--button); }

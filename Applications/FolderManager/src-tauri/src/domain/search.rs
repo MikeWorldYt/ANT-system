@@ -1,5 +1,6 @@
-// Search query syntax: `in:200.WORK exclude:node_modules client:Mike status: in-progress plain words`.
+// Search query syntax: `in:200.WORK exclude:node_modules ext:jpg client:Mike status: in-progress plain words`.
 use crate::domain::config::OWNER_KEYS;
+use crate::domain::search_filters::{kind_exts, Extra};
 
 // The project owner can be searched by any of these names.
 pub fn canonical_key(key: &str) -> String {
@@ -18,9 +19,26 @@ pub struct Query {
     pub filters: Vec<(String, String)>,
     pub text: Vec<String>,
     pub exclude: Vec<String>,
+    pub exts: Vec<String>,
+    pub extra: Extra,
 }
 
 impl Query {
+    // An extension filter asks for files, so no folder can match it.
+    pub fn wants_files_only(&self) -> bool {
+        !self.exts.is_empty() || self.extra.files_only()
+    }
+
+    // How many levels below the path scope, or the storage root, a folder sits.
+    pub fn levels(&self, parts: &[String]) -> usize {
+        let base = self.scope.as_deref().filter(|s| s.starts_with('/') || s.trim_matches('/').contains('/')).map_or(0, |s| s.trim_matches('/').split('/').count());
+        parts.len().saturating_sub(base)
+    }
+
+    pub fn ext_matches(&self, name: &str) -> bool {
+        self.exts.is_empty() || name.rsplit_once('.').is_some_and(|(_, ext)| self.exts.iter().any(|e| e.trim_start_matches('.').eq_ignore_ascii_case(ext)))
+    }
+
     // A path scope rules out every folder that is neither above it nor inside it, so a walk never enters them.
     pub fn outside_scope(&self, parts: &[String]) -> bool {
         let Some(scope) = &self.scope else { return false };
@@ -60,6 +78,11 @@ pub fn parse_query(input: &str) -> Query {
                     query.scope = Some(value);
                 } else if key.eq_ignore_ascii_case("exclude") {
                     query.exclude.push(value);
+                } else if key.eq_ignore_ascii_case("ext") {
+                    query.exts.push(value);
+                } else if key.eq_ignore_ascii_case("kind") {
+                    query.exts.extend(kind_exts(&value).iter().map(|e| (*e).to_string()));
+                } else if query.extra.take(key, &value) {
                 } else {
                     query.filters.push((canonical_key(key), value));
                 }
@@ -141,5 +164,30 @@ mod tests {
         assert!(q.excludes(&parts("300.PRESENCE/01.Web/map")));
         assert!(q.excludes(&parts("100.A/app/Node_Modules/map")));
         assert!(!q.excludes(&parts("300.PRESENCE/01.Website/map")));
+    }
+
+    #[test]
+    fn ext_matches_the_last_extension_in_any_case() {
+        let q = parse_query("ext:jpg ext:.MP4");
+        assert!(q.ext_matches("photo.JPG") && q.ext_matches("clip.v2.mp4"));
+        assert!(!q.ext_matches("photo.jpeg") && !q.ext_matches("jpg"));
+    }
+
+    #[test]
+    fn kind_expands_to_extensions_and_depth_counts_from_the_scope() {
+        let q = parse_query(r#"kind:video in:"/400. WORK/REV. WORK" depth:1 type:folder"#);
+        assert!(q.ext_matches("clip.MKV"));
+        let parts = |p: &str| p.split('/').map(str::to_string).collect::<Vec<_>>();
+        assert_eq!(q.levels(&parts("400. WORK/REV. WORK/work")), 1);
+        assert!(q.extra.depth_ok(1) && !q.extra.depth_ok(2) && q.extra.folders_only());
+    }
+
+    #[test]
+    fn type_node_and_worknode_take_only_their_tree_type() {
+        let node = parse_query("type:node").extra;
+        assert!(node.folders_only() && node.type_ok(Some("NODE-L3")) && !node.type_ok(Some("WKB-L3")) && !node.type_ok(None));
+        let wkb = parse_query("type:worknode").extra;
+        assert!(wkb.type_ok(Some("WKB")) && !wkb.type_ok(Some("NODE-L2")));
+        assert!(parse_query("type:folder").extra.type_ok(None));
     }
 }
