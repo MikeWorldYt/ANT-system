@@ -4,8 +4,22 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>ANT System Manager</title>
+    <!-- Inline so the splash paints before any script or stylesheet loads. -->
+    <style>
+      #splash { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #202020; color: #e8e8e8; font: 14px "Segoe UI", system-ui, sans-serif; transition: opacity 0.25s ease; }
+      #splash.leaving { opacity: 0; pointer-events: none; }
+      #splash img { width: 72px; height: 72px; }
+      #splash strong { font-size: 20px; font-weight: 600; }
+      #splash span { color: #9a9a9a; font-size: 12px; }
+      @media (prefers-reduced-motion: reduce) { #splash { transition: none; } }
+    </style>
   </head>
   <body>
+    <div id="splash" role="status" aria-live="polite">
+      <img src="/src/assets/ant-logo.svg" alt="" />
+      <strong>ANT System Manager</strong>
+      <span>Opening the storage…</span>
+    </div>
     <div id="app"></div>
     <script type="module" src="/src/boot.ts"></script>
   </body>

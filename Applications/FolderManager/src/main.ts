@@ -135,10 +135,19 @@ onFileDrag(handleFileDrag).catch((e) => reportError("warning", e, "File drop una
 
 onUiRequest((r) => void answerAgent(views, r)).catch((e) => reportError("warning", e, "Agent window tools unavailable"));
 
+// The splash covers the window until the storage is open, so the interface never shows half drawn.
+function hideSplash(): void {
+  const splash = document.getElementById("splash");
+  if (!splash) return;
+  splash.classList.add("leaving");
+  window.setTimeout(() => splash.remove(), 300);
+}
+
 installDebugLog();
 installTooltips();
 
 void init().then((ready) => {
+  hideSplash();
   if (state.settings.debugLogging) void startDebugLog();
   startBackups();
   startIdleRefresh(() => refresh(false));
