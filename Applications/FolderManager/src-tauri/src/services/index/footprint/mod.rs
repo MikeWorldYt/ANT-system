@@ -74,9 +74,18 @@ fn known_ids(nodes: &[(String, &Mapping)]) -> HashMap<String, String> {
 // Folders that should carry a .ant folder for their id: nodes, data nodes included, and worknodes.
 // A node with loose files waits for the user before it is marked, so intake can ask first.
 fn unmarked(root: &Path, nodes: &[(String, &Mapping)]) -> R<Vec<String>> {
+    fn base(node: &Mapping) -> Option<&str> {
+        node.get("type").and_then(Value::as_str).map(type_base)
+    }
+    let types: HashMap<&str, Option<&str>> = nodes.iter().map(|(path, node)| (path.as_str(), base(node))).collect();
     let mut out = Vec::new();
     for (path, node) in nodes {
-        if !matches!(node.get("type").and_then(Value::as_str).map(type_base), Some("NODE" | "WKB")) {
+        if !matches!(base(node), Some("NODE" | "WKB")) {
+            continue;
+        }
+        // A folder inside a support or system folder belongs to that folder's role and never gets its own .ant.
+        let ancestors = path.match_indices('/').map(|(i, _)| &path[..i]);
+        if ancestors.into_iter().any(|up| types.get(up).copied().flatten() != Some("NODE")) {
             continue;
         }
         let rel = rel_of(path);
