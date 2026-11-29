@@ -123,7 +123,7 @@ function createFolderView(id: string, label: string, rootClass: string, detail?:
 
   // A file's thumbnail replaces its icon once the shell has drawn it.
   function previewIcon(n: TreeNode): HTMLElement {
-    return fileThumb(n, () => folderIcon(n)) as HTMLElement;
+    return fileThumb(n, () => folderIcon(n), { draggable: "false" }) as HTMLElement;
   }
 
   function buildItem(n: TreeNode, tabbable: boolean): HTMLElement {
