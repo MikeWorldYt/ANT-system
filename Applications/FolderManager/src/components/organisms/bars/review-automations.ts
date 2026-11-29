@@ -50,7 +50,7 @@ export function createReviewAutomations(): { element: HTMLElement; render(): voi
   };
 
   // What already runs by itself stays in sight outside Batch mode, with a way to stop or change it.
-  const autoState = el("strong", { class: "automation-auto-state" }, "Auto (Run on new files):");
+  const autoState = el("strong", { class: "automation-auto-state" }, "Auto:");
   const autoList = el("ul", { class: "automation-auto-list" });
   const stop = textButton("Stop", "side-action automation-auto-stop", () => void switchAuto([]));
   const editAuto = textButton("Edit", "side-action", () => {
