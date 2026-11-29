@@ -89,14 +89,17 @@ export function createReviewAutomations(): { element: HTMLElement; render(): voi
   const leave = textButton("", "side-action", closeBatch);
   leave.append(el("span", { class: "side-action-icon" }, guiIcon("layout")), el("span", { class: "side-action-label" }, "Close batch"));
   // The dictionary belongs to the node that holds the review folder, so it reaches that node's other folders too.
-  const dictionary = action("Edit dictionary", "pencil", () => {
-    const review = scope?.review;
-    if (review) openDictionaryWindow(isDownloads(review) ? review.relParts : review.relParts.slice(0, -1)).catch((e: unknown) => reportError("error", e, "Dictionary window"));
-  });
+  // Downloads and the storage's own media folders keep theirs inside, so they never share the root's dictionary.
   const dictFolder = (): string[] | null => {
     const review = scope?.review;
-    return review ? (isDownloads(review) ? review.relParts : review.relParts.slice(0, -1)) : null;
+    if (!review) return null;
+    const system = isDownloads(review) || (review.relParts.length === 1 && ["SS", "REC"].includes(review.nodeType?.base ?? ""));
+    return system ? review.relParts : review.relParts.slice(0, -1);
   };
+  const dictionary = action("Edit dictionary", "pencil", () => {
+    const folder = dictFolder();
+    if (folder) openDictionaryWindow(folder).catch((e: unknown) => reportError("error", e, "Dictionary window"));
+  });
   // The same build as the editor's sparkles button, saved straight away since no editor is open to review it.
   const build = iconButton("Build dictionary with AI", "sparkles", () => void buildHere());
   build.classList.add("automation-build");
