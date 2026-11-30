@@ -5,7 +5,7 @@ import { iconButton } from "../atoms/icon-button";
 import { ownerOf } from "../../services/store/node-info";
 import type { TreeNode } from "../../services/ipc/types";
 
-const NO_VALUE = "—";
+const NO_VALUE = "";
 
 export function cardDetails(n: TreeNode, name: string, id: string, open: boolean, onToggle: (open: boolean) => void, onOpenFolder: (n: TreeNode) => void): { toggle: HTMLButtonElement; panel: HTMLElement } {
   const facts: [string, string][] = [
