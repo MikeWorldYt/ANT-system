@@ -10,7 +10,7 @@ export function attachFilterGhost(field: HTMLElement, input: HTMLInputElement, k
   const ruler = document.createElement("canvas").getContext("2d");
 
   function update(): void {
-    const m = input.selectionStart === input.value.length ? /(?:^|\s)([A-Za-z]{2,})$/.exec(input.value) : null;
+    const m = input.selectionStart === input.value.length ? /(?:^|\s)([A-Za-z]+)$/.exec(input.value) : null;
     const word = m?.[1] ?? "";
     const name = m ? filterNames(word).find((s) => keys === null || keys.includes(s.value)) : undefined;
     rest = name ? `${name.value.slice(word.length)}:` : "";

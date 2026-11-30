@@ -10,8 +10,13 @@ const DEPTHS: [string, string][] = [["1", "Only the folder itself"], ["2", "Two 
 
 export const DATE_KEYS = ["modified", "created"];
 
+// Other names for one filter; a picked value is shown under the main name.
+const ALIASES: Record<string, string> = { from: "in", client: "owner", holder: "owner" };
+export const mainKey = (key: string): string => ALIASES[key] ?? key;
+
 const FILTERS: [string, string][] = [
   ["in", "Search inside a folder"],
+  ["from", "Same as in:"],
   ["exclude", "Leave out folders or words"],
   ["ext", "File extension"],
   ["kind", "Image, video, doc…"],
@@ -23,12 +28,14 @@ const FILTERS: [string, string][] = [
   ["depth", "Levels below the folder"],
   ["status", "Worknode status"],
   ["owner", "Project owner"],
+  ["client", "Same as owner:"],
+  ["holder", "Same as owner:"],
 ];
 
-// Filter names a word being typed may start; a whole name already typed offers nothing.
+// Filter names a word being typed may start, a whole name included so its colon can still be offered.
 export function filterNames(word: string): Suggestion[] {
   const w = word.toLowerCase();
-  return FILTERS.filter(([key]) => key.startsWith(w) && key !== w).map(([key, hint]) => ({ value: key, label: `${key}:`, hint }));
+  return FILTERS.filter(([key]) => key.startsWith(w)).map(([key, hint]) => ({ value: key, label: `${key}:`, hint }));
 }
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;

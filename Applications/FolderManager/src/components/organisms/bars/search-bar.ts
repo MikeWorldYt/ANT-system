@@ -6,6 +6,7 @@ import { findNode, reveal } from "../../../services/store/state";
 import { setStatus, reportError } from "./status-line";
 import { chipQuery, renderChips, splitToken, type Chip } from "../../molecules/search-chips";
 import { attachFilterGhost } from "../../molecules/filter-ghost";
+import { mainKey } from "../../molecules/filter-options";
 import { plural } from "../../../services/plural";
 import { textInput } from "../../atoms/text-input";
 import { hitIcon, installSearchDrag } from "../../../hooks/search-drag";
@@ -45,7 +46,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
   const icon = el("button", { type: "button", class: "search-advanced", "aria-label": "Open Advanced Search", title: "Advanced Search" }, guiIcon("search"));
   const field = el("div", { class: "search-field" }, input, icon);
   // The bar searches folders, so it completes only the filters that narrow folders.
-  attachFilterGhost(field, input, ["in", "exclude", "name", "depth", "status", "owner"], () => void run());
+  attachFilterGhost(field, input, ["in", "from", "exclude", "name", "depth", "status", "owner", "client", "holder"], () => void run());
   const list = el("ul", { class: "search-results", id: "search-results", role: "listbox", "aria-label": "Search results" });
   list.hidden = true;
   const live = el("div", { role: "status", "aria-live": "polite" });
@@ -114,7 +115,8 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     mark();
   }
 
-  function pickSuggestion(key: string, before: string, s: Suggestion): void {
+  function pickSuggestion(picked: string, before: string, s: Suggestion): void {
+    const key = mainKey(picked);
     chips.push({ key, value: s.value, label: s.label });
     input.value = before;
     lastSuggest = null;

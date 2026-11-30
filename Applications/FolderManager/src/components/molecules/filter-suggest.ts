@@ -4,7 +4,7 @@ import { suggestSearch, type Suggestion } from "../../services/ipc/api";
 import { el } from "../dom";
 import { reportError } from "../organisms/bars/status-line";
 import { chipQuery, LISTS, renderChips, splitToken, type Chip } from "./search-chips";
-import { DATE_KEYS, dateLabel, datePicker, fixedChoices } from "./filter-options";
+import { DATE_KEYS, dateLabel, datePicker, fixedChoices, mainKey } from "./filter-options";
 import { attachFilterGhost } from "./filter-ghost";
 
 // Only `in:` and `exclude:` pick a path; every other picked value goes to the search as typed.
@@ -36,7 +36,8 @@ export function attachFilterSuggest(field: HTMLElement, input: HTMLInputElement,
     list.children[active]?.scrollIntoView({ block: "nearest" });
   }
 
-  function choose(key: string, before: string, s: Suggestion): void {
+  function choose(picked: string, before: string, s: Suggestion): void {
+    const key = mainKey(picked);
     const label = DATE_KEYS.includes(key) ? dateLabel(s.value) : s.label;
     chips.push({ key, value: s.value, label, typed: !PATH_KEYS.includes(key) && !DB_VALUE_KEYS.includes(key) });
     input.value = before;

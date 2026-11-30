@@ -8,9 +8,9 @@ pub fn canonical_key(key: &str) -> String {
     if OWNER_KEYS.contains(&key.as_str()) { OWNER_KEYS[0].to_string() } else { key }
 }
 
-// `in` and `exclude` complete folders rather than a field, so they are not folded into a field name.
+// `in`, its alias `from` and `exclude` complete folders rather than a field, so they are not folded into a field name.
 pub fn suggest_key(key: &str) -> String {
-    if key.eq_ignore_ascii_case("in") || key.eq_ignore_ascii_case("exclude") { "in".to_string() } else { canonical_key(key) }
+    if ["in", "from", "exclude"].iter().any(|k| key.eq_ignore_ascii_case(k)) { "in".to_string() } else { canonical_key(key) }
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -74,7 +74,7 @@ pub fn parse_query(input: &str) -> Query {
                 if value.is_empty() {
                     continue;
                 }
-                if key.eq_ignore_ascii_case("in") {
+                if key.eq_ignore_ascii_case("in") || key.eq_ignore_ascii_case("from") {
                     query.scope = Some(value);
                 } else if key.eq_ignore_ascii_case("exclude") {
                     query.exclude.push(value);
@@ -189,5 +189,11 @@ mod tests {
         let wkb = parse_query("type:worknode").extra;
         assert!(wkb.type_ok(Some("WKB")) && !wkb.type_ok(Some("NODE-L2")));
         assert!(parse_query("type:folder").extra.type_ok(None));
+    }
+
+    #[test]
+    fn from_is_the_same_scope_as_in() {
+        assert_eq!(parse_query(r#"from:"/300.PRESENCE""#).scope.as_deref(), Some("/300.PRESENCE"));
+        assert_eq!(suggest_key("From"), "in");
     }
 }
