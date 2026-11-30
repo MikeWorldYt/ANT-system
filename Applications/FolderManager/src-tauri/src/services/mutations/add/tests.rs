@@ -108,6 +108,19 @@ fn add_node_at_root_creates_a_main_category() {
     assert!(dir.path().join(&created[0]).is_dir());
 }
 
+#[test]
+fn a_new_area_gets_its_recording_and_screenshot_folders() {
+    let dir = academic("add-area-media");
+    add_node(dir.path(), &rel(&["100.ACADEMIC"]), NewKind::Node).unwrap();
+    for name in ["REC.New-Node", "SS.New-Node"] {
+        assert!(dir.path().join("100.ACADEMIC/04.New-Node").join(name).is_dir(), "{name}");
+    }
+    assert_eq!(yaml_type(dir.path(), &["100.ACADEMIC", "04.New-Node", "REC.New-Node"]), "REC-L2");
+    assert_eq!(yaml_type(dir.path(), &["100.ACADEMIC", "04.New-Node", "SS.New-Node"]), "SS-L2");
+    add_node(dir.path(), &rel(&["100.ACADEMIC", "01.Math"]), NewKind::Node).unwrap();
+    assert!(!dir.path().join("100.ACADEMIC/01.Math/02.New-Node/SS.New-Node").exists());
+}
+
 #[cfg(windows)]
 #[test]
 fn add_node_removes_created_folders_when_yaml_save_fails() {
@@ -188,12 +201,31 @@ fn the_outcomes_template_names_and_fills_a_new_worknode() {
 #[test]
 fn a_new_template_is_named_by_its_identifier_and_keeps_its_description_apart() {
     let dir = storage("new-template", &["100.WORK"], "100.WORK:\n  type: NODE-L1\n");
-    let rel_parts = crate::services::mutations::create_template(dir.path(), "PR", "video short", Some("Edits under a minute")).unwrap();
+    let rel_parts = crate::services::mutations::create_template(dir.path(), Some("PR"), "video short", Some("Edits under a minute"), None).unwrap();
     assert_eq!(rel_parts, rel(&["ANT.TEMPLATES", "PR.Video-short"]));
     let info = std::fs::read_to_string(dir.path().join("ANT.TEMPLATES/PR.Video-short/.ant/info.json")).unwrap();
     assert!(info.contains("Edits under a minute"), "{info}");
-    assert!(matches!(crate::services::mutations::create_template(dir.path(), "PR.", "Video short", None), Err(FmError::AlreadyExists { .. })));
-    assert!(matches!(crate::services::mutations::create_template(dir.path(), "ZZ", "x", None), Err(FmError::InvalidName { .. })));
+    assert!(matches!(crate::services::mutations::create_template(dir.path(), Some("PR."), "Video short", None, None), Err(FmError::AlreadyExists { .. })));
+    assert!(matches!(crate::services::mutations::create_template(dir.path(), Some("ZZ"), "x", None, None), Err(FmError::InvalidName { .. })));
+}
+
+#[test]
+fn a_template_made_from_a_finished_worknode_copies_its_files_but_not_its_marker() {
+    let dir = storage("template-from", &["100.WORK/HW.001_Essay/draft", "100.WORK/HW.001_Essay/.ant"], "100.WORK:
+  type: NODE-L1
+  HW.001_Essay: {type: WKB-L2}
+");
+    std::fs::write(dir.path().join("100.WORK/HW.001_Essay/draft/outline.md"), "base").unwrap();
+    std::fs::write(dir.path().join("100.WORK/HW.001_Essay/.ant/info.json"), "{}").unwrap();
+    let from = rel(&["100.WORK", "HW.001_Essay"]);
+    let rel_parts = crate::services::mutations::create_template(dir.path(), None, "essay", None, Some(from.as_slice())).unwrap();
+    assert_eq!(rel_parts, rel(&["ANT.TEMPLATES", "HW.Essay"]));
+    let made = dir.path().join("ANT.TEMPLATES/HW.Essay");
+    assert_eq!(std::fs::read_to_string(made.join("draft/outline.md")).unwrap(), "base");
+    assert!(!made.join(".ant").exists(), "the reference's marker is never copied");
+    let plain = rel(&["100.WORK"]);
+    assert!(matches!(crate::services::mutations::create_template(dir.path(), None, "x", None, Some(plain.as_slice())), Err(FmError::InvalidPath { .. })));
+    assert!(matches!(crate::services::mutations::create_template(dir.path(), None, "x", None, None), Err(FmError::InvalidName { .. })));
 }
 
 #[test]

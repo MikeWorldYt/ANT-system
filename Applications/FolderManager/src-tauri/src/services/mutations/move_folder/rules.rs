@@ -21,8 +21,8 @@ fn guard(rel: &[String], target: &Target, op: &str, open_review: bool) -> R<()> 
     if target.ghost {
         return Err(FmError::GhostNotAllowed { op: op.to_string() });
     }
-    let review = open_review && type_base(&target.node_type) == "REV";
-    if is_locked_type(&target.node_type) && !review {
+    let open = open_review && matches!(type_base(&target.node_type), "REV" | "RES" | "TPL");
+    if is_locked_type(&target.node_type) && !open {
         return Err(FmError::Locked { rel_parts: rel.to_vec(), node_type: target.node_type.clone() });
     }
     Ok(())
@@ -42,10 +42,10 @@ pub(super) fn check_source(rel: &[String], target: &Target, node: &Mapping) -> R
 }
 
 pub(super) fn check_destination(rel: &[String], target: &Target) -> R<()> {
-    // A review folder takes moved folders as it takes dropped files; the other locked types do not.
+    // Review, resource and template folders take moved folders as they take dropped files; the other locked types do not.
     guard(rel, target, "move into", true)?;
     match type_base(&target.node_type) {
-        "NODE" | "WKB" | "REV" | "SS" | "REC" => Ok(()),
+        "NODE" | "WKB" | "REV" | "SS" | "REC" | "RES" | "TPL" => Ok(()),
         "" => Err(refuse(rel, "the folder has no type in the tree yet; refresh and retry")),
         other => Err(refuse(rel, format!("{other} folders do not take moved folders"))),
     }

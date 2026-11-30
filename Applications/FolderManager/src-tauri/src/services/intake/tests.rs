@@ -18,6 +18,7 @@ const TREE: &str = "100.PERSONAL:
   04.Data:
     type: NODE-L2
     flags: data
+    98.Data: {type: REV-L2}
   05.Bare:
     type: NODE-L2
   06.Ghost:
@@ -34,7 +35,8 @@ const DIRS: &[&str] = &[
     "100.PERSONAL/03.Toki/01.Sub",
     "100.PERSONAL/03.Toki/.ant",
     "100.PERSONAL/98.PERSONAL",
-    "100.PERSONAL/04.Data",
+    "100.PERSONAL/04.Data/98.Data",
+    "100.PERSONAL/04.Data/.ant",
     "100.PERSONAL/05.Bare/.ant",
     "100.PERSONAL/PJ.Board",
     "100.PERSONAL/00.Outcomes/(26-11-05)_Clip",
@@ -74,16 +76,23 @@ fn a_file_in_a_flagless_node_moves_into_its_review_child() {
 #[test]
 fn files_in_data_nodes_and_worknodes_stay() {
     let dir = fixture("intake-keep");
-    put(&dir, "100.PERSONAL/04.Data/table.csv", "t");
     put(&dir, "100.PERSONAL/03.Toki/01.Sub/raw.bin", "r");
     put(&dir, "100.PERSONAL/PJ.Board/plan.txt", "p");
     put(&dir, "100.PERSONAL/00.Outcomes/(26-11-05)_Clip/clip.mp4", "c");
     let report = run(dir.path()).unwrap();
-    assert!(has(&dir, "100.PERSONAL/04.Data/table.csv"));
     assert!(has(&dir, "100.PERSONAL/03.Toki/01.Sub/raw.bin"));
     assert!(has(&dir, "100.PERSONAL/PJ.Board/plan.txt"));
     assert!(has(&dir, "100.PERSONAL/00.Outcomes/(26-11-05)_Clip/clip.mp4"));
     assert!(report.moved.is_empty() && report.loose.is_empty() && report.warnings.is_empty(), "{report:?}");
+}
+
+#[test]
+fn an_area_with_an_old_data_flag_still_sends_its_files_to_review() {
+    let dir = fixture("intake-area-data");
+    put(&dir, "100.PERSONAL/04.Data/table.csv", "t");
+    let report = run(dir.path()).unwrap();
+    assert!(has(&dir, "100.PERSONAL/04.Data/98.Data/table.csv") && !has(&dir, "100.PERSONAL/04.Data/table.csv"));
+    assert_eq!(report.moved.len(), 1, "{report:?}");
 }
 
 #[test]

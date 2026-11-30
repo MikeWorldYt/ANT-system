@@ -32,7 +32,8 @@ pub(super) fn rule<'a>(rel: &[String], node: &'a Mapping) -> Rule<'a> {
         // Storage's top-level folders are main nodes; send their files to their own review folder.
         return if type_base(raw) == "NODE" { Rule::Review(review_child(rel, node)) } else { Rule::Loose };
     }
-    if type_base(raw) != "NODE" || flags_in(node).iter().any(|f| f == DATA_FLAG) {
+    // Only level 3 and deeper hold files; an old storage may still carry the data flag on an area.
+    if type_base(raw) != "NODE" || (rel.len() > 2 && flags_in(node).iter().any(|f| f == DATA_FLAG)) {
         return Rule::Keep;
     }
     Rule::Review(review_child(rel, node))

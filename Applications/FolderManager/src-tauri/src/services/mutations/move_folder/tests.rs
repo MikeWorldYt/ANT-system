@@ -178,7 +178,6 @@ fn refusals_leave_the_disk_and_the_tree_unchanged() {
     assert!(matches!(refused(&dir, &["100.WORK", "01.Plain", "98.Plain"], &target, false), FmError::Locked { .. }));
     assert!(matches!(refused(&dir, &["100.WORK", "04.Ghost"], &target, false), FmError::GhostNotAllowed { .. }));
     let web = ["100.WORK", "PJ.001_Web"];
-    assert!(matches!(refused(&dir, &web, &["100.WORK", "90.WORK"], false), FmError::Locked { .. }));
     assert!(matches!(refused(&dir, &web, &["998.Review"], false), FmError::Reserved { .. }));
     assert!(matches!(refused(&dir, &web, &["999.Settings", "00.Core"], false), FmError::Reserved { .. }));
     assert!(matches!(refused(&dir, &web, &["100.WORK", "04.Ghost"], false), FmError::GhostNotAllowed { .. }));
@@ -206,6 +205,15 @@ fn a_review_folder_takes_a_data_node_and_a_worknode_but_998_review_does_not() {
     let again = move_folder(dir.path(), &rel(&["100.WORK", "PJ.002_App"]), &rel(&review), true).unwrap();
     assert_eq!(again.select, Some(rel(&["100.WORK", "98.WORK", "PJ.002_App (2)"])));
     assert!(matches!(refused(&dir, &["100.WORK", "PJ.002_App"], &["998.Review"], false), FmError::Reserved { .. }));
+}
+
+#[test]
+fn a_resource_folder_takes_a_moved_worknode_but_stays_locked_itself() {
+    let dir = ready("mf-res");
+    let res = ["100.WORK", "90.WORK"];
+    move_folder(dir.path(), &rel(&["100.WORK", "PJ.001_Web"]), &rel(&res), false).unwrap();
+    assert!(dir.path().join("100.WORK/90.WORK/PJ.001_Web/.ant").is_dir());
+    assert!(matches!(refused(&dir, &res, &["100.WORK", "03.Target"], false), FmError::Locked { .. }));
 }
 
 #[test]

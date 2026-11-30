@@ -14,6 +14,7 @@ use crate::domain::tree_types::{child_entries, META_KEYS};
 use crate::services::backup::stamp::local_date;
 use crate::domain::config::{NewKind, DATA_DIR, DATA_FLAG, OWNER_KEYS, REVIEW_PREFIX};
 use crate::domain::error::{FmError, R};
+use crate::domain::support_rules::support_folder_name;
 use crate::infra::fs_safe::{io_err, resolve, validate_component, Journal, StorageLock};
 use crate::infra::naming::free_name;
 use crate::services::tree::tree_node::is_reserved;
@@ -107,6 +108,20 @@ pub fn add_node_named(root: &Path, parent: &[String], kind: NewKind, name: Optio
         }
         Ok(()) => {}
         Err(e) => warnings.push(format!("Could not create {rev_name}: {e}")),
+    }
+    // An area starts with its recordings and screenshots folders, as a main category does.
+    if level == 2 && level < limit && !worknode {
+        for kind in ["REC", "SS"] {
+            let Some(name) = support_folder_name(kind, &new_name, level) else { continue };
+            match journal.mkdir(&new_abs.join(&name)) {
+                Ok(()) => {
+                    let mut support = Mapping::new();
+                    support.insert("type".into(), format!("{kind}-L{level}").into());
+                    entry.insert(name.into(), support.into());
+                }
+                Err(e) => warnings.push(format!("Could not create {name}: {e}")),
+            }
+        }
     }
     match get_node_mut(&mut data, parent) {
         Some(node) => {
