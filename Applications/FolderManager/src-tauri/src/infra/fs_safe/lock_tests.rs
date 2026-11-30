@@ -115,17 +115,9 @@ fn a_lock_held_by_another_process_survives_refresh_until_its_owner_dies() {
     assert!(fs::remove_file(&path).is_err(), "only the owner may delete a live lock");
     holder.kill().unwrap();
     holder.wait().unwrap();
-    let started = Instant::now();
-    let stale = loop {
-        let err = StorageLock::acquire_within(dir.path(), Duration::ZERO).err().unwrap();
-        if !is_busy(&err) || started.elapsed() > Duration::from_secs(5) {
-            break err;
-        }
-        std::thread::sleep(LOCK_POLL);
-    };
-    assert!(message(&stale).contains("press Refresh") && path.is_file(), "{stale:?}");
-    assert!(clear_stale(dir.path()).unwrap() && !path.exists());
+    // Once the owner is gone its lock is lifted by the next change, with no Refresh.
     drop(StorageLock::acquire(dir.path()).unwrap());
+    assert!(!path.exists());
 }
 
 #[test]
@@ -148,6 +140,14 @@ fn a_lock_from_an_older_build_is_judged_by_its_pid_and_age() {
     assert!(clear_stale(dir.path()).unwrap() && !path.exists());
     write_lock(&dir, &dead_pid().to_string(), LOCK_WAIT * 2);
     assert!(clear_stale(dir.path()).unwrap() && !path.exists());
+}
+
+#[test]
+fn a_tokened_lock_left_unlocked_is_lifted_by_the_next_change() {
+    let dir = TempDir::new("lock-lift");
+    let path = write_lock(&dir, &format!("{} token", std::process::id()), LOCK_WAIT * 2);
+    drop(StorageLock::acquire_within(dir.path(), Duration::ZERO).unwrap());
+    assert!(!path.exists());
 }
 
 #[test]

@@ -7,6 +7,9 @@ body {
   font: var(--fs-body) "Segoe UI", system-ui, sans-serif;
 }
 #app { display: flex; flex-direction: column; }
+/* A desktop app: clicks and drags never select the chrome's text; only what can be edited or copied stays selectable. */
+body { user-select: none; }
+input, textarea, [contenteditable="true"] { user-select: text; }
 :focus-visible { outline: 2px solid var(--button); outline-offset: 2px; }
 .sr-only {
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;

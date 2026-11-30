@@ -1,8 +1,9 @@
 // Virtual root entries list real folders from the whole Storage; their nodes are loaded into the tree without expanding it.
 import { listChildren, listFavorites, listReview, listWorknodes } from "../ipc/api";
+import { currentSearch } from "./advanced-search";
 import { arrangeReview } from "./review-list";
 import { sortedForColumns } from "./sort";
-import { boardCategory, findNode, isVirtualShown, keyOf, sortOf, state, virtualRoot, type VirtualId } from "./state";
+import { boardCategory, findNode, isVirtualShown, keyOf, SEARCH_SORT_KEY, sortOf, state, virtualRoot, type VirtualId } from "./state";
 import type { TreeNode } from "../ipc/types";
 
 // Rereading keeps what was already loaded below a folder that is still there, so an open path is not cut.
@@ -36,6 +37,13 @@ export async function virtualKeys(id: VirtualId): Promise<string[]> {
 
 export async function loadVirtual(): Promise<void> {
   const id = state.virtual;
+  // A relist cuts the deep paths the search loaded, so they load again and only hits deleted since drop out, without walking the storage again.
+  if (id === "search") {
+    const job = currentSearch();
+    for (const key of job.keys) await loadPath(key.split("/"));
+    if (state.virtual === "search" && currentSearch() === job) state.virtualKeys = job.keys.filter((key) => findNode(key.split("/")) !== null);
+    return;
+  }
   if (id === null) return;
   const keys = await virtualKeys(id);
   // Another entry may have been opened, or this one closed, while the list loaded.
@@ -46,6 +54,7 @@ export async function loadVirtual(): Promise<void> {
 function arrangeList(id: VirtualId, keys: string[]): TreeNode[] {
   const nodes = keys.flatMap((key) => findNode(key.split("/")) ?? []);
   if (id === "review") return arrangeReview(nodes);
+  if (id === "search") return sortedForColumns(nodes, sortOf(SEARCH_SORT_KEY), state.settings.pinFavorites);
   const root = virtualRoot(id);
   return root !== null ? sortedForColumns(nodes, sortOf(root), state.settings.pinFavorites) : nodes;
 }

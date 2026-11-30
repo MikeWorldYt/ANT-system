@@ -107,8 +107,8 @@ pub async fn set_outcome_default(app: AppHandle, rel_parts: Vec<String>, key: St
 }
 
 #[tauri::command]
-pub async fn create_template(app: AppHandle, identifier: String, name: String, description: Option<String>) -> R<Vec<String>> {
-    run_locked(app, move |root| mutations::create_template(root, &identifier, &name, description.as_deref())).await
+pub async fn create_template(app: AppHandle, identifier: String, name: String, description: Option<String>, from: Option<Vec<String>>) -> R<Vec<String>> {
+    run_locked(app, move |root| mutations::create_template(root, Some(&identifier), &name, description.as_deref(), from.as_deref())).await
 }
 
 #[tauri::command]
@@ -200,7 +200,7 @@ pub async fn reorder_ids(app: AppHandle, parent_rel_parts: Vec<String>, targets:
 pub async fn move_folder(app: AppHandle, source: Vec<String>, destination: Vec<String>, copy: bool) -> R<Mutation> {
     let sender = app.clone();
     run_indexed(app, move |root| {
-        let _progress = super::transfer::track(&sender, &[crate::infra::fs_safe::resolve(root, &source)?], &super::file_drop::place_name(root, &destination), copy);
+        let _progress = super::transfer::track(&sender, &[crate::infra::fs_safe::resolve(root, &source)?], &crate::services::transfer::place_name(root, &destination), copy);
         let done = mutations::move_folder(root, &source, &destination, copy);
         crate::services::ops_log::outcome(root, if copy { "copy folder" } else { "move folder" }, &format!("{} → {}", source.join("/"), destination.join("/")), &done);
         done

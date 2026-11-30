@@ -96,7 +96,7 @@ pub(super) fn call(server: &Server, params: &Value) -> Result<Value, RpcError> {
             server.read(|_, root| Ok(json!({ "hits": disk_search::search_files(root, &parse_query(&a.query))? })))
         })?,
         "suggest_search" => args::<SuggestArgs>(name, &arguments).map(|a| {
-            server.read(|storage, _| Ok(json!({ "suggestions": storage.with_reader(|store| store.suggest(&suggest_key(&a.key), &a.prefix))? })))
+            server.read(|storage, _| Ok(json!({ "suggestions": storage.with_reader(|store| store.suggest(&suggest_key(&a.key), &a.prefix, None))? })))
         })?,
         name if name.starts_with("ui_") => ui::call(server, name, &arguments)?,
         name if automate::has(name) => automate::call(server, name, &arguments)?,

@@ -90,7 +90,8 @@ fn a_destructive_call_runs_only_after_the_window_says_yes() {
     let (file, calls) = window(dir.path().to_path_buf(), bridges.path(), Duration::ZERO, yes);
     ok(&call(&gated(dir.path(), Some(file)), "delete", json!({ "relParts": ["100.WORK", "02.B"] })));
     assert!(!dir.path().join("100.WORK/02.B").exists());
-    assert_eq!(*calls.lock().unwrap(), [UiCall::Confirm { title: "Delete folder".to_string(), items: vec!["100.WORK/02.B".to_string()], seconds: 60 }]);
+    let asked: Vec<UiCall> = calls.lock().unwrap().iter().filter(|c| matches!(c, UiCall::Confirm { .. })).cloned().collect();
+    assert_eq!(asked, [UiCall::Confirm { title: "Delete folder".to_string(), items: vec!["100.WORK/02.B".to_string()], seconds: 60 }]);
 }
 
 #[test]

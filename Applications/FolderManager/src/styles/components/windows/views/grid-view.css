@@ -21,6 +21,7 @@
 .grid.list .grid-art .icon, .grid.list .grid-art .thumb, .grid.list .grid-item .virtual-icon .gui-icon { width: 18px; height: 18px; }
 .grid.list .grid-art .status-mark { position: static; }
 .grid.list .grid-item .name { justify-content: flex-start; }
+.grid.list .name-input.wrap { text-align: left; }
 .grid.list .grid-item .name-text { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
 .grid.cards { grid-template-columns: repeat(auto-fill, minmax(240px, 300px)); justify-content: start; gap: 4px 8px; }
 .grid.cards .grid-item { flex-direction: row; gap: 10px; padding: 6px 8px; }

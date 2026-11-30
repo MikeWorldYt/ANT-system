@@ -11,6 +11,7 @@ use crate::platform::clipboard::{self, Paste};
 use crate::platform::recycle::send_to_recycle_bin;
 use crate::services::mutations::{self, DropOutcome};
 use crate::services::ops_log;
+use crate::services::transfer::place_name;
 #[cfg(windows)]
 use crate::platform::windows::input::ctrl_held;
 
@@ -49,10 +50,6 @@ fn place(root: &Path, target: &[String], paths: &[PathBuf], copy: bool, replace:
 fn listed(root: &Path, paths: &[PathBuf], target: &[String]) -> String {
     let names: Vec<String> = paths.iter().map(|p| ops_log::rel(root, p)).collect();
     format!("{} → {}", names.join(", "), target.join("/"))
-}
-
-pub(super) fn place_name(root: &Path, target: &[String]) -> String {
-    target.last().cloned().unwrap_or_else(|| root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
 }
 
 fn indexed(root: &Path, DropOutcome { mutation, placed, conflicts }: DropOutcome) -> R<DropOutcome> {

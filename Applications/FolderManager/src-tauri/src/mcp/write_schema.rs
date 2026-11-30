@@ -46,8 +46,44 @@ pub(super) fn add_node() -> (Value, Value) {
 }
 
 pub(super) fn add_worknode() -> (Value, Value) {
-    let input = object(json!({ "parent": rel_parts(1), "name": text(NAME) }), &["parent", "name"]);
+    let template = text("A folder name in ANT.TEMPLATES whose contents are copied in, on top of the node's Outcomes default template");
+    let input = object(json!({ "parent": rel_parts(1), "name": text(NAME), "template": template }), &["parent", "name"]);
     (input, change())
+}
+
+pub(super) fn create_template() -> (Value, Value) {
+    let properties = json!({
+        "name": text("The template's title; the app cleans it into Train-case and puts the identifier in front"),
+        "identifier": { "type": "string", "enum": ["PJ", "PR", "HW", "CR", "TK"], "description": "The worknode tracker the template makes; defaults to the tracker of `from`, and is required without it" },
+        "description": text("What the template is for; kept in its own .ant, never copied into worknodes"),
+        "from": { "type": "array", "items": { "type": "string" }, "minItems": 2, "description": "relParts of a finished worknode used as reference: its folders and files are copied in, never its .ant" },
+    });
+    (object(properties, &["name"]), change())
+}
+
+pub(super) fn add_support() ->(Value, Value) {
+    on_node(json!({ "kind": { "type": "string", "enum": ["REV", "RES", "REC", "SS", "TPL"], "description": "The support folder to create; the node must be allowed it and not hold one already" } }), &["kind"])
+}
+
+pub(super) fn close_worknode() -> (Value, Value) {
+    on_node(
+        json!({
+            "date": text("The delivery date as yy-mm-dd; defaults to today"),
+            "all": flag("Deliver everything in the worknode instead of its output"),
+            "markDone": flag("Also set the status to done; defaults to true"),
+        }),
+        &[],
+    )
+}
+
+pub(super) fn restore_output() -> (Value, Value) {
+    on_node(json!({ "status": { "type": "string", "enum": ["in-progress", "for-review", "hold"], "description": "Also reopen the worknode with this status" } }), &[])
+}
+
+pub(super) fn set_outcome_default() -> (Value, Value) {
+    let key = json!({ "type": "string", "enum": ["output", "status", "owner", "template"] });
+    let value = json!({ "type": ["string", "null"], "description": "output: a path like \"render\"; status: a status, or \"none\" for no status; owner: a name; template: a name in ANT.TEMPLATES; null clears it" });
+    on_node(json!({ "key": key, "value": value }), &["key", "value"])
 }
 
 pub(super) fn add_folder() -> (Value, Value) {
@@ -88,6 +124,7 @@ pub(super) fn delete() -> (Value, Value) {
         json!({
             "confirmNonEmpty": flag("Required to delete a folder that holds files or folders; without it the call is refused with their count"),
             "expectGhost": flag("True to forget a folder that is missing on disk; it must match what get_node reports as ghost"),
+            "discardOutput": flag("Required to delete a done worknode whose output was never delivered; without it the call is refused, deliver with close_worknode first"),
         }),
         &[],
     )

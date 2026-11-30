@@ -1,11 +1,21 @@
 // Opening a virtual root entry, going back to a place in one, and leaving it for the real folder one of its entries stands for.
 import { loadUnfolded, loadVirtual, setUnfolded } from "../services/store/virtual";
+import { currentSearch } from "../services/store/advanced-search";
+import { startSearch } from "./advanced-search";
 import { leaveVirtual, notify, reveal, select, selectVirtual, state, virtualRoot, type VirtualId } from "../services/store/state";
 import { currentPlace, type Place } from "../services/store/place";
 import { reportError } from "../components/organisms/bars/status-line";
 
 export async function openVirtual(id: VirtualId): Promise<void> {
   selectVirtual(id);
+  // A search tab shows what its search found so far, still running or done; only a term never searched starts the walk.
+  if (id === "search") {
+    const job = currentSearch();
+    if (job.term && !job.started) startSearch(job);
+    state.virtualKeys = [...job.keys];
+    notify();
+    return;
+  }
   // Opening the entry reads its native folder afresh; later reloads keep what is loaded below it.
   const root = virtualRoot(id);
   if (root !== null) state.system[root] = [];

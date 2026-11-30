@@ -114,6 +114,17 @@ pub fn restore(root: &Path, rel: &[String]) -> R<Mutation> {
     Ok(finish(root, &data, true, Some(rel.to_vec()), warnings, scope(&synced, vec![rel.to_vec()])))
 }
 
+pub fn is_done(root: &Path, rel: &[String]) -> bool {
+    read_info(&join_rel(root, rel)).is_some_and(|info| field_of(&info, &["status"]) == Some("done"))
+}
+
+// True while the output holds something `deliver` would still move; the links a delivery leaves behind do not count.
+pub fn pending_output(root: &Path, rel: &[String]) -> R<bool> {
+    let Some(path) = stored_output(rel, &join_rel(root, rel)).filter(|p| p.exists()) else { return Ok(false) };
+    let is_link = |p: &Path| p.extension().is_some_and(|e| format!(".{}", e.to_string_lossy()) == LINK_EXTENSION);
+    Ok(if path.is_dir() { children_of(&path)?.iter().any(|p| !is_link(p)) } else { !is_link(&path) })
+}
+
 // The output path is kept relative to the worknode, with forward slashes and no leading slash.
 fn clean_output(rel: &[String], raw: &str) -> R<String> {
     let path = raw.trim().replace('\\', "/");

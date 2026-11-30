@@ -24,7 +24,8 @@ pub(crate) fn destination(rel: &[String], node: &Mapping) -> R<Vec<String>> {
         return Err(FmError::Reserved { rel_parts: rel.to_vec() });
     }
     let raw = node_type(node);
-    if matches!(type_base(raw), "REV" | "SS" | "REC") {
+    // Resource and template folders stay locked as folders but take reusable assets from the node below.
+    if matches!(type_base(raw), "REV" | "SS" | "REC" | "RES" | "TPL") {
         return Ok(rel.to_vec());
     }
     if is_locked_type(raw) {
@@ -85,11 +86,12 @@ mod tests {
     }
 
     #[test]
-    fn locked_types_other_than_review_are_refused() {
-        for t in ["RES", "TPL", "CFG"] {
-            let err = dest(&["100.A", "98.A"], &format!("type: {t}\n")).unwrap_err();
-            assert!(matches!(&err, FmError::Locked { node_type, .. } if node_type == t), "{t}: {err:?}");
+    fn support_folders_take_the_files_but_config_stays_locked() {
+        for t in ["RES", "TPL", "SS-L3", "REC-L3"] {
+            assert_eq!(dest(&["100.A", "01.Math", "98.A"], &format!("type: {t}\n")).unwrap(), rel(&["100.A", "01.Math", "98.A"]), "{t}");
         }
+        let err = dest(&["100.A", "98.A"], "type: CFG\n").unwrap_err();
+        assert!(matches!(&err, FmError::Locked { node_type, .. } if node_type == "CFG"), "{err:?}");
     }
 
     #[test]

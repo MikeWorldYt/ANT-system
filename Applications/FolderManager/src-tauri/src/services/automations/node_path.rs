@@ -46,7 +46,8 @@ fn glob(pattern: &str, name: &str) -> bool {
 
 pub fn segment_matches(folder: &str, segment: &str) -> bool {
     if segment.contains('*') {
-        return glob(segment, folder);
+        // `700. HOBBIES` still answers to `*.HOBBIES`: a space after the id's dot is only spacing.
+        return glob(segment, folder) || glob(segment, &folder.replacen(". ", ".", 1));
     }
     folder.eq_ignore_ascii_case(segment) || key(editable_part(folder)) == key(segment)
 }
@@ -102,7 +103,8 @@ pub fn resolve_from(root: &Path, base: &[String], path: &str) -> R<Option<NodePa
         let found = list_tracked_subdirs(&join_rel(root, &rel))?.into_iter().find(|n| segment_matches(n, segment));
         match found {
             Some(name) => rel.push(name),
-            None if i + 1 == segments.len() && !rel.is_empty() && !new_folder(segment).1.is_empty() => {
+            // A wildcard left in the title names no folder to make, so `REC.*` only reaches a support folder that already exists.
+            None if i + 1 == segments.len() && !rel.is_empty() && !new_folder(segment).1.is_empty() && !new_folder(segment).1.contains('*') => {
                 rel.push((*segment).to_string());
                 return Ok(Some(NodePath { rel, create: true }));
             }
@@ -138,6 +140,8 @@ mod tests {
     fn wildcards_match_any_id_and_titles_match_without_it() {
         assert!(segment_matches("03.Teachnology", "*.Teachnology"));
         assert!(segment_matches("PJ.006_Kestrel", "PJ.*_Kestrel"));
+        assert!(segment_matches("700. HOBBIES", "*.HOBBIES"));
+        assert!(segment_matches("REC.wplace", "REC.*") && segment_matches("RES.Math", "RES.*"));
         assert!(segment_matches("03.Teachnology", "teachnology"));
         assert!(!segment_matches("03.Teachnology", "*.Science"));
         assert!(glob("*", "anything") && glob("a*c", "abbbc") && !glob("a*c", "abd"));

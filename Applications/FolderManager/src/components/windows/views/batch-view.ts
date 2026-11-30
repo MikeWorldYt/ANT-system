@@ -13,6 +13,7 @@ import { plainDetailsHeader } from "./details-cells";
 import { installMarquee } from "../../../hooks/marquee";
 import { currentSplit, focusPane, paneLocation, paneOn } from "../../../hooks/split";
 import { inDownloads } from "../../../services/ipc/types";
+import { searchTerm } from "../../../services/store/advanced-search";
 import type { BatchRow } from "./batch-row";
 
 // In Grid the group's files are one row of tiles; in List one row each.
@@ -101,7 +102,7 @@ export function createBatchView(host: HTMLElement, right: boolean): { element: H
   const collapsed = new Set<string>();
 
   function render(): void {
-    host.hidden = batch === null && state.virtual === "board";
+    host.hidden = batch === null && (state.virtual === "board" || (state.virtual === "search" && !searchTerm()));
     // The batch stands in for its own pane, and for the other one while that one stays in the batch folder.
     const pane = paneOn(right);
     const own = batch !== null && (batch.right && currentSplit() !== null) === right;

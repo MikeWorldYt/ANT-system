@@ -94,6 +94,7 @@ pub(crate) fn check(key: &str, value: &str) -> R<()> {
         "shortcuts" => shortcuts_valid(value),
         "backupFrequency" => BACKUP_FREQUENCIES.contains(&value),
         "backupFolder" => valid_backup_folder(value),
+        "backupKeep" => value.parse::<u8>().is_ok_and(|n| n > 0),
         depth::DEPTH_KEY => depth::parse(value).is_some(),
         _ => BOOLEAN_SETTINGS.contains(&key) && matches!(value, "true" | "false"),
     };
@@ -216,6 +217,9 @@ mod tests {
         assert!(check("watchExternal", "yes").is_err());
         assert!(check("backupFrequency", "month").is_ok());
         assert!(check("backupFrequency", "hour").is_err());
+        assert!(check("backupKeep", "5").is_ok());
+        assert!(check("backupKeep", "0").is_err());
+        assert!(check("backupKeep", "many").is_err());
         assert!(check("backupFolder", "").is_ok());
         assert!(check("backupFolder", abs).is_ok());
         assert!(check("backupFolder", "relative/dir").is_err());

@@ -125,6 +125,7 @@ export async function applyMutation(m: Mutation, fallback: string[] | null = nul
 
 const mutate = (call: () => Promise<Mutation>, fallback?: string[] | null) => run(async () => applyMutation(await call(), fallback));
 
+// Loading the tree waits for any change the backend is still making, so the status line says the storage is opening instead of showing nothing.
 export async function init(): Promise<boolean> {
   let ready = false;
   const ok = await run(async () => {
@@ -157,10 +158,29 @@ export async function init(): Promise<boolean> {
     if (last.key) await reveal(last.key.split("/"));
     if (last.virtual === "board") await toggleBoard();
     else if (last.virtual !== null && isVirtualShown(last.virtual)) await goToPlace(last);
-  });
+  }, "Opening the storage…");
+  if (!ready) await retryLoad();
+  else if (state.selectedKey !== null && findNode(state.selectedKey.split("/")) === null) fallBackToRoot();
   if (ok && ready) void checkSupportUpgrade(applySupportUpgrade, finishSupportUpgrade).then(() => checkExtraReviews(mergeExtraReview));
   if (ok && ready) void reportTaskProblems();
   return ok;
+}
+
+// A launch that could not read the tree (a lock, a busy disk) would leave a window with nothing to show, so it tries again a few times.
+const LOAD_RETRIES = 3;
+const LOAD_RETRY_MS = 2_000;
+async function retryLoad(): Promise<void> {
+  for (let i = 0; i < LOAD_RETRIES && state.tree === null; i++) {
+    await new Promise((resolve) => window.setTimeout(resolve, LOAD_RETRY_MS));
+    if (await refresh()) fallBackToRoot();
+  }
+}
+
+// The place the last session left may be gone; the storage root is always there to show.
+function fallBackToRoot(): void {
+  leaveVirtual();
+  select(null);
+  notify();
 }
 
 // Scheduled tasks run hidden, so a failed last run is only seen here.
@@ -251,6 +271,10 @@ export async function relistLevels(folders: string[][] | null): Promise<void> {
     const added = await relist(folders ?? visibleLevels(), folders !== null);
     const shownRoot = virtualRoot(state.virtual);
     if (folders === null && shownRoot !== null) await relistSystem(shownRoot);
+    if (state.virtual === "search") {
+      await loadVirtual();
+      notify();
+    }
     if (added && folders !== null) {
       void runIntake(reload);
       void checkRootFolders(resolveInvalid, deleteInvalid);

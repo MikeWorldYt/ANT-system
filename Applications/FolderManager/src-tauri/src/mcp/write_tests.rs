@@ -44,18 +44,18 @@ fn write_tools_declare_what_they_do() {
     let dir = work("mcp-w-list");
     let replies = exchange(&server(dir.path()), request(1, "tools/list", json!({})).as_bytes());
     let tools = replies[0]["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 55);
+    assert_eq!(tools.len(), 61);
     let hints = |name: &str| {
         let a = &tools.iter().find(|t| t["name"] == name).unwrap()["annotations"];
         (a["readOnlyHint"].clone(), a["destructiveHint"].clone(), a["idempotentHint"].clone())
     };
-    for name in ["move", "move_files", "reorder", "delete", "delete_file", "apply_project_groups", "undo_project_sort", "set_dictionary", "build_dictionary"] {
+    for name in ["move", "move_files", "reorder", "delete", "delete_file", "apply_project_groups", "undo_project_sort", "set_dictionary", "build_dictionary", "close_worknode"] {
         assert_eq!(hints(name), (json!(false), json!(true), json!(false)), "{name}");
     }
-    for name in ["set_type", "set_status", "set_owner", "set_output", "set_favorite", "set_important", "hide", "set_board"] {
+    for name in ["set_type", "set_status", "set_owner", "set_output", "set_favorite", "set_important", "hide", "set_board", "set_data_flag", "set_outcome_default"] {
         assert_eq!(hints(name), (json!(false), json!(false), json!(true)), "{name}");
     }
-    for name in ["add_node", "add_folder", "add_worknode", "rename", "copy", "rename_file"] {
+    for name in ["add_node", "add_folder", "add_worknode", "create_template", "rename", "copy", "rename_file", "add_support", "restore_output"] {
         assert_eq!(hints(name), (json!(false), json!(false), json!(false)), "{name}");
     }
     assert_eq!(hints("preview_project_groups").0, json!(true));
@@ -110,6 +110,44 @@ fn a_worknode_gets_plain_folders_files_moved_into_them_and_an_output() {
     assert!(dir.path().join("100.WORK/02.B/PJ.001_Video/assets/logo.png").is_file() && dir.path().join("100.WORK/02.B/PJ.001_Video/assets/kit/logo.png").is_file());
     ok(&call(&s, "set_output", json!({ "relParts": wkb, "output": "assets" })));
     assert!(info(dir.path(), "100.WORK/02.B/PJ.001_Video").contains("\"output\": \"assets\""));
+}
+
+#[test]
+fn a_done_worknode_must_deliver_its_output_before_it_is_deleted_and_a_template_must_exist() {
+    let dir = work("mcp-w-close");
+    let s = writer(dir.path());
+    let missing = call(&s, "add_worknode", json!({ "parent": ["100.WORK", "02.B"], "name": "video", "template": "PJ.Missing" }));
+    assert!(failed(&missing).to_string().contains("template"));
+    assert!(!dir.path().join("100.WORK/02.B/PJ.001_Video").exists());
+    ok(&call(&s, "add_worknode", json!({ "parent": ["100.WORK", "02.B"], "name": "video" })));
+    let wkb = ["100.WORK", "02.B", "PJ.001_Video"];
+    assert!(failed(&call(&s, "close_worknode", json!({ "relParts": wkb }))).to_string().contains("no output"));
+    ok(&call(&s, "add_folder", json!({ "parent": wkb, "path": "render" })));
+    fs::write(dir.path().join("100.WORK/02.B/PJ.001_Video/render/final.mp4"), "x").unwrap();
+    ok(&call(&s, "set_output", json!({ "relParts": wkb, "output": "render" })));
+    ok(&call(&s, "set_status", json!({ "relParts": wkb, "status": "done" })));
+    assert!(failed(&call(&s, "delete", json!({ "relParts": wkb, "confirmNonEmpty": true }))).to_string().contains("close_worknode"));
+    assert!(dir.path().join("100.WORK/02.B/PJ.001_Video").is_dir());
+}
+
+#[test]
+fn a_template_is_made_empty_or_from_a_finished_worknode_and_then_used() {
+    let dir = work("mcp-w-template");
+    let s = writer(dir.path());
+    ok(&call(&s, "add_worknode", json!({ "parent": ["100.WORK", "02.B"], "name": "video" })));
+    let wkb = ["100.WORK", "02.B", "PJ.001_Video"];
+    ok(&call(&s, "add_folder", json!({ "parent": wkb, "path": "render" })));
+    fs::write(dir.path().join("100.WORK/02.B/PJ.001_Video/render/final.mp4"), "x").unwrap();
+    let made = ok(&call(&s, "create_template", json!({ "name": "video kit", "from": wkb })));
+    assert_eq!(made["relParts"], json!(["ANT.TEMPLATES", "PJ.Video-kit"]));
+    assert!(dir.path().join("ANT.TEMPLATES/PJ.Video-kit/render/final.mp4").is_file());
+    assert!(!dir.path().join("ANT.TEMPLATES/PJ.Video-kit/.ant/info.json").exists());
+    assert!(failed(&call(&s, "create_template", json!({ "name": "video kit", "from": wkb })))["kind"] == "alreadyExists");
+    assert!(failed(&call(&s, "create_template", json!({ "name": "bare" }))).to_string().contains("identifier"));
+    ok(&call(&s, "create_template", json!({ "name": "bare", "identifier": "HW", "description": "Homework" })));
+    assert!(info(dir.path(), "ANT.TEMPLATES/HW.Bare").contains("Homework"));
+    ok(&call(&s, "add_worknode", json!({ "parent": ["100.WORK", "02.B"], "name": "clip", "template": "PJ.Video-kit" })));
+    assert!(dir.path().join("100.WORK/02.B/PJ.002_Clip/render/final.mp4").is_file());
 }
 
 #[test]

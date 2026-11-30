@@ -68,11 +68,16 @@ pub async fn save_dictionary(app: AppHandle, folder: Vec<String>, text: String) 
         }
         return Ok(lint(&text));
     }
-    run_locked(app, move |root| {
+    let issues = run_locked(app.clone(), move |root| {
         dictionary::write_text(root, &folder, &text)?;
         Ok(lint(&text))
     })
-    .await
+    .await?;
+    // The watcher skips `.ant`, so an open batch is told here to plan again with the new entries.
+    if let Err(e) = app.emit("fm://downloads-dictionary", ()) {
+        eprintln!("Could not send fm://downloads-dictionary: {e}");
+    }
+    Ok(issues)
 }
 
 // The AI client may work for minutes, so no storage lock is held meanwhile; the editor saves the answer as it saves typing.

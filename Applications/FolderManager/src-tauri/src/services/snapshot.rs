@@ -6,6 +6,7 @@ use serde_yaml::Mapping;
 use crate::domain::model::Copies;
 use crate::domain::error::R;
 use crate::infra::fs_safe::StorageLock;
+use crate::infra::storage::db::Store;
 use crate::services::index::footprint;
 use crate::services::index::search_index;
 use crate::services::tree::tree_node::{build_tree, fill_children, TreeSnapshot};
@@ -15,7 +16,7 @@ pub fn snapshot(root: &Path, mode: Copies) -> R<TreeSnapshot> {
     snapshot_data(root, mode, true).map(|(tree, _)| tree)
 }
 
-// `index` is off for automatic refreshes, which leave the full search rebuild to the manual one.
+// `index` is off for automatic refreshes, which leave the full search rebuild to the manual one unless the index is empty.
 pub(crate) fn snapshot_data(root: &Path, mode: Copies, index: bool) -> R<(TreeSnapshot, Mapping)> {
     let mut data = tree_store::load(root)?;
     let mut changed = tree_store::sync(root, &mut data)?;
@@ -44,7 +45,7 @@ pub(crate) fn snapshot_data(root: &Path, mode: Copies, index: bool) -> R<(TreeSn
     tree.copies = copies;
     tree.warnings = warnings;
     fill_children(root, &data, &mut tree.nodes)?;
-    if index {
+    if index || Store::open_or_create(root)?.fields_empty()? {
         search_index::rebuild_from_nodes(root, &tree.nodes)?;
     }
     Ok((tree, data))

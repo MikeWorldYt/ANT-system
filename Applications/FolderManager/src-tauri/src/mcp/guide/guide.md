@@ -12,6 +12,7 @@ Folder Manager keeps an ANT storage: a tree of numbered folders with fixed rules
 
 Read only the guide topic your task needs (resources/read):
 - ant://guide/model: levels, how ids and worknode numbers are given, folder types and flags.
+- ant://guide/sorting: where a file goes next, from intake down to a node or worknode, and what a finished worknode leaves.
 - ant://guide/worknodes: worknodes, valid statuses, owner, output, Outcomes and plain folders inside them.
 - ant://guide/review: review folders and where a dropped file lands.
 - ant://guide/automations: turning automations on and the plan, show, ask, apply flow.

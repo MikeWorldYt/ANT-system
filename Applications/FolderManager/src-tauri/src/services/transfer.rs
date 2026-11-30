@@ -6,12 +6,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 const CHUNK: usize = 1 << 20;
 const PAUSE_POLL: Duration = Duration::from_millis(100);
 
-#[derive(Clone, Serialize, Default, Debug, PartialEq)]
+#[derive(Clone, Serialize, Deserialize, Default, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Progress {
     pub id: u64,
@@ -43,6 +43,16 @@ pub fn snapshot() -> Option<Progress> {
         p.paused = PAUSED.load(Ordering::Relaxed);
         p
     })
+}
+
+// An agent's job runs in another process, so the window's job takes its numbers from the ticks it receives.
+pub fn mirror(progress: Progress) {
+    with(|j| *j = Progress { id: j.id, ..progress });
+}
+
+// What the user pressed in the window: paused, cancelled.
+pub fn flags() -> (bool, bool) {
+    (PAUSED.load(Ordering::Relaxed), CANCEL.load(Ordering::Relaxed))
 }
 
 pub fn cancel() {
@@ -101,6 +111,10 @@ pub fn begin_as(action: &str, sources: &[PathBuf], to: &str, per_item: bool) -> 
     PAUSED.store(false, Ordering::Relaxed);
     *JOB.lock().unwrap_or_else(|e| e.into_inner()) = Some(Progress { id, action: action.to_string(), from, to: to.to_string(), bytes_total, files_total, ..Progress::default() });
     Job
+}
+
+pub fn place_name(root: &Path, target: &[String]) -> String {
+    target.last().cloned().unwrap_or_else(|| root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
 }
 
 pub fn item_done(name: &str, bytes: u64) {

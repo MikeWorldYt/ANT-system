@@ -5,7 +5,7 @@ use std::path::Path;
 use serde::Serialize;
 use serde_yaml::{Mapping, Value};
 
-use super::{child_rel, editable_target, finish, locate, scope, load_synced_at, parent_of, Mutation};
+use super::{child_rel, editable_target, finish, locate, scope, load_synced_at, parent_of, LevelPatch, Mutation};
 use crate::domain::config::{is_hidden_dir, AUTO_ADD_DATE_FLAG, AUTO_GROUP_FLAG, AUTO_REDUCE_FLAG, AUTO_REMOVE_DATE_FLAG, AUTO_REMOVE_SYMBOLS_FLAG, AUTO_SORT_FLAG, FOOTPRINT_FILENAME, OWNER_KEYS, TEMPLATES_ROOT, WKB_IDENTIFIERS, DATA_DIR};
 use crate::domain::error::{FmError, R};
 use crate::domain::names::sanitize_train_case;
@@ -152,7 +152,17 @@ pub(super) fn template_identifier(template: &str) -> &'static str {
 }
 
 // A template is an unnumbered folder of ANT.TEMPLATES named by its identifier and title; its description stays in its own .ant, which is never copied.
-pub fn create_template(root: &Path, identifier: &str, name: &str, description: Option<&str>) -> R<Vec<String>> {
+// `from` is a finished worknode whose folders and files seed the template and whose tracker is the default identifier.
+pub fn create_template(root: &Path, identifier: Option<&str>, name: &str, description: Option<&str>, from: Option<&[String]>) -> R<Vec<String>> {
+    let source = from.map(|rel| {
+        let tracker = rel.last().and_then(|n| WKB_IDENTIFIERS.iter().find(|t| n.starts_with(*t))).ok_or_else(|| FmError::InvalidPath { rel_parts: rel.to_vec(), reason: "the reference must be a worknode".to_string() })?;
+        let abs = resolve(root, rel)?;
+        if !abs.is_dir() {
+            return Err(FmError::NotFound { rel_parts: rel.to_vec() });
+        }
+        Ok((*tracker, abs))
+    }).transpose()?;
+    let identifier = identifier.or(source.as_ref().map(|(tracker, _)| *tracker)).ok_or_else(|| FmError::InvalidName { name: String::new(), reason: "give an identifier or a reference worknode".to_string() })?;
     let id = WKB_IDENTIFIERS.iter().find(|i| i.trim_end_matches('.').eq_ignore_ascii_case(identifier.trim_end_matches('.'))).ok_or_else(|| FmError::InvalidName { name: identifier.to_string(), reason: "unknown worknode identifier".to_string() })?;
     let title = sanitize_train_case(name);
     if title.is_empty() {
@@ -168,10 +178,25 @@ pub fn create_template(root: &Path, identifier: &str, name: &str, description: O
         return Err(FmError::AlreadyExists { name: folder });
     }
     fs::create_dir(&dir).map_err(|e| io_err("create folder", &dir, &e))?;
+    if let Some((_, abs)) = &source {
+        if let Err(e) = copy_into(abs, &dir) {
+            if let Err(cleanup) = fs::remove_dir_all(&dir) {
+                eprintln!("Could not remove the partial template {}: {cleanup}", dir.display());
+            }
+            return Err(e);
+        }
+    }
     if let Some(text) = description.map(str::trim).filter(|t| !t.is_empty()) {
         write_info(&dir, &[(&["description"][..], "description", Some(text.into()))])?;
     }
     Ok(vec![TEMPLATES_ROOT.to_string(), folder])
+}
+
+// The template as a Mutation for callers that report the level to read again; it has no tree node to patch.
+pub fn make_template(root: &Path, identifier: Option<&str>, name: &str, description: Option<&str>, from: Option<&[String]>) -> R<Mutation> {
+    let select = create_template(root, identifier, name, description, from)?;
+    let levels = vec![LevelPatch { parent: vec![TEMPLATES_ROOT.to_string()], has_children: true, children: Vec::new() }];
+    Ok(Mutation { tree: None, levels, select: Some(select), warnings: Vec::new(), touched: Vec::new(), before: Vec::new() })
 }
 
 // What the worknode already has, its .ant marker above all, is never overwritten.
@@ -191,6 +216,21 @@ fn copy_into(from: &Path, to: &Path) -> R<()> {
         }
     }
     Ok(())
+}
+
+pub fn check_template(root: &Path, name: &str) -> R<()> {
+    validate_component(name)?;
+    if !root.join(TEMPLATES_ROOT).join(name).is_dir() {
+        return Err(FmError::InvalidName { name: name.to_string(), reason: format!("no template named {name} in {TEMPLATES_ROOT}") });
+    }
+    Ok(())
+}
+
+// A chosen template lands on top of the Outcomes default's files; the worknode keeps the number its default gave it, so a different identifier is warned.
+pub fn apply_template(root: &Path, rel: &[String], template: &str) -> R<Vec<String>> {
+    copy_into(&root.join(TEMPLATES_ROOT).join(template), &resolve(root, rel)?)?;
+    let id = template_identifier(template);
+    Ok(rel.last().filter(|name| !name.starts_with(id)).map(|name| format!("{name} keeps its own identifier; the template {template} is a {id} one")).into_iter().collect())
 }
 
 // Fills a new worknode from its node's Outcomes defaults; an unset status keeps the in-progress it was created with.

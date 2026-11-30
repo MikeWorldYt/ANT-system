@@ -55,6 +55,7 @@
 @import "./components/molecules/choice-group.css";
 @import "./components/windows/settings.css";
 @import "./components/windows/board-view.css";
+@import "./components/windows/advanced-search.css";
 @import "./components/windows/batch-view.css";
 @import "./components/windows/dictionary-editor.css";
 @import "./components/windows/properties-window.css";

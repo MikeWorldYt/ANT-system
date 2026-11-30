@@ -38,7 +38,8 @@ impl Store {
         let fail = |e: rusqlite::Error| db_err("write ant.db", &path, &e);
         let current: Option<String> =
             self.conn.query_row("SELECT value FROM meta WHERE key = ?1", [FIELDS_HASH], |r| r.get(0)).optional().map_err(fail)?;
-        if current.as_deref() == Some(digest.as_str()) {
+        // A matching digest over an empty table is a failed earlier write, so it must not skip.
+        if current.as_deref() == Some(digest.as_str()) && (docs.is_empty() || !self.fields_empty()?) {
             return Ok(());
         }
         let tx = self.conn.transaction().map_err(fail)?;
@@ -46,6 +47,12 @@ impl Store {
         insert_fields(&tx, docs).map_err(fail)?;
         tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)", params![FIELDS_HASH, digest]).map_err(fail)?;
         tx.commit().map_err(fail)
+    }
+
+    pub fn fields_empty(&self) -> R<bool> {
+        let fail = |e: rusqlite::Error| db_err("search ant.db", &self.path, &e);
+        let found: Option<i64> = self.conn.query_row("SELECT 1 FROM node_fields LIMIT 1", [], |r| r.get(0)).optional().map_err(fail)?;
+        Ok(found.is_none())
     }
 
     // Drops each prefix path with everything under it, then writes the docs, in one transaction.
@@ -78,6 +85,10 @@ impl Store {
 
     // Filters are substring matches, case-insensitive for ASCII; the scope is a path prefix.
     pub fn search(&self, query: &Query) -> R<Vec<Vec<String>>> {
+        // The index holds no sizes or dates, so those searches come from the disk walk alone.
+        if query.wants_files_only() || query.extra.has_dates() {
+            return Ok(Vec::new());
+        }
         let mut sql = String::from("SELECT path FROM node_fields WHERE key = 'name'");
         let mut args: Vec<String> = Vec::new();
         if let Some(scope) = &query.scope {
@@ -89,14 +100,20 @@ impl Store {
                 args.push(scope.clone());
                 args.push(format!("{scope}/%"));
             } else {
-                // A bare scope starts a folder name, with or without its number: "200.WORK", "WORK", "wo" or "acade".
+                // A bare scope starts a folder name, with or without its number: "200.WORK", "WORK", "wo" or "acade"; "400. WORK" spaces its id.
                 sql.push_str(
-                    " AND EXISTS (SELECT 1 FROM node_fields s WHERE s.key = 'name' AND (s.value LIKE ? ESCAPE '\\' OR s.value LIKE ? ESCAPE '\\')\
+                    " AND EXISTS (SELECT 1 FROM node_fields s WHERE s.key = 'name' AND (s.value LIKE ? ESCAPE '\\' OR s.value LIKE ? ESCAPE '\\' OR s.value LIKE ? ESCAPE '\\')\
                      AND (node_fields.path = s.path OR substr(node_fields.path, 1, length(s.path) + 1) = s.path || '/'))",
                 );
                 args.push(format!("{scope}%"));
                 args.push(format!("%.{scope}%"));
+                args.push(format!("%. {scope}%"));
             }
+        }
+        if let Some(base) = query.extra.type_base() {
+            sql.push_str(" AND EXISTS (SELECT 1 FROM node_fields t WHERE t.path = node_fields.path AND t.key = 'type' AND (t.value = ? OR t.value LIKE ?))");
+            args.push(base.to_string());
+            args.push(format!("{base}-%"));
         }
         for (key, value) in &query.filters {
             sql.push_str(" AND EXISTS (SELECT 1 FROM node_fields f WHERE f.path = node_fields.path AND f.key = ? AND f.value LIKE ? ESCAPE '\\')");
@@ -115,22 +132,26 @@ impl Store {
         let fail = |e: rusqlite::Error| db_err("search ant.db", &self.path, &e);
         let mut stmt = self.conn.prepare(&sql).map_err(fail)?;
         let rows = stmt.query_map(rusqlite::params_from_iter(args.iter()), |r| r.get::<_, String>(0)).map_err(fail)?;
-        rows.map(|r| r.map(|p| p.split('/').map(str::to_string).collect()).map_err(fail)).collect()
+        let paths: Vec<Vec<String>> = rows.map(|r| r.map(|p| p.split('/').map(str::to_string).collect()).map_err(fail)).collect::<R<_>>()?;
+        Ok(paths.into_iter().filter(|p| !query.excludes(p) && query.extra.depth_ok(query.levels(p)) && query.extra.name_ok(p.last().map_or("", String::as_str))).collect())
     }
 
     // Completions for `key:` while typing; `in` completes folders, any other key completes its known values.
-    pub fn suggest(&self, key: &str, prefix: &str) -> R<Vec<Suggestion>> {
+    // Support folders and what sits in them come after the nodes, so the window shows them below a divider; `within` keeps folders below that path.
+    pub fn suggest(&self, key: &str, prefix: &str, within: Option<&str>) -> R<Vec<Suggestion>> {
         let fail = |e: rusqlite::Error| db_err("search ant.db", &self.path, &e);
         let like = like_escape(prefix);
         if key == "in" {
+            let scope = within.map_or_else(|| "%".to_string(), |w| format!("{}/%", like_escape(w.trim_matches('/'))));
             let mut stmt = self
                 .conn
                 .prepare(
-                    "SELECT path, value FROM node_fields WHERE key = 'name' \
-                     AND (value LIKE ?1 || '%' ESCAPE '\\' OR value LIKE '%.' || ?1 || '%' ESCAPE '\\') ORDER BY path LIMIT 8",
+                    "SELECT path, value FROM node_fields WHERE key = 'name' AND path LIKE ?2 ESCAPE '\\' \
+                     AND (value LIKE ?1 || '%' ESCAPE '\\' OR value LIKE '%.' || ?1 || '%' ESCAPE '\\' OR value LIKE '%. ' || ?1 || '%' ESCAPE '\\') \
+                     ORDER BY (SELECT count(*) FROM (SELECT '/REV.' AS p UNION ALL SELECT '/RES.' UNION ALL SELECT '/TPL.' UNION ALL SELECT '/SS.' UNION ALL SELECT '/REC.') WHERE instr('/' || upper(path), p) > 0) > 0, path LIMIT 8",
                 )
                 .map_err(fail)?;
-            let rows = stmt.query_map([&like], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).map_err(fail)?;
+            let rows = stmt.query_map([&like, &scope], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).map_err(fail)?;
             return rows
                 .map(|r| {
                     let (path, name) = r.map_err(fail)?;

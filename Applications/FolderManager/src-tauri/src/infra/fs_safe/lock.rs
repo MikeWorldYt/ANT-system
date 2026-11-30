@@ -32,7 +32,7 @@ impl StorageLock {
         Self::acquire_within(root, LOCK_WAIT)
     }
 
-    // A lock held by a live change is waited out; one whose owner died is reported at once.
+    // A lock held by a live change is waited out; one whose owner surely died is lifted, and one that only looks abandoned is reported.
     pub fn acquire_within(root: &Path, wait: Duration) -> R<Self> {
         let started = Instant::now();
         loop {
@@ -40,8 +40,12 @@ impl StorageLock {
             match Self::try_acquire(root) {
                 Ok(lock) => return Ok(lock),
                 Err(Attempt::Failed(e)) => return Err(e),
-                Err(Attempt::Held(path)) if probe(&path).is_some_and(|p| p.dead) => return Err(lock_error(&path, STALE)),
-                Err(Attempt::Held(path)) if late => return Err(lock_error(&path, BUSY)),
+                Err(Attempt::Held(path)) => match probe(&path) {
+                    Some(p) if p.certain => lift(&path, p)?,
+                    Some(p) if p.dead => return Err(lock_error(&path, STALE)),
+                    _ if late => return Err(lock_error(&path, BUSY)),
+                    _ => std::thread::sleep(LOCK_POLL),
+                },
                 Err(Attempt::Pending(e)) if late => return Err(e),
                 Err(_) => std::thread::sleep(LOCK_POLL),
             }
@@ -94,6 +98,15 @@ enum Attempt {
 struct Probe {
     _file: File,
     dead: bool,
+    // The file carries a token yet the OS lock is free: only an owner that ended leaves that behind.
+    certain: bool,
+}
+
+// Removed while the probe holds the OS lock, so no other process can judge and remove a newer lock in between.
+fn lift(path: &Path, probe: Probe) -> R<()> {
+    fs::remove_file(path).map_err(|e| io_err(LOCK_OP, path, &e))?;
+    drop(probe);
+    Ok(())
 }
 
 // The OS lock answers for owners that took it; an unlocked file is judged by its age and, without a token, by its PID.
@@ -101,14 +114,17 @@ fn probe(path: &Path) -> Option<Probe> {
     let mut file = File::open(path).ok()?;
     let locked = match file.try_lock() {
         Ok(()) => true,
-        Err(TryLockError::WouldBlock) => return Some(Probe { _file: file, dead: false }),
+        Err(TryLockError::WouldBlock) => return Some(Probe { _file: file, dead: false, certain: false }),
         Err(TryLockError::Error(_)) => false,
     };
     let age = file.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
     let mut text = Vec::new();
     let read = file.read_to_end(&mut text).is_ok();
-    let dead = read && age.is_some_and(|age| age >= LOCK_WAIT && abandoned(&String::from_utf8_lossy(&text), locked, age));
-    Some(Probe { _file: file, dead })
+    let text = String::from_utf8_lossy(&text);
+    let settled = age.filter(|age| read && *age >= LOCK_WAIT);
+    let dead = settled.is_some_and(|age| abandoned(&text, locked, age));
+    let certain = settled.is_some() && locked && text.split_whitespace().nth(1).is_some();
+    Some(Probe { _file: file, dead, certain })
 }
 
 fn abandoned(text: &str, locked: bool, age: Duration) -> bool {
@@ -128,9 +144,7 @@ fn lock_error(path: &Path, message: &str) -> FmError {
 pub(crate) fn clear_stale(root: &Path) -> R<bool> {
     let path = data_dir(root).join(LOCK_FILE);
     let Some(probe) = probe(&path).filter(|p| p.dead) else { return Ok(false) };
-    // Removed while the probe still holds the OS lock, so a second Refresh cannot judge and remove a newer lock in between.
-    fs::remove_file(&path).map_err(|e| io_err(LOCK_OP, &path, &e))?;
-    drop(probe);
+    lift(&path, probe)?;
     Ok(true)
 }
 

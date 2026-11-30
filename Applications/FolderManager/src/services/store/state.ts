@@ -47,7 +47,7 @@ interface State {
   via: string | null;
 }
 
-export type VirtualId = "favorites" | "downloads" | "review" | "board" | "documents" | "pictures" | "music" | "videos" | "desktop";
+export type VirtualId = "favorites" | "downloads" | "review" | "board" | "search" | "documents" | "pictures" | "music" | "videos" | "desktop";
 
 // The entries that list a native folder, by the root marker of their paths.
 const SYSTEM_VIRTUALS: Partial<Record<VirtualId, string>> = { downloads: DOWNLOADS_ROOT, documents: SYSTEM_ROOTS[0], pictures: SYSTEM_ROOTS[1], music: SYSTEM_ROOTS[2], videos: SYSTEM_ROOTS[3], desktop: SYSTEM_ROOTS[4] };
@@ -110,6 +110,7 @@ export interface Settings {
   iconColor: AccentValue;
   textSize: TextSize;
   backupFrequency: BackupFrequency;
+  backupKeep: number;
   // Empty means the default folder inside the Storage.
   backupFolder: string;
   onLaunch: OnLaunch;
@@ -156,7 +157,7 @@ export const state: State = {
   hiddenChoices: [],
   editing: null,
   sorts: readSorts(),
-  settings: { pinFavorites: true, hideDone: false, hideDirectoryIdentifiers: false, confirmDelete: true, batchDropToGroup: true, autoUpdate: true, installUpdates: true, betaUpdates: false, debugLogging: false, backupAuto: false, watchExternal: true, autoOpenColumns: false, showFavorites: true, showDownloads: true, showReview: true, showSystemFolders: false, mcpWrites: false, adminIdentifiers: false, theme: "dark", accent: "green", iconColor: "purple", textSize: "small", backupFrequency: "day", backupFolder: "", onLaunch: "continue", startView: "continue", tabView: "last", shortcuts: {} },
+  settings: { pinFavorites: true, hideDone: false, hideDirectoryIdentifiers: false, confirmDelete: true, batchDropToGroup: true, autoUpdate: true, installUpdates: true, betaUpdates: false, debugLogging: false, backupAuto: false, watchExternal: true, autoOpenColumns: false, showFavorites: true, showDownloads: true, showReview: true, showSystemFolders: false, mcpWrites: false, adminIdentifiers: false, theme: "dark", accent: "green", iconColor: "purple", textSize: "small", backupFrequency: "day", backupKeep: 5, backupFolder: "", onLaunch: "continue", startView: "continue", tabView: "last", shortcuts: {} },
   virtual: null,
   marked: null,
   virtualKeys: [],
@@ -287,6 +288,7 @@ export function applySettings(saved: Record<string, string>): void {
   state.settings.iconColor = isHexColor(saved.iconColor) || ["green", "blue", "coral", "gold"].includes(saved.iconColor ?? "") ? (saved.iconColor as AccentValue) : "purple";
   state.settings.textSize = saved.textSize === "medium" || saved.textSize === "large" ? saved.textSize : "small";
   state.settings.backupFrequency = saved.backupFrequency === "week" || saved.backupFrequency === "month" ? saved.backupFrequency : "day";
+  state.settings.backupKeep = Number(saved.backupKeep) > 0 ? Number(saved.backupKeep) : 5;
   state.settings.backupFolder = saved.backupFolder ?? "";
   state.settings.onLaunch = saved.onLaunch === "root" ? "root" : "continue";
   state.settings.tabView = saved.tabView === "default" ? "default" : "last";
@@ -342,10 +344,12 @@ export function setBoardCategory(name: string | null): void {
   notify();
 }
 
-export const sortOf = (columnKey: string): ColumnSort => state.sorts[columnKey] ?? DEFAULT_SORT;
+// Search hits come from all over the storage and have no track between them, so they sort by name until the user picks another.
+export const SEARCH_SORT_KEY = "search";
+export const sortOf = (columnKey: string): ColumnSort => state.sorts[columnKey] ?? (columnKey === SEARCH_SORT_KEY ? { by: "name", dir: "asc" } : DEFAULT_SORT);
 
 // The column the selection stands in, or the first one when nothing is selected.
-export const activeColumnKey = (): string => state.selectedKey?.split("/").slice(0, -1).join("/") ?? virtualRoot(state.virtual) ?? "";
+export const activeColumnKey = (): string => (state.virtual === "search" ? SEARCH_SORT_KEY : null) ?? state.selectedKey?.split("/").slice(0, -1).join("/") ?? virtualRoot(state.virtual) ?? "";
 
 export function setColumnSort(columnKey: string, patch: Partial<ColumnSort>): void {
   state.sorts[columnKey] = { ...sortOf(columnKey), ...patch };

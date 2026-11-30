@@ -23,10 +23,11 @@ export const VIRTUAL_ENTRIES: VirtualEntry[] = [
   { id: "videos", label: "VIDEOS", icon: "videos", hint: "Native Videos folder", empty: "Videos is empty" },
   { id: "desktop", label: "DESKTOP", icon: "desktop", hint: "Native Desktop folder", empty: "Desktop is empty" },
   { id: "board", label: "BOARD", icon: "layout", hint: "Task board of every worknode in the Storage", empty: "No worknodes yet" },
+  { id: "search", label: "ADVANCED SEARCH", icon: "search", hint: "Folders and files across the whole Storage", empty: "No matches" },
 ];
 
 // The board opens from the side panel, so only the entries the settings leave on head the root listing.
-export const rootEntries = (): VirtualEntry[] => VIRTUAL_ENTRIES.filter((e) => e.id !== "board" && isVirtualShown(e.id));
+export const rootEntries = (): VirtualEntry[] => VIRTUAL_ENTRIES.filter((e) => e.id !== "board" && e.id !== "search" && isVirtualShown(e.id));
 
 // The entry the arrow keys start from when nothing is selected: the open one, else the first.
 export const headEntry = (): VirtualEntry | undefined => {
@@ -48,7 +49,7 @@ export const entryBeside = (from: VirtualEntry | undefined, step: 1 | -1): Virtu
 };
 
 // The entry the side panel describes: the one stood on, else the open one.
-export const shownEntry = (): VirtualEntry | null => VIRTUAL_ENTRIES.find((e) => e.id === (state.marked ?? state.virtual) && e.id !== "board") ?? null;
+export const shownEntry = (): VirtualEntry | null => VIRTUAL_ENTRIES.find((e) => e.id === (state.marked ?? state.virtual) && e.id !== "board" && e.id !== "search") ?? null;
 
 export const openEntry = (): VirtualEntry | null => VIRTUAL_ENTRIES.find((e) => e.id === state.virtual) ?? null;
 

@@ -112,12 +112,24 @@ mod tests {
         let data: Mapping = serde_yaml::from_str(YAML).unwrap();
         rebuild(dir.path(), &data).unwrap();
         let store = Store::open_or_create(dir.path()).unwrap();
-        let folders = store.suggest("in", "wo").unwrap();
+        let folders = store.suggest("in", "wo", None).unwrap();
         assert_eq!(folders.first().map(|s| (s.value.as_str(), s.label.as_str())), Some(("200.WORK", "200.WORK")));
-        let nested = store.suggest("in", "PJ.002").unwrap();
+        let nested = store.suggest("in", "PJ.002", None).unwrap();
         assert_eq!(nested.first().map(|s| (s.value.as_str(), s.hint.as_str())), Some(("200.WORK/PJ.002_Other", "200.WORK")));
-        let owners: Vec<String> = store.suggest("owner", "").unwrap().into_iter().map(|s| s.value).collect();
+        let owners: Vec<String> = store.suggest("owner", "", None).unwrap().into_iter().map(|s| s.value).collect();
         assert_eq!(owners, ["Ana", "Mike"]);
+    }
+
+    #[test]
+    fn an_emptied_index_is_refilled_even_when_the_digest_matches() {
+        let dir = storage();
+        let data: Mapping = serde_yaml::from_str(YAML).unwrap();
+        rebuild(dir.path(), &data).unwrap();
+        rusqlite::Connection::open(crate::infra::storage::db::db_path(dir.path())).unwrap().execute("DELETE FROM node_fields", []).unwrap();
+        assert!(Store::open_or_create(dir.path()).unwrap().fields_empty().unwrap());
+        rebuild(dir.path(), &data).unwrap();
+        assert!(!Store::open_or_create(dir.path()).unwrap().fields_empty().unwrap());
+        assert_eq!(run(&dir, "other"), ["200.WORK/PJ.002_Other"]);
     }
 
     #[test]

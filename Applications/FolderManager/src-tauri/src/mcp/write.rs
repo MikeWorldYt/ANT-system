@@ -9,9 +9,9 @@ use super::tools::args;
 use super::view::Change;
 use super::retry::retrying;
 use super::gate::{MAX_BATCH, MAX_ENTRIES, MAX_FILES};
-use super::{write_schema as schema, Server};
-use crate::domain::config::{EditableType, NewKind, WkbStatus};
-use crate::domain::error::R;
+use super::{outcomes, write_schema as schema, Server};
+use crate::domain::config::{EditableType, NewKind, WkbStatus, DATA_FLAG};
+use crate::domain::error::{FmError, R};
 use crate::infra::storage::changes;
 use crate::platform::shortcuts::create_shortcuts;
 use crate::services::automations::dictionary::{self, Spec};
@@ -30,17 +30,17 @@ enum Kind {
     Destructive,
 }
 
-const TOOLS: [(&str, &str, &str, Schemas, Kind); 24] = [
+const TOOLS: [(&str, &str, &str, Schemas, Kind); 30] = [
     ("add_node", "Add folder", "Creates a folder inside `parent` (an empty parent adds a root category) with the given name.", schema::add_node, Kind::Change),
     ("add_folder", "Add plain folder", "Creates plain folders inside a worknode, untracked and without an id, e.g. `assets/kit`; anywhere else use add_node.", schema::add_folder, Kind::Change),
-    ("add_worknode", "Add worknode", "Creates a worknode inside `parent` with the given name; the app numbers it.", schema::add_worknode, Kind::Change),
+    ("add_worknode", "Add worknode", "Creates a worknode inside `parent` with the given name; the app numbers it and fills it from the node's Outcomes defaults. `template` copies another ANT.TEMPLATES folder on top.", schema::add_worknode, Kind::Change),
     ("rename", "Rename folder", "Renames a folder; its linked support and review folders follow.", schema::rename, Kind::Change),
     ("move", "Move folder", "Moves a folder into `destination`, where it takes the next free id.", schema::move_folder, Kind::Destructive),
     ("copy", "Copy folder", "Copies a folder into `destination`, keeping its id under the next free \"(n)\" name.", schema::move_folder, Kind::Change),
     ("reorder", "Move up or down", "Swaps a folder's id with its sibling above or below.", schema::reorder, Kind::Destructive),
     ("delete", "Delete folder", "Sends a folder to the Recycle Bin, never deleting it for good; a non-empty folder needs confirmNonEmpty.", schema::delete, Kind::Destructive),
     ("set_type", "Set type", "Makes a folder a NODE or a worknode (WKB), optionally with a worknode status.", schema::set_type, Kind::Idempotent),
-    ("set_status", "Set status", "Sets a worknode's status in its info.json.", schema::set_status, Kind::Idempotent),
+    ("set_status", "Set status", "Sets a worknode's status in its info.json; it does not deliver the output, see close_worknode.", schema::set_status, Kind::Idempotent),
     ("set_owner", "Set owner", "Sets a worknode's owner in its info.json.", schema::set_owner, Kind::Idempotent),
     ("set_favorite", "Set favorite", "Stars or unstars a folder.", schema::set_flag, Kind::Idempotent),
     ("set_important", "Set important", "Marks or unmarks a worknode as important.", schema::set_flag, Kind::Idempotent),
@@ -55,6 +55,12 @@ const TOOLS: [(&str, &str, &str, Schemas, Kind); 24] = [
     ("get_dictionary", "Read dictionary", "A folder's own `.ant/dictionary.md` and the entries in force there, inherited from the folders above; changes nothing.", schema::get_dictionary, Kind::Read),
     ("set_dictionary", "Write dictionary", "Writes a folder's `.ant/dictionary.md` from structured entries, replacing it whole; the app lays out the file and its header. Read ant://guide/dictionary for what each key and heading does, and the current entries with get_dictionary first, then send them all back with the changes.", schema::set_dictionary, Kind::Destructive),
     ("undo_project_sort", "Undo project sort", "Puts the files of the last project sort back and removes the folders it made.", schema::undo_project_sort, Kind::Destructive),
+    ("add_support", "Add support folder", "Creates a node's REV, RES, REC, SS or TPL folder where its level allows it; one that already exists is refused.", schema::add_support, Kind::Change),
+    ("close_worknode", "Close worknode", "Delivers a worknode's output into the Outcomes folder beside it, as finishing it does in the app, and sets it done unless markDone is false. Refused when no output is set: set_output first, or pass `all`.", schema::close_worknode, Kind::Destructive),
+    ("restore_output", "Restore output", "Brings a delivered output back into the worknode as a copy and drops its link, optionally reopening the worknode with a status; the Outcomes copy stays.", schema::restore_output, Kind::Change),
+    ("set_data_flag", "Set data flag", "Sets or clears the `data` flag that lets a NODE keep files itself; refused where the folder cannot hold files.", schema::set_flag, Kind::Idempotent),
+    ("set_outcome_default", "Set Outcomes default", "Sets what each new worknode of a node starts with (output, status, owner or template), kept in its Outcomes folder; null clears it.", schema::set_outcome_default, Kind::Idempotent),
+    ("create_template", "Create template", "Creates a template folder in ANT.TEMPLATES, empty or seeded from a finished worknode (`from`: its folders and files are copied, its .ant never); refused if the name is taken. Read ant://guide/worknodes.", schema::create_template, Kind::Change),
 ];
 
 pub(super) fn list() -> Vec<Value> {
@@ -79,6 +85,7 @@ pub(super) fn list() -> Vec<Value> {
 struct AddArgs {
     parent: Vec<String>,
     name: String,
+    template: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -93,10 +100,13 @@ struct NodeArgs {
     owner: Option<String>,
     on: Option<bool>,
     hidden: Option<bool>,
+    kind: Option<String>,
     #[serde(default)]
     confirm_non_empty: bool,
     #[serde(default)]
     expect_ghost: bool,
+    #[serde(default)]
+    discard_output: bool,
 }
 
 #[derive(Deserialize)]
@@ -167,7 +177,7 @@ pub(super) fn indexed(root: &Path, f: impl FnOnce(&Path) -> R<Mutation>) -> R<Mu
     edit::indexed(root, &quiet, f)
 }
 
-fn search<'a>(f: &'a dyn Fn(&Path) -> R<Mutation>) -> impl Fn(&Path) -> R<Mutation> + 'a {
+pub(super) fn search<'a>(f: &'a dyn Fn(&Path) -> R<Mutation>) -> impl Fn(&Path) -> R<Mutation> + 'a {
     move |root| edit::search_indexed(root, f)
 }
 
@@ -185,16 +195,24 @@ pub(super) fn source(root: &Path, rel: &[String]) -> R<std::path::PathBuf> {
     }
 }
 
-fn plain(rel: &[String]) -> String {
+fn refuse_undelivered(server: &Server, rel: &[String]) -> R<()> {
+    let root = server.storage()?.root()?;
+    if mutations::is_done(&root, rel) && mutations::pending_output(&root, rel)? {
+        return Err(FmError::InvalidPath { rel_parts: rel.to_vec(), reason: "it is done but its output was never delivered; deliver it with close_worknode first, or pass `discardOutput` to delete it as it is".to_string() });
+    }
+    Ok(())
+}
+
+pub(super) fn plain(rel: &[String]) -> String {
     rel.join("/")
 }
 
 // Names are the user's data: quoted as JSON strings, a name holding quotes or line breaks cannot pass for the server's own words.
-fn quoted(text: &str) -> String {
+pub(super) fn quoted(text: &str) -> String {
     Value::String(text.to_string()).to_string()
 }
 
-fn path(rel: &[String]) -> String {
+pub(super) fn path(rel: &[String]) -> String {
     quoted(&plain(rel))
 }
 
@@ -217,7 +235,7 @@ fn asks(name: &str, items: &[String]) -> (&'static str, bool) {
 
 impl Server {
     // The mutation takes the cross-process lock itself, as in the app; the in-process guard only mirrors `commands::locked`.
-    fn change(&self, name: &str, items: Vec<String>, changed: String, f: impl Fn(&Path) -> R<Mutation>) -> R<Value> {
+    pub(super) fn change(&self, name: &str, items: Vec<String>, changed: String, f: impl Fn(&Path) -> R<Mutation>) -> R<Value> {
         let (title, confirm) = asks(name, &items);
         self.change_as(title, confirm, items, changed, f)
     }
@@ -240,12 +258,29 @@ pub(super) fn call(server: &Server, name: &str, arguments: &Value) -> Result<R<V
     Ok(match name {
         "add_node" | "add_worknode" => {
             let a: AddArgs = args(name, arguments)?;
+            if name == "add_node" && a.template.is_some() {
+                return Err((INVALID_PARAMS, "Invalid arguments for add_node: `template` only applies to add_worknode".to_string()));
+            }
             let kind = if name == "add_node" { NewKind::Node } else { NewKind::Worknode };
             let what = if name == "add_node" { "folder" } else { "worknode" };
             server.change(name, Vec::new(), format!("Added a {what} {} in {}", quoted(&a.name), quoted(&format!("/{}", plain(&a.parent)))), |root| {
-                indexed(root, |root| mutations::add_node_named(root, &a.parent, kind, Some(&a.name)))
+                if let Some(template) = &a.template {
+                    mutations::check_template(root, template)?;
+                }
+                indexed(root, |root| {
+                    let mut added = mutations::add_node_named(root, &a.parent, kind, Some(&a.name))?;
+                    if let (Some(template), Some(rel)) = (&a.template, added.select.clone()) {
+                        // The worknode exists by now, so a failed copy is only reported.
+                        match mutations::apply_template(root, &rel, template) {
+                            Ok(warnings) => added.warnings.extend(warnings),
+                            Err(e) => added.warnings.push(format!("Could not apply the template {template}: {e}")),
+                        }
+                    }
+                    Ok(added)
+                })
             })
         }
+        "close_worknode" | "restore_output" | "set_outcome_default" | "create_template" => return outcomes::call(server, name, arguments),
         "add_folder" => {
             let a: FolderArgs = args(name, arguments)?;
             let parts: Vec<String> = a.path.split(['/', '\\']).filter(|p| !p.is_empty()).map(str::to_string).collect();
@@ -257,11 +292,13 @@ pub(super) fn call(server: &Server, name: &str, arguments: &Value) -> Result<R<V
             let items = a.sources.iter().map(|s| format!("{} → {}", plain(s), plain(&a.destination))).collect();
             server.change(name, items, format!("Moved {} items into {}", a.sources.len(), path(&a.destination)), |root| {
                 let paths = a.sources.iter().map(|rel| source(root, rel)).collect::<R<Vec<_>>>()?;
-                indexed(root, |root| {
-                    let outcome = mutations::move_in(root, &a.destination, &paths, false, &server.recycle)?;
-                    let mut mutation = outcome.mutation;
-                    mutation.warnings.extend(outcome.conflicts.iter().map(|c| format!("{} is already in the storage; nothing was placed for it", c.name)));
-                    Ok(mutation)
+                server.transferring_into(root, "Moving", &paths, &a.destination, || {
+                    indexed(root, |root| {
+                        let outcome = mutations::move_in(root, &a.destination, &paths, false, &server.recycle)?;
+                        let mut mutation = outcome.mutation;
+                        mutation.warnings.extend(outcome.conflicts.iter().map(|c| format!("{} is already in the storage; nothing was placed for it", c.name)));
+                        Ok(mutation)
+                    })
                 })
             })
         }
@@ -276,7 +313,10 @@ pub(super) fn call(server: &Server, name: &str, arguments: &Value) -> Result<R<V
             let verb = if copy { "Copied" } else { "Moved" };
             let items = vec![format!("{} → {}", plain(&a.source), plain(&a.destination))];
             server.change(name, items, format!("{verb} {} into {}", path(&a.source), path(&a.destination)), |root| {
-                indexed(root, |root| mutations::move_folder(root, &a.source, &a.destination, copy))
+                let from = crate::infra::fs_safe::resolve(root, &a.source)?;
+                server.transferring_into(root, if copy { "Copying" } else { "Moving" }, &[from], &a.destination, || {
+                    indexed(root, |root| mutations::move_folder(root, &a.source, &a.destination, copy))
+                })
             })
         }
         "set_board" => {
@@ -352,9 +392,25 @@ fn node_call(server: &Server, name: &str, arguments: &Value) -> Result<R<Value>,
         }
         "delete" => {
             let flags = (a.expect_ghost, a.confirm_non_empty);
-            server.change(name, one(), format!("Sent {at} to the Recycle Bin"), |root| {
-                edit::delete_node(root, rel, flags, &quiet, create_shortcuts, review_index::rebuild, server.recycle)
+            // Checked before asking the user, so a refusal never costs them a prompt.
+            let checked = if a.discard_output { Ok(()) } else { refuse_undelivered(server, rel) };
+            checked.and_then(|()| {
+                server.change(name, one(), format!("Sent {at} to the Recycle Bin"), |root| {
+                    // A ghost has no folder to measure, so it counts nothing.
+                    let target: Vec<_> = crate::infra::fs_safe::resolve(root, rel).ok().into_iter().collect();
+                    server.deleting(root, &target, || {
+                        edit::delete_node(root, rel, flags, &quiet, create_shortcuts, review_index::rebuild, |p| server.recycle_tracked(p))
+                    })
+                })
             })
+        }
+        "add_support" => {
+            let kind = needs(name, "kind", a.kind.as_deref())?;
+            server.change(name, one(), format!("Added a {kind} folder to {at}"), |root| indexed(root, |root| mutations::add_support(root, rel, kind)))
+        }
+        "set_data_flag" => {
+            let on = needs(name, "on", a.on)?;
+            server.change(name, one(), format!("Set data {on} on {at}"), search(&|root| mutations::set_user_flag(root, rel, DATA_FLAG, on)))
         }
         "set_type" => {
             let base = needs(name, "type", a.node_type)?;
@@ -384,7 +440,12 @@ fn node_call(server: &Server, name: &str, arguments: &Value) -> Result<R<Value>,
             let new = needs(name, "name", a.name.as_deref())?;
             server.change(name, one(), format!("Renamed the file {at}"), |root| mutations::rename_file(root, rel, new))
         }
-        "delete_file" => server.change(name, one(), format!("Sent the file {at} to the Recycle Bin"), |root| mutations::delete_file(root, rel, server.recycle)),
+        "delete_file" => server.change(name, one(), format!("Sent the file {at} to the Recycle Bin"), |root| {
+            let target: Vec<_> = mutations::file_path(root, rel).ok().into_iter().collect();
+            server.deleting(root, &target, || {
+                mutations::delete_file(root, rel, |p| server.recycle_tracked(p))
+            })
+        }),
         _ => return Err((INVALID_PARAMS, format!("Unknown tool: {name}"))),
     })
 }
