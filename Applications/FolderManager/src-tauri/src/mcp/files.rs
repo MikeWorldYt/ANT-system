@@ -5,11 +5,13 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::gate::MAX_FILES;
+use super::progress::place_name;
 use super::protocol::{RpcError, INVALID_PARAMS};
 use super::schema::{object, output, rel_parts, strings};
 use super::tools::args;
 use super::write::{indexed, source};
 use super::Server;
+use crate::commands::transfer::recycle_tracked;
 use crate::domain::error::{FmError, R};
 use crate::infra::fs_safe::validate_component;
 use crate::platform::shortcuts::create_shortcuts;
@@ -143,7 +145,9 @@ pub(super) fn call(server: &Server, name: &str, arguments: &Value) -> Result<R<V
             let confirm = items.len() > 1;
             server.change_as("Copy files", confirm, items, format!("Copied {} items into {:?}", a.sources.len(), a.destination.join("/")), |root| {
                 let paths = a.sources.iter().map(|rel| source(root, rel)).collect::<R<Vec<_>>>()?;
-                indexed(root, |root| Ok(mutations::move_in(root, &a.destination, &paths, true, &server.recycle)?.mutation))
+                server.transferring(root, "Copying", &paths, &place_name(root, &a.destination), false, || {
+                    indexed(root, |root| Ok(mutations::move_in(root, &a.destination, &paths, true, &server.recycle)?.mutation))
+                })
             })
         }
         "create_shortcut" => {
@@ -180,12 +184,14 @@ pub(super) fn call(server: &Server, name: &str, arguments: &Value) -> Result<R<V
         "delete_downloads" => {
             let a: TargetsArgs = args(name, arguments)?;
             let items = a.targets.iter().map(|t| t.join("/")).collect();
-            server.outside("Delete downloads", true, items, |_| {
-                for rel in &a.targets {
-                    let path = in_downloads(rel)?;
-                    (server.recycle)(&path).map_err(|e| FmError::Internal { message: format!("Could not delete {}: {e}", path.display()) })?;
-                }
-                Ok(format!("Sent {} items of Downloads to the Recycle Bin", a.targets.len()))
+            server.outside("Delete downloads", true, items, |root| {
+                let paths = a.targets.iter().map(|rel| in_downloads(rel)).collect::<R<Vec<_>>>()?;
+                server.transferring(root, "Deleting", &paths, "Recycle Bin", true, || {
+                    for path in &paths {
+                        recycle_tracked(path, server.recycle).map_err(|e| FmError::Internal { message: format!("Could not delete {}: {e}", path.display()) })?;
+                    }
+                    Ok(format!("Sent {} items of Downloads to the Recycle Bin", a.targets.len()))
+                })
             })
         }
         _ => return Err((INVALID_PARAMS, format!("Unknown tool: {name}"))),

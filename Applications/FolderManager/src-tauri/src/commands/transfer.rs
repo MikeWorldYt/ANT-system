@@ -1,15 +1,17 @@
 // Opens the transfer window before a copy, move or deletion starts, sends it progress a few times a second, and closes it a moment after the end.
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Listener, Manager, WebviewUrl, WebviewWindowBuilder};
 
 use super::off_thread;
 use crate::domain::error::R;
 use crate::app::storage_session::Storage;
 
+use crate::services::bridge::{Reply, UiCall};
 use crate::services::transfer::{self, Job};
 
 const EVENT: &str = "fm://transfer";
@@ -89,10 +91,14 @@ pub(crate) fn track(app: &AppHandle, sources: &[PathBuf], to: &str, copy: bool) 
     watch(app, transfer::begin_as(if copy { "Copying" } else { "Moving" }, sources, to, false))
 }
 
+// Counts the jobs shown, so a lingering watcher never closes the window a newer job is using.
+static WATCHES: AtomicU64 = AtomicU64::new(0);
+
 fn watch(app: &AppHandle, job: Job) -> Tracked {
     open_window(app);
     let stop = Arc::new(AtomicBool::new(false));
     let (done, sender) = (stop.clone(), app.clone());
+    let mine = WATCHES.fetch_add(1, Ordering::Relaxed) + 1;
     std::thread::spawn(move || {
         while !done.load(Ordering::Relaxed) {
             if let Some(p) = transfer::snapshot() {
@@ -104,7 +110,9 @@ fn watch(app: &AppHandle, job: Job) -> Tracked {
         }
         // The final numbers stay in sight a moment before the window goes.
         std::thread::sleep(LINGER);
-        close_window(&sender);
+        if WATCHES.load(Ordering::Relaxed) == mine {
+            close_window(&sender);
+        }
     });
     Tracked { app: app.clone(), stop, _job: job }
 }
@@ -161,6 +169,37 @@ pub async fn begin_delete(app: AppHandle, targets: Vec<Vec<String>>) -> R<()> {
 #[tauri::command]
 pub fn end_delete() {
     DELETING.lock().unwrap_or_else(|e| e.into_inner()).take();
+}
+
+// An agent's transfer runs in its MCP process: this window mirrors the numbers it sends and answers with what the user pressed.
+static REMOTE: Mutex<Option<Tracked>> = Mutex::new(None);
+
+pub(crate) fn remote(app: &AppHandle, call: &UiCall) -> Option<Reply> {
+    let mut held = REMOTE.lock().unwrap_or_else(|e| e.into_inner());
+    Some(match call {
+        UiCall::TransferStart { verb, to } => {
+            // A job left by an MCP process that died is replaced; one of the app's own keeps the window.
+            held.take();
+            if transfer::snapshot().is_some() {
+                return Some(Err("Folder Manager is busy with another transfer".to_string()));
+            }
+            *held = Some(watch(app, transfer::begin_as(verb, &[], to, false)));
+            Ok(Value::Null)
+        }
+        UiCall::TransferTick { progress } => {
+            if held.is_none() {
+                return Some(Err("No agent transfer is shown".to_string()));
+            }
+            transfer::mirror(progress.clone());
+            let (paused, cancelled) = transfer::flags();
+            Ok(json!({ "paused": paused, "cancelled": cancelled }))
+        }
+        UiCall::TransferEnd => {
+            held.take();
+            Ok(Value::Null)
+        }
+        _ => return None,
+    })
 }
 
 // Each deleted item reports itself; outside a deletion job this does nothing.

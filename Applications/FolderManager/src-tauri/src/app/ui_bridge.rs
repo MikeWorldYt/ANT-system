@@ -52,6 +52,10 @@ impl UiBridge {
 }
 
 fn ask(app: &AppHandle, pending: &Pending, call: UiCall) -> Reply {
+    // Transfer calls feed the transfer window from Rust; the webview never sees them.
+    if let Some(reply) = crate::commands::transfer::remote(app, &call) {
+        return reply;
+    }
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     let (tx, rx) = channel();
