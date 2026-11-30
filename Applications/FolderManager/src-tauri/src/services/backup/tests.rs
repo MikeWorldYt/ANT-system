@@ -1,4 +1,6 @@
 use std::fs;
+use std::path::Path;
+use std::time::{Duration, SystemTime};
 
 use super::*;
 use crate::domain::config::{DATA_DIR, DB_FILENAME};
@@ -13,6 +15,8 @@ fn staged_copy(tag: &str) -> (TempDir, TempDir) {
     dir.mkdir("100.ACADEMIC/01.Math/.ant/debug");
     dir.mkdir("100.ACADEMIC/01.Math/98.Math/.ant");
     dir.mkdir("999.Settings/03.Backup/old/.ant");
+    dir.mkdir("999.Settings/02.WALLPAPERS");
+    fs::write(dir.path().join("999.Settings/02.WALLPAPERS/wall.jpg"), "photo").unwrap();
     fs::write(dir.path().join("100.ACADEMIC/01.Math/.ant/info.json"), "math").unwrap();
     fs::write(dir.path().join("100.ACADEMIC/01.Math/.ant/debug/log.log"), "x").unwrap();
     fs::write(dir.path().join("100.ACADEMIC/01.Math/98.Math/.ant/info.json"), "rev").unwrap();
@@ -37,8 +41,21 @@ fn a_backup_holds_only_the_ant_data() {
     assert!(s.join("999.Settings/00.Core/config.yaml").is_file());
     assert!(!s.join("100.ACADEMIC/01.Math/.ant/debug").exists());
     assert!(!s.join("999.Settings/03.Backup").exists());
+    assert!(!s.join("999.Settings/02.WALLPAPERS").exists());
     assert!(!s.join("999.Settings/00.Core").join(LOCK_FILE).exists());
     assert!(!s.join("100.ACADEMIC/01.Math/01.Algebra").exists());
+}
+
+#[test]
+fn a_restore_never_writes_user_files_an_older_zip_held_in_the_settings_folder() {
+    let (dir, out) = staged_copy("backup-restore-legacy");
+    let root = dir.path();
+    fs::create_dir_all(out.path().join("999.Settings/02.WALLPAPERS")).unwrap();
+    fs::write(out.path().join("999.Settings/02.WALLPAPERS/wall.jpg"), "old photo").unwrap();
+    fs::write(out.path().join("999.Settings/02.WALLPAPERS/new.jpg"), "x").unwrap();
+    stage::apply(root, out.path()).unwrap();
+    assert_eq!(fs::read_to_string(root.join("999.Settings/02.WALLPAPERS/wall.jpg")).unwrap(), "photo");
+    assert!(!root.join("999.Settings/02.WALLPAPERS/new.jpg").exists());
 }
 
 #[test]
@@ -455,4 +472,57 @@ fn a_zip_backup_round_trips_and_leaves_a_safety_backup() {
     assert!(!settings(dir.path()).unwrap().contains_key("hideDone"));
     assert_eq!(list(dir.path()).unwrap().len(), 2);
     assert!(!dir.path().join("999.Settings/03.Backup/.26-10-24-09-06_restore").exists());
+}
+
+fn age(path: &Path, hours: u64) {
+    let file = fs::File::open(path).unwrap();
+    file.set_modified(SystemTime::now() - Duration::from_secs(hours * 3600)).unwrap();
+}
+
+#[test]
+fn old_leftovers_of_killed_runs_are_swept_and_nothing_else() {
+    let dir = TempDir::new("backup-sweep");
+    let root = dir.path();
+    dir.mkdir(&format!(".{STAMP}_staging/100.ACADEMIC"));
+    dir.mkdir(&format!(".{STAMP}_restore"));
+    dir.mkdir(".26-10-25-09-05_staging");
+    dir.mkdir("notes/.ant");
+    dir.mkdir(".other_staging");
+    for name in [format!("{STAMP}{SUFFIX}.zip.part"), format!("{STAMP}{SUFFIX}_2.zip.part"), format!("{STAMP}{SUFFIX}.zip"), "movie.zip.part".to_string(), format!("{STAMP}_staging")] {
+        fs::write(root.join(name), "x").unwrap();
+    }
+    for name in [format!(".{STAMP}_staging"), format!(".{STAMP}_restore"), format!("{STAMP}{SUFFIX}.zip.part"), format!("{STAMP}{SUFFIX}_2.zip.part"), format!("{STAMP}{SUFFIX}.zip"), "movie.zip.part".to_string(), ".other_staging".to_string()] {
+        age(&root.join(name), 2);
+    }
+    sweep::clear_leftovers(root, sweep::STALE_AFTER).unwrap();
+    assert_eq!(names(root), [".26-10-25-09-05_staging", ".other_staging", "26-10-24-09-05_ANT-fm-backup.zip", "26-10-24-09-05_staging", "movie.zip.part", "notes"]);
+}
+
+#[test]
+fn a_create_sweeps_the_leftovers_a_killed_run_left_in_the_backup_folder() {
+    let dir = academic("backup-create-sweep");
+    let root = dir.path();
+    dir.mkdir(&format!("backup/.26-10-23-09-05_staging/100.ACADEMIC"));
+    fs::write(root.join(format!("backup/26-10-23-09-05{SUFFIX}.zip.part")), "half").unwrap();
+    age(&root.join("backup/.26-10-23-09-05_staging"), 2);
+    age(&root.join(format!("backup/26-10-23-09-05{SUFFIX}.zip.part")), 2);
+    let zip = create(root, STAMP).unwrap();
+    assert_eq!(names(&root.join("backup")), [zip.file_name().unwrap().to_string_lossy().into_owned()]);
+}
+
+#[test]
+fn only_the_newest_backups_are_kept_and_the_new_one_always_stays() {
+    let dir = academic("backup-keep");
+    let root = dir.path();
+    dir.mkdir("backup");
+    let zips = ["26-10-20-09-05", "26-10-21-09-05", "26-10-22-09-05", "26-10-26-09-05"].map(|s| format!("{s}{SUFFIX}.zip"));
+    zips.iter().for_each(|n| fs::write(root.join("backup").join(n), "").unwrap());
+    fs::write(root.join("backup/notes.zip"), "").unwrap();
+    assert_eq!(keep_count(&HashMap::new()), DEFAULT_KEEP);
+    assert_eq!(keep_count(&HashMap::from([("backupKeep".to_string(), "2".to_string())])), 2);
+    assert_eq!(keep_count(&HashMap::from([("backupKeep".to_string(), "0".to_string())])), DEFAULT_KEEP);
+    Store::open_or_create(root).unwrap().set_setting("backupKeep", "3").unwrap();
+    let zip = create(root, STAMP).unwrap();
+    assert_eq!(names(&root.join("backup")), ["26-10-22-09-05_ANT-fm-backup.zip", "26-10-24-09-05_ANT-fm-backup.zip", "26-10-26-09-05_ANT-fm-backup.zip", "notes.zip"]);
+    assert!(zip.is_file());
 }

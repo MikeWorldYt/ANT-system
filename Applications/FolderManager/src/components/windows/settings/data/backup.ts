@@ -96,6 +96,17 @@ export const backupPage: SettingsPage = {
         ),
     },
     {
+      title: "Backups to keep",
+      description: "Older copies are deleted after each new one",
+      control: () =>
+        selectControl(
+          "Backups to keep",
+          ["3", "5", "10", "20"].map((n): [string, string] => [n, n]),
+          String(state.settings.backupKeep),
+          (value) => void changeSetting("backupKeep", Number(value)),
+        ),
+    },
+    {
       title: "Backup folder",
       control: () =>
         actions(

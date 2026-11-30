@@ -86,6 +86,15 @@ fn all_files(base: &Path, dir: &Path, skip: &[&Path], out: &mut Vec<PathBuf>) ->
     Ok(())
 }
 
+// Only the files the upgrade moves into .ant/; the rest of 999.Settings (wallpapers, old backups) is the user's.
+fn legacy_core_files(base: &Path, out: &mut Vec<PathBuf>) -> R<()> {
+    let core = base.join(SETTINGS_FOLDER).join(CORE_FOLDER);
+    if real_dir(&core) {
+        out.extend(entries(&core)?.into_iter().filter(|e| !e.is_dir && !is_lock(&rel(base, &e.path))).map(|e| rel(base, &e.path)));
+    }
+    Ok(())
+}
+
 fn copy(from: &Path, to: &Path) -> R<()> {
     if let Some(parent) = to.parent() {
         fs::create_dir_all(parent).map_err(|e| io_err("create folder", parent, &e))?;
@@ -101,11 +110,7 @@ pub fn stage(root: &Path, stage: &Path, skip: &Path) -> R<()> {
     Store::open_or_create(root)?.vacuum_into(&db)?;
     let mut files = Vec::new();
     tree_data(&base, &base, 0, depth::limit(root)?, skip, &mut files)?;
-    let settings = base.join(SETTINGS_FOLDER);
-    if real_dir(&settings) {
-        // Older storages keep their backups beside the settings; they never go into a new backup.
-        all_files(&base, &settings, &[skip, &settings.join(LEGACY_BACKUP_DIR)], &mut files)?;
-    }
+    legacy_core_files(&base, &mut files)?;
     files.iter().filter(|f| !runnable(f)).try_for_each(|f| copy(&base.join(f), &stage.join(f)))
 }
 
@@ -162,7 +167,8 @@ fn make_dirs(dir: &Path, made: &mut Journal) -> R<()> {
 
 // Folders that are gone since the backup are skipped, so a restore never recreates the tree.
 fn destination(root: &Path, file: &Path, made: &mut Journal) -> R<Option<PathBuf>> {
-    if file.starts_with(SETTINGS_FOLDER) {
+    // Older zips also hold the rest of 999.Settings, which a restore must not write over the user's files.
+    if file.parent().is_some_and(|p| p == Path::new(SETTINGS_FOLDER).join(CORE_FOLDER)) {
         make_dirs(root.join(file).parent().unwrap_or(root), made)?;
         return Ok(Some(root.join(file)));
     }

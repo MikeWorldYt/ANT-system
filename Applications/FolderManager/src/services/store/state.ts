@@ -110,6 +110,7 @@ export interface Settings {
   iconColor: AccentValue;
   textSize: TextSize;
   backupFrequency: BackupFrequency;
+  backupKeep: number;
   // Empty means the default folder inside the Storage.
   backupFolder: string;
   onLaunch: OnLaunch;
@@ -156,7 +157,7 @@ export const state: State = {
   hiddenChoices: [],
   editing: null,
   sorts: readSorts(),
-  settings: { pinFavorites: true, hideDone: false, hideDirectoryIdentifiers: false, confirmDelete: true, batchDropToGroup: true, autoUpdate: true, installUpdates: true, betaUpdates: false, debugLogging: false, backupAuto: false, watchExternal: true, autoOpenColumns: false, showFavorites: true, showDownloads: true, showReview: true, showSystemFolders: false, mcpWrites: false, adminIdentifiers: false, theme: "dark", accent: "green", iconColor: "purple", textSize: "small", backupFrequency: "day", backupFolder: "", onLaunch: "continue", startView: "continue", tabView: "last", shortcuts: {} },
+  settings: { pinFavorites: true, hideDone: false, hideDirectoryIdentifiers: false, confirmDelete: true, batchDropToGroup: true, autoUpdate: true, installUpdates: true, betaUpdates: false, debugLogging: false, backupAuto: false, watchExternal: true, autoOpenColumns: false, showFavorites: true, showDownloads: true, showReview: true, showSystemFolders: false, mcpWrites: false, adminIdentifiers: false, theme: "dark", accent: "green", iconColor: "purple", textSize: "small", backupFrequency: "day", backupKeep: 5, backupFolder: "", onLaunch: "continue", startView: "continue", tabView: "last", shortcuts: {} },
   virtual: null,
   marked: null,
   virtualKeys: [],
@@ -287,6 +288,7 @@ export function applySettings(saved: Record<string, string>): void {
   state.settings.iconColor = isHexColor(saved.iconColor) || ["green", "blue", "coral", "gold"].includes(saved.iconColor ?? "") ? (saved.iconColor as AccentValue) : "purple";
   state.settings.textSize = saved.textSize === "medium" || saved.textSize === "large" ? saved.textSize : "small";
   state.settings.backupFrequency = saved.backupFrequency === "week" || saved.backupFrequency === "month" ? saved.backupFrequency : "day";
+  state.settings.backupKeep = Number(saved.backupKeep) > 0 ? Number(saved.backupKeep) : 5;
   state.settings.backupFolder = saved.backupFolder ?? "";
   state.settings.onLaunch = saved.onLaunch === "root" ? "root" : "continue";
   state.settings.tabView = saved.tabView === "default" ? "default" : "last";

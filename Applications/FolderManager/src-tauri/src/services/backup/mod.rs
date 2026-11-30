@@ -1,10 +1,11 @@
-// Zip backups of the ANT data (ant.db, the .ant files and the legacy 999.Settings), never of the user's own files.
+// Zip backups of the ANT data (ant.db, the .ant files and the legacy 999.Settings/00.Core files), never of the user's own files.
 mod archive;
 mod confirmed;
 mod latest;
 pub mod schedule;
 mod stage;
 pub(crate) mod stamp;
+mod sweep;
 #[cfg(test)]
 mod tests;
 
@@ -28,6 +29,7 @@ pub use latest::{newest_default, restore_latest, LatestBackup};
 
 const SUFFIX: &str = "_ANT-fm-backup";
 pub const DEFAULT_FREQUENCY: &str = "day";
+pub const DEFAULT_KEEP: usize = 5;
 
 #[derive(Serialize)]
 pub struct BackupEntry {
@@ -97,6 +99,10 @@ fn free_zip(dir: &Path, stamp: &str) -> PathBuf {
     (2..).map(|n| dir.join(format!("{stamp}{SUFFIX}_{n}.zip"))).find(|p| !p.exists()).unwrap_or(first)
 }
 
+fn keep_count(settings: &HashMap<String, String>) -> usize {
+    settings.get("backupKeep").and_then(|v| v.parse().ok()).filter(|n| *n > 0).unwrap_or(DEFAULT_KEEP)
+}
+
 fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
@@ -139,8 +145,12 @@ pub fn create(root: &Path, stamp: &str) -> R<PathBuf> {
     if !valid_stamp(stamp) {
         return Err(fail(format!("Invalid backup stamp {stamp}")));
     }
-    let dir = backup_dir(root, &settings(root)?)?;
+    let s = settings(root)?;
+    let dir = backup_dir(root, &s)?;
     fs::create_dir_all(&dir).map_err(|e| io_err("create folder", &dir, &e))?;
+    if let Err(e) = sweep::clear_leftovers(&dir, sweep::STALE_AFTER) {
+        eprintln!("Could not clear leftovers in {}: {e}", dir.display());
+    }
     let skip = fs::canonicalize(&dir).map_err(|e| io_err("resolve folder", &dir, &e))?;
     let zip = free_zip(&dir, stamp);
     let staging = dir.join(format!(".{stamp}_staging"));
@@ -149,6 +159,9 @@ pub fn create(root: &Path, stamp: &str) -> R<PathBuf> {
         write_zip(&zip, |part| archive::compress(&staging, part))
     })?;
     Store::open_or_create(root)?.set_setting("backupLast", &now().to_string())?;
+    if let Err(e) = sweep::keep_newest(&dir, keep_count(&s), &zip) {
+        eprintln!("Could not remove old backups in {}: {e}", dir.display());
+    }
     Ok(zip)
 }
 
