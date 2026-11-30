@@ -38,7 +38,8 @@ impl Store {
         let fail = |e: rusqlite::Error| db_err("write ant.db", &path, &e);
         let current: Option<String> =
             self.conn.query_row("SELECT value FROM meta WHERE key = ?1", [FIELDS_HASH], |r| r.get(0)).optional().map_err(fail)?;
-        if current.as_deref() == Some(digest.as_str()) {
+        // A matching digest over an empty table is a failed earlier write, so it must not skip.
+        if current.as_deref() == Some(digest.as_str()) && (docs.is_empty() || !self.fields_empty()?) {
             return Ok(());
         }
         let tx = self.conn.transaction().map_err(fail)?;
@@ -46,6 +47,12 @@ impl Store {
         insert_fields(&tx, docs).map_err(fail)?;
         tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)", params![FIELDS_HASH, digest]).map_err(fail)?;
         tx.commit().map_err(fail)
+    }
+
+    pub fn fields_empty(&self) -> R<bool> {
+        let fail = |e: rusqlite::Error| db_err("search ant.db", &self.path, &e);
+        let found: Option<i64> = self.conn.query_row("SELECT 1 FROM node_fields LIMIT 1", [], |r| r.get(0)).optional().map_err(fail)?;
+        Ok(found.is_none())
     }
 
     // Drops each prefix path with everything under it, then writes the docs, in one transaction.

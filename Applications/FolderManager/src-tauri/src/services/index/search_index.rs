@@ -121,6 +121,18 @@ mod tests {
     }
 
     #[test]
+    fn an_emptied_index_is_refilled_even_when_the_digest_matches() {
+        let dir = storage();
+        let data: Mapping = serde_yaml::from_str(YAML).unwrap();
+        rebuild(dir.path(), &data).unwrap();
+        rusqlite::Connection::open(crate::infra::storage::db::db_path(dir.path())).unwrap().execute("DELETE FROM node_fields", []).unwrap();
+        assert!(Store::open_or_create(dir.path()).unwrap().fields_empty().unwrap());
+        rebuild(dir.path(), &data).unwrap();
+        assert!(!Store::open_or_create(dir.path()).unwrap().fields_empty().unwrap());
+        assert_eq!(run(&dir, "other"), ["200.WORK/PJ.002_Other"]);
+    }
+
+    #[test]
     fn a_changed_info_file_is_picked_up_by_the_next_rebuild() {
         let dir = storage();
         let data: Mapping = serde_yaml::from_str(YAML).unwrap();
