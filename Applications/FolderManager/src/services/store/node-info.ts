@@ -82,7 +82,7 @@ export function fileTypeName(name: string): string {
 }
 
 // A level 1 node heads one area of the storage, so it reads as a main node; deeper nodes say their level.
-export const typeName = (n: TreeNode): string => (n.file ? fileTypeName(n.name) : n.nodeType?.base === "NODE" ? (n.relParts.length === 1 ? "Main Node" : `Node (Level ${n.relParts.length})`) : TYPE_LABELS.find(([v]) => v === n.nodeType?.base)?.[1] ?? n.nodeType?.raw ?? "—");
+export const typeName = (n: TreeNode): string => (n.file ? fileTypeName(n.name) : n.nodeType?.base === "NODE" ? (n.relParts.length === 1 ? "Main Node" : `Node (Level ${n.relParts.length})`) : TYPE_LABELS.find(([v]) => v === n.nodeType?.base)?.[1] ?? n.nodeType?.raw ?? "Folder");
 
 export const typeLabel = (n: TreeNode): string => {
   const flags = nodeFlags(n);
