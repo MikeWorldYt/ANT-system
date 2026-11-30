@@ -1,18 +1,17 @@
 // Windows tray: the icon, its menu and the message loop that the icon's hidden window needs.
 use std::ffi::c_void;
 use std::os::windows::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread::JoinHandle;
 use std::time::Duration;
 
-use tray_icon::menu::{Menu, MenuEvent, MenuItem};
+use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, TrayIconBuilder, TrayIconEvent};
 
+use crate::services::watch::host::Watchers;
 use crate::services::watch::log;
-use crate::services::watch::tray::{path_label, tooltip, OPEN_LABEL, STOP_LABEL};
+use crate::services::watch::tray::{path_label, tooltip, OPEN_LABEL, OPEN_STORAGE_LABEL, STOP_ALL_LABEL, STOP_LABEL};
 
 // tauri-build embeds the app icon under this id, so the exe needs no icon file beside it.
 const APP_ICON: u16 = 32512;
@@ -43,32 +42,61 @@ extern "system" {
     fn MsgWaitForMultipleObjects(count: u32, handles: *const *mut c_void, all: i32, ms: u32, wake: u32) -> u32;
 }
 
-pub fn run<T>(root: &Path, stop: &AtomicBool, watcher: &JoinHandle<T>) -> Result<(), String> {
-    let open = MenuItem::new(OPEN_LABEL, true, None);
-    let quit = MenuItem::new(STOP_LABEL, true, None);
+type Entry = (PathBuf, MenuId, MenuId);
+
+// The menu is rebuilt whenever a storage joins or leaves, since muda items carry no data to look the root up by.
+fn menu(roots: &[PathBuf], open: &MenuItem, stop_all: &MenuItem) -> Result<(Menu, Vec<Entry>), String> {
     let menu = Menu::new();
-    let path = MenuItem::new(path_label(root), false, None);
-    menu.append_items(&[&path, &open, &quit]).map_err(|e| e.to_string())?;
+    let mut entries = Vec::new();
+    for root in roots {
+        let (open_one, stop_one) = (MenuItem::new(OPEN_STORAGE_LABEL, true, None), MenuItem::new(STOP_LABEL, true, None));
+        let sub = Submenu::with_items(path_label(root), true, &[&open_one, &stop_one]).map_err(|e| e.to_string())?;
+        menu.append(&sub).map_err(|e| e.to_string())?;
+        entries.push((root.clone(), open_one.id().clone(), stop_one.id().clone()));
+    }
+    menu.append_items(&[&PredefinedMenuItem::separator(), open, stop_all]).map_err(|e| e.to_string())?;
+    Ok((menu, entries))
+}
+
+pub fn run(watchers: &mut Watchers) -> Result<(), String> {
+    let open = MenuItem::new(OPEN_LABEL, true, None);
+    let stop_all = MenuItem::new(STOP_ALL_LABEL, true, None);
+    let roots = watchers.roots();
+    let (first, mut entries) = menu(&roots, &open, &stop_all)?;
     let icon = Icon::from_resource(APP_ICON, None).map_err(|e| e.to_string())?;
     // Hover and click events are unused; a no-op handler keeps them from queueing all session long.
     TrayIconEvent::set_event_handler(Some(|_: TrayIconEvent| {}));
-    let _tray = TrayIconBuilder::new()
+    let tray = TrayIconBuilder::new()
         .with_icon(icon)
-        .with_tooltip(tooltip(root))
-        .with_menu(Box::new(menu))
+        .with_tooltip(tooltip(&roots))
+        .with_menu(Box::new(first))
         .build()
         .map_err(|e| e.to_string())?;
-    while !stop.load(Ordering::Relaxed) && !watcher.is_finished() {
+    while !watchers.is_empty() {
         if !pump() {
-            stop.store(true, Ordering::Relaxed);
+            watchers.stop_all();
         }
+        let mut changed = watchers.poll();
         while let Ok(event) = MenuEvent::receiver().try_recv() {
             if event.id == *open.id() {
-                open_gui();
-            } else if event.id == *quit.id() {
-                log("info", "Watch: stopped from the tray");
-                stop.store(true, Ordering::Relaxed);
+                open_gui(None);
+            } else if event.id == *stop_all.id() {
+                log("info", "Watch: all stopped from the tray");
+                watchers.stop_all();
+                changed = true;
+            } else if let Some((root, ..)) = entries.iter().find(|(_, o, _)| *o == event.id) {
+                open_gui(Some(root.as_path()));
+            } else if let Some((root, ..)) = entries.iter().find(|(.., s)| *s == event.id) {
+                watchers.stop(root);
+                changed = true;
             }
+        }
+        let roots = watchers.roots();
+        if changed && !roots.is_empty() {
+            let (next, next_entries) = menu(&roots, &open, &stop_all)?;
+            tray.set_menu(Some(Box::new(next)));
+            tray.set_tooltip(Some(tooltip(&roots))).map_err(|e| e.to_string())?;
+            entries = next_entries;
         }
     }
     Ok(())
@@ -93,10 +121,11 @@ fn pump() -> bool {
     true
 }
 
-// The GUI is the same exe started without `--watch`; detached so closing it never touches this watcher.
-fn open_gui() {
+// The GUI is the same exe started without `--watch`, opening the given storage; detached so closing it never touches this watcher.
+fn open_gui(root: Option<&Path>) {
     let started = std::env::current_exe().and_then(|exe| {
         Command::new(exe)
+            .args(root)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())

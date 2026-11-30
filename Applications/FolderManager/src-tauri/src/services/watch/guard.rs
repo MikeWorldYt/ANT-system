@@ -55,6 +55,58 @@ pub(super) fn acquire(dir: &Path, root: &Path) -> R<File> {
     }
 }
 
+// One host per user owns the tray and every watch, so a second `--watch` hands its storage over instead.
+pub(super) fn host(dir: &Path) -> R<Option<File>> {
+    std::fs::create_dir_all(dir).map_err(|e| io_err("create folder", dir, &e))?;
+    let path = dir.join("host.lock");
+    let file = OpenOptions::new().write(true).create(true).truncate(false).open(&path).map_err(|e| io_err("open watch host", &path, &e))?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(e)) => Err(io_err("lock watch host", &path, &e)),
+    }
+}
+
+fn join_path(dir: &Path, root: &Path) -> PathBuf {
+    dir.join(format!("join-{}.txt", storage_key(root)))
+}
+
+// Written aside and renamed, so the host never reads half a path.
+pub(super) fn enqueue(dir: &Path, root: &Path) -> R<()> {
+    std::fs::create_dir_all(dir).map_err(|e| io_err("create folder", dir, &e))?;
+    let (path, tmp) = (join_path(dir, root), dir.join(format!("join-{}.tmp", storage_key(root))));
+    std::fs::write(&tmp, root.to_string_lossy().as_bytes()).map_err(|e| io_err("write watch request", &tmp, &e))?;
+    std::fs::rename(&tmp, &path).map_err(|e| io_err("write watch request", &path, &e))
+}
+
+pub(super) fn queued(dir: &Path, root: &Path) -> bool {
+    join_path(dir, root).is_file()
+}
+
+pub(super) fn dequeue(dir: &Path, root: &Path) -> R<()> {
+    let path = join_path(dir, root);
+    match std::fs::remove_file(&path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(io_err("remove watch request", &path, &e)),
+        _ => Ok(()),
+    }
+}
+
+pub(super) fn drain(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut roots = Vec::new();
+    for path in entries.flatten().map(|e| e.path()) {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        if !name.starts_with("join-") || !name.ends_with(".txt") {
+            continue;
+        }
+        match std::fs::read_to_string(&path).and_then(|text| std::fs::remove_file(&path).map(|()| text)) {
+            Ok(text) => roots.push(PathBuf::from(text)),
+            Err(e) => super::log("error", &format!("Watch: request {} not read: {e}", path.display())),
+        }
+    }
+    roots
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -88,5 +140,28 @@ mod tests {
         drop(held);
         drop(acquire(guards.path(), storage.path()).unwrap());
         assert!(std::fs::read_dir(storage.path()).unwrap().next().is_none());
+    }
+
+    #[test]
+    fn the_host_is_exclusive() {
+        let guards = TempDir::new("watch-host");
+        let held = host(guards.path()).unwrap().unwrap();
+        assert!(host(guards.path()).unwrap().is_none());
+        drop(held);
+        assert!(host(guards.path()).unwrap().is_some());
+    }
+
+    #[test]
+    fn requests_are_queued_once_per_storage_and_drained() {
+        let guards = TempDir::new("watch-queue");
+        let (a, b) = (Path::new(r"D:\Store & Co"), Path::new(r"E:\Other"));
+        enqueue(guards.path(), a).unwrap();
+        enqueue(guards.path(), a).unwrap();
+        enqueue(guards.path(), b).unwrap();
+        assert!(queued(guards.path(), a) && queued(guards.path(), b));
+        dequeue(guards.path(), b).unwrap();
+        dequeue(guards.path(), b).unwrap();
+        assert_eq!(drain(guards.path()), vec![a.to_path_buf()]);
+        assert!(!queued(guards.path(), a) && drain(guards.path()).is_empty());
     }
 }

@@ -6,6 +6,7 @@ mod filter;
 mod guard;
 mod gui;
 mod headless;
+pub(crate) mod host;
 mod targets;
 pub(crate) mod tray;
 mod watcher;

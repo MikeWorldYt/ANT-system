@@ -1,13 +1,40 @@
-// The `--watch <root>` mode: one long-lived watcher per storage, started without the GUI.
+// The `--watch <root>` mode: started without the GUI, it hosts every watched storage or hands its own to the host.
 use std::ffi::OsString;
-use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
-use std::sync::Arc;
+use std::fs::File;
+use std::path::{Path, PathBuf};
 use std::thread;
+use std::time::{Duration, Instant};
 
-use super::{guard, log, tray, watch};
-use crate::services::backup::stamp::local_stamp;
-use crate::services::debug_log::{self, sysinfo};
+use super::host::Watchers;
+use super::{guard, tray};
+use crate::domain::error::{FmError, R};
+
+const HANDOFF_WAIT: Duration = Duration::from_secs(10);
+
+#[derive(Debug)]
+enum Role {
+    Host(File),
+    Joined,
+}
+
+// Every logon task starts its own `--watch`, so all but the first only queue their storage for the one tray.
+fn role(dir: &Path, root: &Path, wait: Duration) -> R<Role> {
+    guard::enqueue(dir, root)?;
+    let until = Instant::now() + wait;
+    loop {
+        if let Some(host) = guard::host(dir)? {
+            return Ok(Role::Host(host));
+        }
+        if !guard::queued(dir, root) {
+            return Ok(Role::Joined);
+        }
+        if Instant::now() >= until {
+            guard::dequeue(dir, root)?;
+            return Err(FmError::Internal { message: "the running watcher did not take the storage".to_string() });
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+}
 
 // A storage that was moved or deleted is left alone; its logon task is stale, not broken.
 pub fn run_headless(start: Option<OsString>) -> i32 {
@@ -22,42 +49,23 @@ pub fn run_headless(start: Option<OsString>) -> i32 {
         eprintln!("{} is not an ANT storage", path.display());
         return 1;
     };
-    let _guard = match guard::guard_dir().and_then(|dir| guard::acquire(&dir, &root)) {
-        Ok(guard) => guard,
+    let started = guard::guard_dir().and_then(|dir| {
+        drop(guard::acquire(&dir, &root)?);
+        role(&dir, &root, HANDOFF_WAIT).map(|role| (dir, role))
+    });
+    let (dir, _host) = match started {
+        Ok((_, Role::Joined)) => return 0,
+        Ok((dir, Role::Host(host))) => (dir, host),
         Err(e) => {
             eprintln!("Watch not started: {e}");
             return 1;
         }
     };
-    if let Err(e) = debug_log::start(&local_stamp(), &root, &sysinfo::collect()) {
-        eprintln!("Debug log not started: {e}");
-    }
-    log("info", &format!("Watch: started on {}", root.display()));
-    let stop = Arc::new(AtomicBool::new(false));
-    // The tray must pump messages on the thread that made it, so the watch gets its own thread.
-    let watcher = {
-        let (root, stop) = (root.clone(), stop.clone());
-        thread::spawn(move || {
-            let mut on_applied = |r: &super::ApplyReport| {
-                log("info", &format!("Watch: applied {} paths, {} skipped, full sync: {}", r.paths, r.skipped, r.full));
-            };
-            watch(&root, &stop, &mut on_applied)
-        })
-    };
-    tray::show(&root, &stop, &watcher);
-    match watcher.join() {
-        Ok(Ok(())) => 0,
-        Ok(Err(e)) => {
-            log("error", &format!("Watch: stopped: {e}"));
-            eprintln!("Watch failed: {e}");
-            1
-        }
-        Err(_) => {
-            log("error", "Watch: the watcher thread panicked");
-            eprintln!("Watch failed: the watcher thread panicked");
-            1
-        }
-    }
+    let mut watchers = Watchers::new(dir);
+    watchers.poll();
+    tray::show(&mut watchers);
+    watchers.wait();
+    i32::from(watchers.failed)
 }
 
 #[cfg(test)]
@@ -83,5 +91,30 @@ mod tests {
         assert_eq!(run_headless(Some(gone.path().join("Moved").into())), 0);
         assert_eq!(run_headless(Some(gone.path().into())), 1);
         assert_eq!(run_headless(None), 1);
+    }
+
+    #[test]
+    fn the_first_watcher_hosts_and_the_next_one_hands_its_storage_over() {
+        let guards = TempDir::new("watch-role");
+        let (a, b) = (Path::new(r"D:\A"), Path::new(r"D:\B"));
+        let Role::Host(host) = role(guards.path(), a, HANDOFF_WAIT).unwrap() else { panic!("not the host") };
+        let dir = guards.path().to_path_buf();
+        let drainer = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(300));
+            guard::drain(&dir)
+        });
+        assert!(matches!(role(guards.path(), b, HANDOFF_WAIT).unwrap(), Role::Joined));
+        assert_eq!(drainer.join().unwrap().len(), 2);
+        drop(host);
+    }
+
+    #[test]
+    fn a_host_that_never_takes_the_storage_times_out_and_drops_the_request() {
+        let guards = TempDir::new("watch-role-late");
+        let _host = guard::host(guards.path()).unwrap().unwrap();
+        let root = Path::new(r"D:\Late");
+        let err = role(guards.path(), root, Duration::from_millis(300)).err().unwrap();
+        assert!(err.to_string().contains("did not take"), "{err}");
+        assert!(!guard::queued(guards.path(), root));
     }
 }
