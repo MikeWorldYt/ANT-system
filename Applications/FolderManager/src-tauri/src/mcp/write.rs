@@ -9,13 +9,12 @@ use super::tools::args;
 use super::view::Change;
 use super::retry::retrying;
 use super::gate::{MAX_BATCH, MAX_ENTRIES, MAX_FILES};
-use super::{write_schema as schema, Server};
+use super::{outcomes, write_schema as schema, Server};
 use crate::domain::config::{EditableType, NewKind, WkbStatus, DATA_FLAG};
 use crate::domain::error::{FmError, R};
 use crate::infra::storage::changes;
 use crate::platform::shortcuts::create_shortcuts;
 use crate::services::automations::dictionary::{self, Spec};
-use crate::services::backup::stamp::local_date;
 use crate::services::downloads;
 use crate::services::edit;
 use crate::services::index::{review_index, ReviewIndexEvent};
@@ -87,40 +86,6 @@ struct AddArgs {
     parent: Vec<String>,
     name: String,
     template: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct CloseArgs {
-    rel_parts: Vec<String>,
-    date: Option<String>,
-    #[serde(default)]
-    all: bool,
-    mark_done: Option<bool>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct RestoreArgs {
-    rel_parts: Vec<String>,
-    status: Option<WkbStatus>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct TemplateArgs {
-    name: String,
-    identifier: Option<String>,
-    description: Option<String>,
-    from: Option<Vec<String>>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct DefaultArgs {
-    rel_parts: Vec<String>,
-    key: String,
-    value: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -212,7 +177,7 @@ pub(super) fn indexed(root: &Path, f: impl FnOnce(&Path) -> R<Mutation>) -> R<Mu
     edit::indexed(root, &quiet, f)
 }
 
-fn search<'a>(f: &'a dyn Fn(&Path) -> R<Mutation>) -> impl Fn(&Path) -> R<Mutation> + 'a {
+pub(super) fn search<'a>(f: &'a dyn Fn(&Path) -> R<Mutation>) -> impl Fn(&Path) -> R<Mutation> + 'a {
     move |root| edit::search_indexed(root, f)
 }
 
@@ -230,21 +195,24 @@ pub(super) fn source(root: &Path, rel: &[String]) -> R<std::path::PathBuf> {
     }
 }
 
-fn undelivered(server: &Server, rel: &[String]) -> R<bool> {
+fn refuse_undelivered(server: &Server, rel: &[String]) -> R<()> {
     let root = server.storage()?.root()?;
-    Ok(mutations::is_done(&root, rel) && mutations::pending_output(&root, rel)?)
+    if mutations::is_done(&root, rel) && mutations::pending_output(&root, rel)? {
+        return Err(FmError::InvalidPath { rel_parts: rel.to_vec(), reason: "it is done but its output was never delivered; deliver it with close_worknode first, or pass `discardOutput` to delete it as it is".to_string() });
+    }
+    Ok(())
 }
 
-fn plain(rel: &[String]) -> String {
+pub(super) fn plain(rel: &[String]) -> String {
     rel.join("/")
 }
 
 // Names are the user's data: quoted as JSON strings, a name holding quotes or line breaks cannot pass for the server's own words.
-fn quoted(text: &str) -> String {
+pub(super) fn quoted(text: &str) -> String {
     Value::String(text.to_string()).to_string()
 }
 
-fn path(rel: &[String]) -> String {
+pub(super) fn path(rel: &[String]) -> String {
     quoted(&plain(rel))
 }
 
@@ -267,7 +235,7 @@ fn asks(name: &str, items: &[String]) -> (&'static str, bool) {
 
 impl Server {
     // The mutation takes the cross-process lock itself, as in the app; the in-process guard only mirrors `commands::locked`.
-    fn change(&self, name: &str, items: Vec<String>, changed: String, f: impl Fn(&Path) -> R<Mutation>) -> R<Value> {
+    pub(super) fn change(&self, name: &str, items: Vec<String>, changed: String, f: impl Fn(&Path) -> R<Mutation>) -> R<Value> {
         let (title, confirm) = asks(name, &items);
         self.change_as(title, confirm, items, changed, f)
     }
@@ -312,56 +280,7 @@ pub(super) fn call(server: &Server, name: &str, arguments: &Value) -> Result<R<V
                 })
             })
         }
-        "close_worknode" => {
-            let a: CloseArgs = args(name, arguments)?;
-            let (rel, done, date) = (&a.rel_parts, a.mark_done.unwrap_or(true), a.date.clone().unwrap_or_else(local_date));
-            let changed = format!("Delivered the output of {}{}", path(rel), if done { " and set it done" } else { "" });
-            server.change(name, vec![plain(rel)], changed, search(&|root| {
-                if !a.all && !mutations::pending_output(root, rel)? {
-                    return Err(FmError::InvalidPath { rel_parts: rel.clone(), reason: "no output to deliver: set one with set_output, or pass `all` to deliver the whole worknode".to_string() });
-                }
-                // Status first, as the app does, so a retried delivery never repeats it.
-                let status = if done { Some(mutations::set_details(root, rel, Some(WkbStatus::Done), None)?) } else { None };
-                let mut delivered = mutations::deliver(root, rel, &date, a.all)?;
-                delivered.warnings.extend(status.into_iter().flat_map(|m| m.warnings));
-                Ok(delivered)
-            }))
-        }
-        "restore_output" => {
-            let a: RestoreArgs = args(name, arguments)?;
-            if a.status == Some(WkbStatus::Done) {
-                return Err((INVALID_PARAMS, "Invalid arguments for restore_output: `status` must be an open one, not done".to_string()));
-            }
-            let rel = &a.rel_parts;
-            server.change(name, vec![plain(rel)], format!("Restored the output of {}", path(rel)), search(&|root| {
-                let status = a.status.map(|s| mutations::set_details(root, rel, Some(s), None)).transpose()?;
-                let mut restored = mutations::restore(root, rel)?;
-                restored.warnings.extend(status.into_iter().flat_map(|m| m.warnings));
-                Ok(restored)
-            }))
-        }
-        "set_outcome_default" => {
-            let a: DefaultArgs = args(name, arguments)?;
-            let key = match a.key.as_str() {
-                "output" => mutations::DEFAULT_OUTPUT,
-                "status" => mutations::DEFAULT_STATUS,
-                "owner" => mutations::DEFAULT_OWNER,
-                "template" => mutations::DEFAULT_TEMPLATE,
-                other => return Err((INVALID_PARAMS, format!("Invalid arguments for set_outcome_default: unknown key {}", quoted(other)))),
-            };
-            let rel = &a.rel_parts;
-            server.change(name, vec![plain(rel)], format!("Set the default {} of {}", a.key, path(rel)), search(&|root| {
-                let found = mutations::outcome_defaults(root, rel)?;
-                let outcomes = found.ok_or_else(|| FmError::InvalidPath { rel_parts: rel.clone(), reason: "no Outcomes folder here".to_string() })?.outcomes;
-                mutations::set_default(root, &outcomes, key, a.value.as_deref())
-            }))
-        }
-        "create_template" => {
-            let a: TemplateArgs = args(name, arguments)?;
-            server.change(name, Vec::new(), format!("Created the template {}", quoted(&a.name)), |root| {
-                mutations::make_template(root, a.identifier.as_deref(), &a.name, a.description.as_deref(), a.from.as_deref())
-            })
-        }
+        "close_worknode" | "restore_output" | "set_outcome_default" | "create_template" => return outcomes::call(server, name, arguments),
         "add_folder" => {
             let a: FolderArgs = args(name, arguments)?;
             let parts: Vec<String> = a.path.split(['/', '\\']).filter(|p| !p.is_empty()).map(str::to_string).collect();
@@ -373,7 +292,7 @@ pub(super) fn call(server: &Server, name: &str, arguments: &Value) -> Result<R<V
             let items = a.sources.iter().map(|s| format!("{} → {}", plain(s), plain(&a.destination))).collect();
             server.change(name, items, format!("Moved {} items into {}", a.sources.len(), path(&a.destination)), |root| {
                 let paths = a.sources.iter().map(|rel| source(root, rel)).collect::<R<Vec<_>>>()?;
-                server.transferring(root, "Moving", &paths, &super::progress::place_name(root, &a.destination), false, || {
+                server.transferring_into(root, "Moving", &paths, &a.destination, || {
                     indexed(root, |root| {
                         let outcome = mutations::move_in(root, &a.destination, &paths, false, &server.recycle)?;
                         let mut mutation = outcome.mutation;
@@ -395,7 +314,7 @@ pub(super) fn call(server: &Server, name: &str, arguments: &Value) -> Result<R<V
             let items = vec![format!("{} → {}", plain(&a.source), plain(&a.destination))];
             server.change(name, items, format!("{verb} {} into {}", path(&a.source), path(&a.destination)), |root| {
                 let from = crate::infra::fs_safe::resolve(root, &a.source)?;
-                server.transferring(root, if copy { "Copying" } else { "Moving" }, &[from], &super::progress::place_name(root, &a.destination), false, || {
+                server.transferring_into(root, if copy { "Copying" } else { "Moving" }, &[from], &a.destination, || {
                     indexed(root, |root| mutations::move_folder(root, &a.source, &a.destination, copy))
                 })
             })
@@ -474,17 +393,16 @@ fn node_call(server: &Server, name: &str, arguments: &Value) -> Result<R<Value>,
         "delete" => {
             let flags = (a.expect_ghost, a.confirm_non_empty);
             // Checked before asking the user, so a refusal never costs them a prompt.
-            match if a.discard_output { Ok(false) } else { undelivered(server, rel) } {
-                Err(e) => Err(e),
-                Ok(true) => Err(FmError::InvalidPath { rel_parts: rel.clone(), reason: "it is done but its output was never delivered; deliver it with close_worknode first, or pass `discardOutput` to delete it as it is".to_string() }),
-                Ok(false) => server.change(name, one(), format!("Sent {at} to the Recycle Bin"), |root| {
+            let checked = if a.discard_output { Ok(()) } else { refuse_undelivered(server, rel) };
+            checked.and_then(|()| {
+                server.change(name, one(), format!("Sent {at} to the Recycle Bin"), |root| {
                     // A ghost has no folder to measure, so it counts nothing.
                     let target: Vec<_> = crate::infra::fs_safe::resolve(root, rel).ok().into_iter().collect();
-                    server.transferring(root, "Deleting", &target, "Recycle Bin", true, || {
-                        edit::delete_node(root, rel, flags, &quiet, create_shortcuts, review_index::rebuild, |p| crate::commands::transfer::recycle_tracked(p, server.recycle))
+                    server.deleting(root, &target, || {
+                        edit::delete_node(root, rel, flags, &quiet, create_shortcuts, review_index::rebuild, |p| server.recycle_tracked(p))
                     })
-                }),
-            }
+                })
+            })
         }
         "add_support" => {
             let kind = needs(name, "kind", a.kind.as_deref())?;
@@ -524,8 +442,8 @@ fn node_call(server: &Server, name: &str, arguments: &Value) -> Result<R<Value>,
         }
         "delete_file" => server.change(name, one(), format!("Sent the file {at} to the Recycle Bin"), |root| {
             let target: Vec<_> = mutations::file_path(root, rel).ok().into_iter().collect();
-            server.transferring(root, "Deleting", &target, "Recycle Bin", true, || {
-                mutations::delete_file(root, rel, |p| crate::commands::transfer::recycle_tracked(p, server.recycle))
+            server.deleting(root, &target, || {
+                mutations::delete_file(root, rel, |p| server.recycle_tracked(p))
             })
         }),
         _ => return Err((INVALID_PARAMS, format!("Unknown tool: {name}"))),

@@ -8,6 +8,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::Server;
+use crate::commands::transfer::recycle_tracked;
 use crate::domain::error::{FmError, R};
 use crate::services::bridge::{client, UiCall};
 use crate::services::transfer;
@@ -81,11 +82,19 @@ impl Window {
     }
 }
 
-pub(super) fn place_name(root: &Path, target: &[String]) -> String {
-    target.last().cloned().unwrap_or_else(|| root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
-}
-
 impl Server {
+    pub(super) fn transferring_into<T>(&self, root: &Path, verb: &str, sources: &[PathBuf], destination: &[String], run: impl FnOnce() -> R<T>) -> R<T> {
+        self.transferring(root, verb, sources, &transfer::place_name(root, destination), false, run)
+    }
+
+    pub(super) fn deleting<T>(&self, root: &Path, targets: &[PathBuf], run: impl FnOnce() -> R<T>) -> R<T> {
+        self.transferring(root, "Deleting", targets, "Recycle Bin", true, run)
+    }
+
+    pub(super) fn recycle_tracked(&self, path: &Path) -> Result<(), String> {
+        recycle_tracked(path, self.recycle)
+    }
+
     // Without the app running the work goes on silently; with it, a cancel in the window stops the work and comes back as a refusal.
     pub(super) fn transferring<T>(&self, root: &Path, verb: &str, sources: &[PathBuf], to: &str, per_item: bool, run: impl FnOnce() -> R<T>) -> R<T> {
         let Ok(file) = self.bridge.as_ref() else { return run() };

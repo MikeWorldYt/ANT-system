@@ -243,7 +243,7 @@ fn details_and_type_edits_reach_the_search_index() {
     let p = rel(&["100.WORK", "01.A"]);
     let search = |q: &str| Store::open_or_create(dir.path()).unwrap().search(&parse_query(q)).unwrap();
     with_search_index(dir.path(), mutations::set_node_type(dir.path(), &p, EditableType::Wkb, None)).unwrap();
-    assert_eq!(search("type:WKB-L2"), std::slice::from_ref(&p));
+    assert_eq!(search("type:worknode"), std::slice::from_ref(&p));
     let m = with_search_index(dir.path(), mutations::set_details(dir.path(), &p, None, Some("Zed"))).unwrap();
     assert!(m.warnings.is_empty(), "{:?}", m.warnings);
     assert_eq!(search("client:Zed"), [p]);
@@ -340,7 +340,7 @@ fn field_edits_update_the_search_index_like_a_full_rebuild() {
     assert_matches_full_rebuild(&dir, &m);
     let m = with_search_index(dir.path(), mutations::set_important(dir.path(), &bio, true)).unwrap();
     assert_matches_full_rebuild(&dir, &m);
-    let m = with_search_index(dir.path(), mutations::set_user_flag(dir.path(), &math, crate::domain::config::DATA_FLAG, true)).unwrap();
+    let m = with_search_index(dir.path(), mutations::set_user_flag(dir.path(), &rel(&["100.ACADEMIC", "01.Math", "01.Algebra"]), crate::domain::config::DATA_FLAG, true)).unwrap();
     assert_matches_full_rebuild(&dir, &m);
 }
 
@@ -369,7 +369,7 @@ fn a_failed_quick_update_falls_back_to_a_full_rebuild_and_says_so() {
     assert_eq!(m.warnings.len(), 1, "{:?}", m.warnings);
     assert!(m.warnings[0].contains("rebuilt in full") && m.warnings[0].contains("boom"), "{:?}", m.warnings);
     let search = Store::open_or_create(dir.path()).unwrap().search(&parse_query("in:/100.ACADEMIC/04.New-Node")).unwrap();
-    assert_eq!(search, [rel(&["100.ACADEMIC", "04.New-Node"]), rel(&["100.ACADEMIC", "04.New-Node", "REV.New-Node"])]);
+    assert_eq!(search, [rel(&["100.ACADEMIC", "04.New-Node"]), rel(&["100.ACADEMIC", "04.New-Node", "REC.New-Node"]), rel(&["100.ACADEMIC", "04.New-Node", "REV.New-Node"]), rel(&["100.ACADEMIC", "04.New-Node", "SS.New-Node"])]);
 }
 
 #[test]

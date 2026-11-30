@@ -109,18 +109,20 @@ fn list_files(dir: &Path) -> R<Vec<String>> {
 fn matches(folder: &Path, parts: &[String], query: &Query) -> bool {
     let name = parts.last().map_or("", String::as_str);
     !query.wants_files_only()
-        && query.extra.name_ok(name)
+        && name_matches(name, query)
         && in_query(folder, parts, query)
-        && query.text.iter().all(|word| contains(name, word))
         && (!query.extra.has_dates() || std::fs::metadata(folder).is_ok_and(|m| query.extra.meta_ok(&m, false)))
 }
 
 // Metadata is read last, only for names that already match, since it costs a call per file.
 fn file_matches(folder: &Path, name: &str, query: &Query) -> bool {
     query.ext_matches(name)
-        && query.extra.name_ok(name)
-        && query.text.iter().all(|word| contains(name, word))
+        && name_matches(name, query)
         && (!query.extra.needs_meta() || std::fs::metadata(folder.join(name)).is_ok_and(|m| query.extra.meta_ok(&m, true)))
+}
+
+fn name_matches(name: &str, query: &Query) -> bool {
+    query.extra.name_ok(name) && query.text.iter().all(|word| contains(name, word))
 }
 
 // The folder's place and info decide whether it, or the files inside it, can match.

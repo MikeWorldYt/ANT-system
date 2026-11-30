@@ -12,7 +12,7 @@ export const DATE_KEYS = ["modified", "created"];
 
 // Other names for one filter; a picked value is shown under the main name.
 const ALIASES: Record<string, string> = { from: "in", client: "owner", holder: "owner" };
-export const mainKey = (key: string): string => ALIASES[key] ?? key;
+export const mainKey = (key: string): string => (Object.hasOwn(ALIASES, key) ? ALIASES[key] : undefined) ?? key;
 
 const FILTERS: [string, string][] = [
   ["in", "Search inside a folder"],
@@ -53,17 +53,18 @@ const DATE_PRESETS = (): [string, string][] => [
   [`=${new Date().getFullYear()}`, "This year"],
 ];
 
+const FIXED = new Map<string, [string, string][]>([["kind", KINDS], ["type", TYPES], ["size", SIZES], ["depth", DEPTHS]]);
+const withoutComparison = (value: string) => value.replace(/^[<>=]+/, "");
+
 const choices = (pairs: [string, string][], prefix: string): Suggestion[] =>
   pairs.filter(([value, hint]) => [value, hint].some((v) => v.toLowerCase().includes(prefix.toLowerCase()))).map(([value, hint]) => ({ value, label: value, hint }));
 
 // Null for keys whose values come from the database.
 export function fixedChoices(key: string, prefix: string): Suggestion[] | null {
   if (key === "ext") return choices(EXTS.map((e) => [e, ""]), prefix.replace(/^\./, ""));
-  if (key === "kind") return choices(KINDS, prefix);
-  if (key === "type") return choices(TYPES, prefix);
-  if (key === "size") return choices(SIZES, prefix);
-  if (key === "depth") return choices(DEPTHS, prefix);
-  if (DATE_KEYS.includes(key)) return DATE_PRESETS().map(([value, label]) => ({ value, label, hint: value.replace(/^[<>=]+/, "") }));
+  const fixed = FIXED.get(key);
+  if (fixed) return choices(fixed, prefix);
+  if (DATE_KEYS.includes(key)) return DATE_PRESETS().map(([value, label]) => ({ value, label, hint: withoutComparison(value) }));
   return null;
 }
 
@@ -71,7 +72,7 @@ export function fixedChoices(key: string, prefix: string): Suggestion[] | null {
 export function dateLabel(value: string): string {
   const [from, to] = value.split("..");
   if (to !== undefined) return `${from} → ${to}`;
-  const date = value.replace(/^[<>=]+/, "");
+  const date = withoutComparison(value);
   if (value.startsWith(">")) return `since ${date}`;
   if (value.startsWith("<")) return `before ${date}`;
   return date;

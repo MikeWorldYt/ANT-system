@@ -102,9 +102,7 @@ pub fn add_node_named(root: &Path, parent: &[String], kind: NewKind, name: Optio
     match if worknode { Ok(()) } else { journal.mkdir(&new_abs.join(&rev_name)) } {
         // The deepest level keeps its review folder on disk only, as the tree stops at the depth limit.
         Ok(()) if level < limit && !worknode => {
-            let mut rev = Mapping::new();
-            rev.insert("type".into(), format!("REV-L{level}").into());
-            entry.insert(rev_name.into(), rev.into());
+            entry.insert(rev_name.into(), support_entry("REV", level));
         }
         Ok(()) => {}
         Err(e) => warnings.push(format!("Could not create {rev_name}: {e}")),
@@ -115,9 +113,7 @@ pub fn add_node_named(root: &Path, parent: &[String], kind: NewKind, name: Optio
             let Some(name) = support_folder_name(kind, &new_name, level) else { continue };
             match journal.mkdir(&new_abs.join(&name)) {
                 Ok(()) => {
-                    let mut support = Mapping::new();
-                    support.insert("type".into(), format!("{kind}-L{level}").into());
-                    entry.insert(name.into(), support.into());
+                    entry.insert(name.into(), support_entry(kind, level));
                 }
                 Err(e) => warnings.push(format!("Could not create {name}: {e}")),
             }
@@ -145,6 +141,12 @@ pub fn add_node_named(root: &Path, parent: &[String], kind: NewKind, name: Optio
     let moved = register_ids(root, &mut data, &mut warnings);
     let new_rel = child_rel(parent, &new_name);
     Ok(finish(root, &data, false, Some(new_rel.clone()), warnings, scope(&synced.or_unscoped(moved), vec![new_rel])))
+}
+
+fn support_entry(kind: &str, level: usize) -> Value {
+    let mut support = Mapping::new();
+    support.insert("type".into(), format!("{kind}-L{level}").into());
+    support.into()
 }
 
 fn editable_of(name: Option<&str>, root_level: bool) -> R<Option<String>> {

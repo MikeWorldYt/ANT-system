@@ -5,13 +5,11 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::gate::MAX_FILES;
-use super::progress::place_name;
 use super::protocol::{RpcError, INVALID_PARAMS};
 use super::schema::{object, output, rel_parts, strings};
 use super::tools::args;
 use super::write::{indexed, source};
 use super::Server;
-use crate::commands::transfer::recycle_tracked;
 use crate::domain::error::{FmError, R};
 use crate::infra::fs_safe::validate_component;
 use crate::platform::shortcuts::create_shortcuts;
@@ -145,7 +143,7 @@ pub(super) fn call(server: &Server, name: &str, arguments: &Value) -> Result<R<V
             let confirm = items.len() > 1;
             server.change_as("Copy files", confirm, items, format!("Copied {} items into {:?}", a.sources.len(), a.destination.join("/")), |root| {
                 let paths = a.sources.iter().map(|rel| source(root, rel)).collect::<R<Vec<_>>>()?;
-                server.transferring(root, "Copying", &paths, &place_name(root, &a.destination), false, || {
+                server.transferring_into(root, "Copying", &paths, &a.destination, || {
                     indexed(root, |root| Ok(mutations::move_in(root, &a.destination, &paths, true, &server.recycle)?.mutation))
                 })
             })
@@ -186,9 +184,9 @@ pub(super) fn call(server: &Server, name: &str, arguments: &Value) -> Result<R<V
             let items = a.targets.iter().map(|t| t.join("/")).collect();
             server.outside("Delete downloads", true, items, |root| {
                 let paths = a.targets.iter().map(|rel| in_downloads(rel)).collect::<R<Vec<_>>>()?;
-                server.transferring(root, "Deleting", &paths, "Recycle Bin", true, || {
+                server.deleting(root, &paths, || {
                     for path in &paths {
-                        recycle_tracked(path, server.recycle).map_err(|e| FmError::Internal { message: format!("Could not delete {}: {e}", path.display()) })?;
+                        server.recycle_tracked(path).map_err(|e| FmError::Internal { message: format!("Could not delete {}: {e}", path.display()) })?;
                     }
                     Ok(format!("Sent {} items of Downloads to the Recycle Bin", a.targets.len()))
                 })

@@ -72,13 +72,10 @@ fn tree_data(root: &Path, dir: &Path, depth: usize, limit: usize, skip: &Path, o
     Ok(())
 }
 
-fn all_files(base: &Path, dir: &Path, skip: &[&Path], out: &mut Vec<PathBuf>) -> R<()> {
+fn all_files(base: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> R<()> {
     for e in entries(dir)? {
-        if skip.contains(&e.path.as_path()) {
-            continue;
-        }
         if e.is_dir {
-            all_files(base, &e.path, skip, out)?;
+            all_files(base, &e.path, out)?;
         } else if !is_lock(&rel(base, &e.path)) {
             out.push(rel(base, &e.path));
         }
@@ -90,7 +87,7 @@ fn all_files(base: &Path, dir: &Path, skip: &[&Path], out: &mut Vec<PathBuf>) ->
 fn legacy_core_files(base: &Path, out: &mut Vec<PathBuf>) -> R<()> {
     let core = base.join(SETTINGS_FOLDER).join(CORE_FOLDER);
     if real_dir(&core) {
-        out.extend(entries(&core)?.into_iter().filter(|e| !e.is_dir && !is_lock(&rel(base, &e.path))).map(|e| rel(base, &e.path)));
+        out.extend(entries(&core)?.into_iter().filter(|e| !e.is_dir).map(|e| rel(base, &e.path)).filter(|r| !is_lock(r)));
     }
     Ok(())
 }
@@ -188,7 +185,7 @@ fn destination(root: &Path, file: &Path, made: &mut Journal) -> R<Option<PathBuf
 // The first phase copies every file beside its target and checks the db, so a failure there leaves the storage as it was.
 fn prepare(root: &Path, stage: &Path, tag: &str, made: &mut Journal, swaps: &mut Vec<Swap>) -> R<()> {
     let mut files = Vec::new();
-    all_files(stage, stage, &[], &mut files)?;
+    all_files(stage, stage, &mut files)?;
     let db = Path::new(DATA_DIR).join(DB_FILENAME);
     copy_beside(&stage.join(&db), &db_path(root), tag, swaps)?;
     check_db(&swaps[0].tmp)?;

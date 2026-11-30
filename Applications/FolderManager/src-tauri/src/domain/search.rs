@@ -29,10 +29,13 @@ impl Query {
         !self.exts.is_empty() || self.extra.files_only()
     }
 
+    fn scope_path(&self) -> Option<&str> {
+        self.scope.as_deref().filter(|s| s.starts_with('/') || s.trim_matches('/').contains('/')).map(|s| s.trim_matches('/'))
+    }
+
     // How many levels below the path scope, or the storage root, a folder sits.
     pub fn levels(&self, parts: &[String]) -> usize {
-        let base = self.scope.as_deref().filter(|s| s.starts_with('/') || s.trim_matches('/').contains('/')).map_or(0, |s| s.trim_matches('/').split('/').count());
-        parts.len().saturating_sub(base)
+        parts.len().saturating_sub(self.scope_path().map_or(0, |s| s.split('/').count()))
     }
 
     pub fn ext_matches(&self, name: &str) -> bool {
@@ -41,11 +44,7 @@ impl Query {
 
     // A path scope rules out every folder that is neither above it nor inside it, so a walk never enters them.
     pub fn outside_scope(&self, parts: &[String]) -> bool {
-        let Some(scope) = &self.scope else { return false };
-        let path = scope.trim_matches('/').to_ascii_lowercase();
-        if !scope.starts_with('/') && !path.contains('/') {
-            return false;
-        }
+        let Some(path) = self.scope_path().map(str::to_ascii_lowercase) else { return false };
         let joined = parts.join("/").to_ascii_lowercase();
         !(joined == path || joined.starts_with(&format!("{path}/")) || path.starts_with(&format!("{joined}/")))
     }
@@ -74,17 +73,13 @@ pub fn parse_query(input: &str) -> Query {
                 if value.is_empty() {
                     continue;
                 }
-                if key.eq_ignore_ascii_case("in") || key.eq_ignore_ascii_case("from") {
-                    query.scope = Some(value);
-                } else if key.eq_ignore_ascii_case("exclude") {
-                    query.exclude.push(value);
-                } else if key.eq_ignore_ascii_case("ext") {
-                    query.exts.push(value);
-                } else if key.eq_ignore_ascii_case("kind") {
-                    query.exts.extend(kind_exts(&value).iter().map(|e| (*e).to_string()));
-                } else if query.extra.take(key, &value) {
-                } else {
-                    query.filters.push((canonical_key(key), value));
+                match key.to_ascii_lowercase().as_str() {
+                    "in" | "from" => query.scope = Some(value),
+                    "exclude" => query.exclude.push(value),
+                    "ext" => query.exts.push(value),
+                    "kind" => query.exts.extend(kind_exts(&value).iter().map(|e| (*e).to_string())),
+                    _ if query.extra.take(key, &value) => {}
+                    _ => query.filters.push((canonical_key(key), value)),
                 }
             }
             _ => query.text.push(unquote(&token)),

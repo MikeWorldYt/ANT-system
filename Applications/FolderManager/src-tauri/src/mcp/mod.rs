@@ -6,6 +6,7 @@ mod gate;
 #[cfg(test)]
 mod gate_tests;
 mod guide;
+mod outcomes;
 mod progress;
 #[cfg(test)]
 mod progress_tests;

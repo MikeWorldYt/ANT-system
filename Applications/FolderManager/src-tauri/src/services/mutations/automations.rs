@@ -180,7 +180,9 @@ pub fn create_template(root: &Path, identifier: Option<&str>, name: &str, descri
     fs::create_dir(&dir).map_err(|e| io_err("create folder", &dir, &e))?;
     if let Some((_, abs)) = &source {
         if let Err(e) = copy_into(abs, &dir) {
-            fs::remove_dir_all(&dir).ok();
+            if let Err(cleanup) = fs::remove_dir_all(&dir) {
+                eprintln!("Could not remove the partial template {}: {cleanup}", dir.display());
+            }
             return Err(e);
         }
     }

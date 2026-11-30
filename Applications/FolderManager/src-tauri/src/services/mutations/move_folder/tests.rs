@@ -239,6 +239,9 @@ fn a_move_past_the_depth_limit_completes_and_drops_the_deeper_entries_from_the_t
 #[test]
 fn a_copy_past_the_depth_limit_tails_every_id_inside_it() {
     let dir = ready("mf-overflow-copy");
+    // Folders inside a worknode are never marked by the app, so the one past the limit gets its id by hand.
+    dir.mkdir("100.WORK/PJ.003_Big/01.Part/.ant");
+    fs::write(dir.path().join("100.WORK/PJ.003_Big/01.Part/.ant/dragpath.json"), "{\"id\": \"PART00000000001\"}\n").unwrap();
     let read = |p: &str| fs::read_to_string(dir.path().join(p).join(".ant/dragpath.json")).unwrap();
     let (big, part) = (read("100.WORK/PJ.003_Big"), read("100.WORK/PJ.003_Big/01.Part"));
     let m = move_folder(dir.path(), &rel(&["100.WORK", "PJ.003_Big"]), &rel(&["100.WORK", "03.Target", "98.Target"]), true).unwrap();

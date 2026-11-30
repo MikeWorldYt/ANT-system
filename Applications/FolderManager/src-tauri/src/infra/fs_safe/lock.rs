@@ -121,9 +121,9 @@ fn probe(path: &Path) -> Option<Probe> {
     let mut text = Vec::new();
     let read = file.read_to_end(&mut text).is_ok();
     let text = String::from_utf8_lossy(&text);
-    let settled = read && age.is_some_and(|age| age >= LOCK_WAIT);
-    let dead = settled && age.is_some_and(|age| abandoned(&text, locked, age));
-    let certain = settled && locked && text.split_whitespace().nth(1).is_some();
+    let settled = age.filter(|age| read && *age >= LOCK_WAIT);
+    let dead = settled.is_some_and(|age| abandoned(&text, locked, age));
+    let certain = settled.is_some() && locked && text.split_whitespace().nth(1).is_some();
     Some(Probe { _file: file, dead, certain })
 }
 

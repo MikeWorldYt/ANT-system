@@ -475,7 +475,12 @@ fn a_zip_backup_round_trips_and_leaves_a_safety_backup() {
 }
 
 fn age(path: &Path, hours: u64) {
-    let file = fs::File::open(path).unwrap();
+    let mut options = fs::OpenOptions::new();
+    options.write(true);
+    // Windows needs a write handle, and backup semantics to open a directory at all
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::custom_flags(&mut options, 0x0200_0000);
+    let file = options.open(path).unwrap();
     file.set_modified(SystemTime::now() - Duration::from_secs(hours * 3600)).unwrap();
 }
 

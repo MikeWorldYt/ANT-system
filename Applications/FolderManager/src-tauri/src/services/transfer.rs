@@ -113,6 +113,10 @@ pub fn begin_as(action: &str, sources: &[PathBuf], to: &str, per_item: bool) -> 
     Job
 }
 
+pub fn place_name(root: &Path, target: &[String]) -> String {
+    target.last().cloned().unwrap_or_else(|| root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
+}
+
 pub fn item_done(name: &str, bytes: u64) {
     with(|j| {
         j.current = name.to_string();

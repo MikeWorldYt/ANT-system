@@ -12,6 +12,7 @@ const PATH_KEYS = ["in", "exclude"];
 const DB_VALUE_KEYS = ["status", "owner"];
 
 const DELAY_MS = 200;
+const TRAILING_COMMA = /,\s*$/;
 
 export function attachFilterSuggest(field: HTMLElement, input: HTMLInputElement, list: HTMLUListElement): { pending(): boolean; query(): string; set(text: string): void } {
   const chips: Chip[] = [];
@@ -95,7 +96,7 @@ export function attachFilterSuggest(field: HTMLElement, input: HTMLInputElement,
 
   // Closes the typed filter or words into a chip as they are; returns false when nothing is typed.
   function commitTyped(): boolean {
-    const text = input.value.replace(/,\s*$/, "").trim();
+    const text = input.value.replace(TRAILING_COMMA, "").trim();
     if (!text) return false;
     const token = splitToken(text);
     const key = token?.key ?? "";
@@ -110,8 +111,9 @@ export function attachFilterSuggest(field: HTMLElement, input: HTMLInputElement,
 
   // `exclude:` and `ext:` take several values: a comma after one, or right after its chip, opens the next.
   function commaTyped(): void {
-    const token = splitToken(input.value.replace(/,\s*$/, ""));
-    const after = token ? token.before.trim() : input.value.replace(/,\s*$/, "").trim();
+    const text = input.value.replace(TRAILING_COMMA, "");
+    const token = splitToken(text);
+    const after = token ? token.before.trim() : text.trim();
     const last = chips.at(-1)?.key ?? "";
     const key = token ? token.key : after === "" && LISTS.includes(last) ? last : "";
     const reopen = LISTS.includes(key);
@@ -130,7 +132,7 @@ export function attachFilterSuggest(field: HTMLElement, input: HTMLInputElement,
 
   input.addEventListener("input", () => {
     window.clearTimeout(timer);
-    if (/,\s*$/.test(input.value)) {
+    if (TRAILING_COMMA.test(input.value)) {
       commaTyped();
       return;
     }
