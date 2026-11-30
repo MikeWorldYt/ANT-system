@@ -107,8 +107,8 @@ pub async fn set_outcome_default(app: AppHandle, rel_parts: Vec<String>, key: St
 }
 
 #[tauri::command]
-pub async fn create_template(app: AppHandle, identifier: String, name: String, description: Option<String>) -> R<Vec<String>> {
-    run_locked(app, move |root| mutations::create_template(root, &identifier, &name, description.as_deref())).await
+pub async fn create_template(app: AppHandle, identifier: String, name: String, description: Option<String>, from: Option<Vec<String>>) -> R<Vec<String>> {
+    run_locked(app, move |root| mutations::create_template(root, Some(&identifier), &name, description.as_deref(), from.as_deref())).await
 }
 
 #[tauri::command]

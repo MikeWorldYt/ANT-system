@@ -15,6 +15,8 @@
 - OUT: the Outcomes (Portfolio) folder `00.<Title>` next to worknodes.
 - REV, RES, TPL: support folders of a node, `REV.<Title>` (review), `RES.<Title>` (resources), `TPL.<Title>` (templates). Older storages use `98.`, `90.`, `97.`.
 - SS, REC: screenshots and recordings, `SS.<Title>` / `REC.<Title>`; the root holds `ANT.SCREENSHOTS` and `ANT.RECORDINGS`.
+- `add_support` makes a missing REV, RES, REC, SS or TPL on a node (`kind`); it is refused if the node already has one or its level does not allow it. A category has REV, RES, SS and REC from the start; deeper nodes get SS and REC only when added, and the deepest level only REV.
+- Files can be sent straight to a REV, RES, REC, SS or TPL folder (see ant://guide/files); RES takes copies.
 - The root `ANT.TEMPLATES` (type TPL) holds worknode templates, one unnumbered folder each, named `<identifier><Title>` such as `PJ.Video-Short`. An Outcomes folder's `defaultTemplate` picks one: each new worknode of that node takes its identifier and a copy of its contents.
 - CFG: app settings.
 - REV, RES, TPL, CFG, SS and REC are locked: they cannot be renamed, moved, retyped or deleted by hand; they follow their node.
@@ -23,6 +25,6 @@
 ## Flags
 - `hidden`: not listed or searched (`hide`).
 - `main`: a root folder, always.
-- `data`: a NODE that keeps files itself instead of passing them to its review folder.
+- `data`: a NODE that keeps files itself instead of passing them to its review folder. `set_data_flag` sets or clears it; level 1 and 2 nodes refuse it, as they never keep loose files.
 - `autom`: a folder that runs automations; review, screenshot and recording folders always do (`set_automations`).
 - `auto-reduce`, `auto-sort`, `auto-group`, `auto-add-date`, `auto-remove-date`, `auto-remove-symbols`: automations that run on their own (see ant://guide/automations).
