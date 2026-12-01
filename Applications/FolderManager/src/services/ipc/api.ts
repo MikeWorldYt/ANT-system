@@ -53,8 +53,12 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
 }
 
 export const getStorage = () => call<StorageInfo>("get_storage");
-export const loadTree = () => call<TreeSnapshot>("load_tree");
-export const refresh = (full: boolean) => call<TreeSnapshot>("refresh", { full });
+// The snapshot carries files too, so Hidden items is applied to every level it holds, not only to later listings.
+const visibleOnly = (nodes: TreeNode[]): TreeNode[] =>
+  nodes.filter((n) => !n.concealed).map((n) => (n.children ? { ...n, children: visibleOnly(n.children) } : n));
+const filterSnapshot = (tree: TreeSnapshot): TreeSnapshot => (hiddenItemsShown() ? tree : { ...tree, nodes: visibleOnly(tree.nodes) });
+export const loadTree = async () => filterSnapshot(await call<TreeSnapshot>("load_tree"));
+export const refresh = async (full: boolean) => filterSnapshot(await call<TreeSnapshot>("refresh", { full }));
 export const runIntake = () => call<IntakeReport>("run_intake");
 export const acknowledgeIntake = (relParts: string[]) => call<void>("acknowledge_intake", { relParts });
 export const checkRoot = () => call<RootCheck>("check_root");
