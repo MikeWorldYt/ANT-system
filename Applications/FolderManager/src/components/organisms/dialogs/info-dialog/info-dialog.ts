@@ -1,6 +1,7 @@
 // Info dialogs: a message and a couple of buttons, opened through the shared dialog shell.
 import { el } from "../../../dom";
 import { cancelButton, dialogButton } from "../../../atoms/button";
+import { checkbox } from "../../../atoms/checkbox";
 import { dialogText, openDialog } from "../dialog-shell";
 import type { ButtonTone } from "../../../atoms/button";
 import type { DialogOptions } from "../dialog-shell";
@@ -33,12 +34,14 @@ export function warningConfirmDialog(title: string, paragraphs: (string | HTMLEl
   return confirmed({ title, tone: "warning", body: [warningCopy(paragraphs)] }, dialogButton(confirmLabel, "ok", confirmTone));
 }
 
-// Closes itself as declined once whoever asked has stopped waiting for the answer.
-export async function timedConfirmDialog(title: string, paragraphs: (string | HTMLElement)[], confirmLabel: string, seconds: number): Promise<boolean> {
+// Closes itself as declined once whoever asked has stopped waiting for the answer; a remember label adds an unchecked box that counts only with a yes.
+export async function timedConfirmDialog(title: string, paragraphs: (string | HTMLElement)[], confirmLabel: string, seconds: number, rememberLabel?: string): Promise<{ confirmed: boolean; remember: boolean }> {
   const cancel = cancelButton();
-  const { dialog, closed } = openDialog({ title, tone: "warning", body: [warningCopy(paragraphs)], buttons: [dialogButton(confirmLabel, "ok", "danger"), cancel], focus: () => cancel.focus() });
+  const box = rememberLabel ? checkbox() : null;
+  const remember = box && rememberLabel ? [el("label", { class: "dialog-choice" }, box, rememberLabel)] : [];
+  const { dialog, closed } = openDialog({ title, tone: "warning", body: [warningCopy([...paragraphs, ...remember])], buttons: [dialogButton(confirmLabel, "ok", "danger"), cancel], focus: () => cancel.focus() });
   const timer = window.setTimeout(() => dialog.close(""), Math.max(1, seconds - 1) * 1000);
   const value = await closed;
   window.clearTimeout(timer);
-  return value === "ok";
+  return { confirmed: value === "ok", remember: value === "ok" && !!box?.checked };
 }

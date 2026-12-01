@@ -1,4 +1,4 @@
-// An agent's writes stay off until the user turns them on for the storage, and deletes, moves and batches wait for the user's yes in the open window.
+// An agent's writes stay off until the user turns them on for the storage, and deletes, moves and batches wait for the user's yes in the open window unless it was remembered.
 use std::path::Path;
 use std::time::Duration;
 
@@ -7,6 +7,7 @@ use serde_json::Value;
 use super::Server;
 use crate::domain::error::{FmError, R};
 use crate::infra::storage::db::Store;
+use crate::services::agent_trust;
 use crate::services::bridge::{client, UiCall};
 
 pub const WRITES_KEY: &str = "mcpWrites";
@@ -45,13 +46,18 @@ impl Server {
         if !writes_on(root)? {
             return Err(refused(READ_ONLY.to_string()));
         }
-        if !confirm {
+        if !confirm || agent_trust::is_trusted(root, title)? {
             return Ok(());
         }
         let file = self.bridge.as_ref().map_err(|_| refused(NO_APP.to_string()))?;
-        let call = UiCall::Confirm { title: title.to_string(), items, seconds: self.confirm_wait.as_secs() };
+        let call = UiCall::Confirm { title: title.to_string(), items, seconds: self.confirm_wait.as_secs(), trustable: agent_trust::can_trust(title) };
         match client::send(file, root, call) {
-            Ok(reply) if reply.get("confirmed") == Some(&Value::Bool(true)) => Ok(()),
+            Ok(reply) if reply.get("confirmed") == Some(&Value::Bool(true)) => {
+                if reply.get("remember") == Some(&Value::Bool(true)) {
+                    agent_trust::remember(root, title)?;
+                }
+                Ok(())
+            }
             Ok(_) => Err(refused(DENIED.to_string())),
             Err(message) if message == client::NOT_RUNNING => Err(refused(NO_APP.to_string())),
             Err(message) => Err(refused(format!("The user did not confirm this change in the Folder Manager window, so nothing was changed ({message}). Call the tool again when the user is at the window."))),

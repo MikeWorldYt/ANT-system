@@ -26,7 +26,7 @@ pub enum UiCall {
     OpenTab { rel_parts: Option<Vec<String>> },
     Split { rel_parts: Option<Vec<String>> },
     SetView { view: String },
-    Confirm { title: String, items: Vec<String>, seconds: u64 },
+    Confirm { title: String, items: Vec<String>, seconds: u64, trustable: bool },
     TransferStart { verb: String, to: String },
     TransferTick { progress: Progress },
     TransferEnd,

@@ -8,7 +8,7 @@ use tauri::AppHandle;
 
 use crate::commands::{run_locked, run_unlocked};
 use crate::domain::validation::valid_backup_folder;
-use crate::services::backup;
+use crate::services::{agent_trust, backup};
 use crate::services::index::review_index;
 use crate::infra::storage::db::Store;
 use crate::services::tree::depth;
@@ -96,6 +96,7 @@ pub(crate) fn check(key: &str, value: &str) -> R<()> {
         "backupFolder" => valid_backup_folder(value),
         "backupKeep" => value.parse::<u8>().is_ok_and(|n| n > 0),
         depth::DEPTH_KEY => depth::parse(value).is_some(),
+        agent_trust::TRUSTED_KEY => agent_trust::valid(value),
         _ => BOOLEAN_SETTINGS.contains(&key) && matches!(value, "true" | "false"),
     };
     if !valid {

@@ -322,7 +322,7 @@ export type UiCall =
   | { action: "openTab"; relParts: string[] | null }
   | { action: "split"; relParts: string[] | null }
   | { action: "setView"; view: string }
-  | { action: "confirm"; title: string; items: string[]; seconds: number };
+  | { action: "confirm"; title: string; items: string[]; seconds: number; trustable: boolean };
 
 export interface UiRequest {
   id: number;

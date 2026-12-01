@@ -48,6 +48,10 @@ export const advancedPage: SettingsPage = {
       description: "Off: agents connected through MCP can only read. On: they can change folders, and deletes, moves and batches still ask you here first",
       control: () => switchControl("Let AI agents change this storage", state.settings.mcpWrites, toggleAgentWrites),
     },
+    ...state.settings.mcpTrusted.map((kind) => ({
+      title: `AI agents skip the OK for "${kind}"`,
+      control: () => buttonControl("Forget", async () => void ((await changeSetting("mcpTrusted", state.settings.mcpTrusted.filter((k) => k !== kind))) && ctx.refresh())),
+    })),
     {
       title: "Administrate identifiers",
       description: "Adds \"Reorder by id…\" to the context menu to renumber a folder's items",

@@ -104,6 +104,8 @@ export interface Settings {
   showReview: boolean;
   showSystemFolders: boolean;
   mcpWrites: boolean;
+  // Action kinds an AI agent may run without the confirmation dialog, as the dialog's title names them.
+  mcpTrusted: string[];
   adminIdentifiers: boolean;
   theme: Theme;
   accent: AccentValue;
@@ -157,7 +159,7 @@ export const state: State = {
   hiddenChoices: [],
   editing: null,
   sorts: readSorts(),
-  settings: { pinFavorites: true, hideDone: false, hideDirectoryIdentifiers: false, confirmDelete: true, batchDropToGroup: true, autoUpdate: true, installUpdates: true, betaUpdates: false, debugLogging: false, backupAuto: false, watchExternal: true, autoOpenColumns: false, showFavorites: true, showDownloads: true, showReview: true, showSystemFolders: false, mcpWrites: false, adminIdentifiers: false, theme: "dark", accent: "green", iconColor: "purple", textSize: "small", backupFrequency: "day", backupKeep: 5, backupFolder: "", onLaunch: "continue", startView: "continue", tabView: "last", shortcuts: {} },
+  settings: { pinFavorites: true, hideDone: false, hideDirectoryIdentifiers: false, confirmDelete: true, batchDropToGroup: true, autoUpdate: true, installUpdates: true, betaUpdates: false, debugLogging: false, backupAuto: false, watchExternal: true, autoOpenColumns: false, showFavorites: true, showDownloads: true, showReview: true, showSystemFolders: false, mcpWrites: false, mcpTrusted: [], adminIdentifiers: false, theme: "dark", accent: "green", iconColor: "purple", textSize: "small", backupFrequency: "day", backupKeep: 5, backupFolder: "", onLaunch: "continue", startView: "continue", tabView: "last", shortcuts: {} },
   virtual: null,
   marked: null,
   virtualKeys: [],
@@ -264,6 +266,17 @@ function readShortcuts(raw: string | undefined): Record<string, KeyCombo> {
   }
 }
 
+function readTrusted(raw: string | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const saved: unknown = JSON.parse(raw);
+    return Array.isArray(saved) ? saved.filter((t): t is string => typeof t === "string") : [];
+  } catch (e) {
+    console.warn("Saved trusted AI actions are unreadable", e);
+    return [];
+  }
+}
+
 export function applySettings(saved: Record<string, string>): void {
   state.settings.pinFavorites = saved.pinFavorites !== "false";
   state.settings.hideDone = saved.hideDone === "true";
@@ -282,6 +295,7 @@ export function applySettings(saved: Record<string, string>): void {
   state.settings.showReview = saved.showReview !== "false";
   state.settings.showSystemFolders = saved.showSystemFolders === "true";
   state.settings.mcpWrites = saved.mcpWrites === "true";
+  state.settings.mcpTrusted = readTrusted(saved.mcpTrusted);
   state.settings.adminIdentifiers = saved.adminIdentifiers === "true";
   state.settings.theme = saved.theme === "light" || saved.theme === "system" ? saved.theme : "dark";
   state.settings.accent = isHexColor(saved.accent) || ["blue", "purple", "coral", "gold"].includes(saved.accent ?? "") ? (saved.accent as AccentValue) : "green";
