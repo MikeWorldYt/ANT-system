@@ -14,11 +14,13 @@ use serde_yaml::{Mapping, Value};
 use crate::domain::tree_types::{child_entries, flags_in, type_base, META_KEYS};
 use crate::domain::config::{DATA_DIR, HIDDEN_FLAG};
 use crate::domain::error::{FmError, R};
+use crate::domain::names::{has_node_id, is_track_name, title_of, untracked_parts};
 use crate::infra::fs_safe::{io_err, join_rel};
 use crate::infra::scan::{list_subdirs, list_tracked_subdirs, resolves_to_dir};
 use crate::domain::model::{Copied, Copies};
 use crate::infra::footprint_file::{read_id, replace_id};
 use crate::infra::storage::db::hide;
+use crate::services::mutations::child_rel;
 use crate::services::tree::depth;
 use crate::services::tree::tree_node::is_reserved;
 use crate::services::tree::tree_store::{delete_key, get_node, get_node_mut};
@@ -36,12 +38,13 @@ pub struct Scan {
     known: HashMap<String, String>,
     // Nodes that should have a .ant folder but do not yet.
     unmarked: Vec<String>,
+    strays: Vec<(Vec<String>, Vec<String>)>,
 }
 
 impl Scan {
     // Clean means every folder that carries an id has the one the tree remembers for its path.
     pub fn is_clean(&self) -> bool {
-        self.unmarked.is_empty() && self.live.iter().all(|l| l.id.as_ref().is_some_and(|id| self.known.get(id) == Some(&l.rel.join("/"))))
+        self.unmarked.is_empty() && self.strays.is_empty() && self.live.iter().all(|l| l.id.as_ref().is_some_and(|id| self.known.get(id) == Some(&l.rel.join("/"))))
     }
 }
 
@@ -50,11 +53,63 @@ pub fn scan(root: &Path, data: &Mapping) -> R<Scan> {
     walk(Some(data), &mut Vec::new(), root, &mut live, depth::limit(root)?)?;
     let mut nodes = Vec::new();
     visit(data, &mut Vec::new(), &mut nodes);
+    let rels: Vec<Vec<String>> = live.iter().map(|l| l.rel.clone()).collect();
     Ok(Scan {
+        strays: strays(root, data, &rels)?,
         live,
         known: known_ids(&nodes),
         unmarked: unmarked(root, &nodes)?,
     })
+}
+
+// A uid-less ghost is a live sibling's earlier name when only the id differs: its row was saved before the folder's id reached the tree, then the folder was renumbered.
+fn strays(root: &Path, data: &Mapping, live: &[Vec<String>]) -> R<Vec<(Vec<String>, Vec<String>)>> {
+    let kind = |node: Option<&Mapping>| node.and_then(|n| n.get("type")).and_then(Value::as_str).map(type_base).map(str::to_string);
+    let mut parents: Vec<&[String]> = live.iter().filter_map(|rel| rel.split_last().map(|(_, parent)| parent)).collect();
+    parents.sort();
+    parents.dedup();
+    let mut out = Vec::new();
+    for parent in parents {
+        let Some(node) = get_node(data, parent) else { continue };
+        let candidates: Vec<(&str, &str, &Mapping)> = child_entries(node).filter(|(_, e)| e.get("uid").is_none()).filter_map(|(n, e)| Some((n, id_title(n)?, e))).collect();
+        // Most levels hold no uid-less named entry, so their folder is not listed again.
+        if candidates.is_empty() {
+            continue;
+        }
+        let disk = list_subdirs(&join_rel(root, parent))?;
+        for (name, title, entry) in candidates.into_iter().filter(|(n, ..)| !disk.iter().any(|d| d == n)) {
+            let ghost = kind(Some(entry));
+            let same: Vec<&Vec<String>> = live
+                .iter()
+                .filter(|rel| rel.split_last().is_some_and(|(last, up)| up == parent && last != name && id_title(last) == Some(title)))
+                .filter(|rel| kind(get_node(data, rel)) == ghost)
+                .collect();
+            if let [only] = same[..] {
+                out.push((child_rel(parent, name), only.clone()));
+            }
+        }
+    }
+    Ok(out)
+}
+
+// The title after a node id or worknode track, numbered or not yet ("PJ_Name"); None for a name without one.
+fn id_title(name: &str) -> Option<&str> {
+    if is_track_name(name) || has_node_id(name) {
+        return Some(title_of(name));
+    }
+    untracked_parts(name).map(|(_, title)| title)
+}
+
+// The ghost's own fields fill what the live entry lacks, so a status set under the earlier name survives.
+fn merge_stray(data: &mut Mapping, ghost: &[String], live: &[String]) -> bool {
+    let (Some((name, parent)), Some(old)) = (ghost.split_last(), get_node(data, ghost).cloned()) else { return false };
+    let Some(entry) = get_node_mut(data, live) else { return false };
+    for (key, value) in old.iter().filter(|(k, v)| !v.is_mapping() && k.as_str() != Some("uid")) {
+        if !entry.contains_key(key) {
+            entry.insert(key.clone(), value.clone());
+        }
+    }
+    delete_key(data, parent, name)
 }
 
 // Every node in the tree as its "a/b" path, parents before children.
@@ -129,6 +184,7 @@ pub fn plan(root: &Path, data: &mut Mapping, mode: Copies) -> R<Plan> {
     let mut taken: HashSet<String> = known.keys().cloned().chain(live.iter().filter_map(|l| l.id.clone())).collect();
     let mut copies: Vec<Copied> = Vec::new();
     let mut by_id: HashMap<String, Vec<Vec<String>>> = HashMap::new();
+    let rels: Vec<Vec<String>> = live.iter().map(|l| l.rel.clone()).collect();
     for l in live {
         let id = match l.id {
             Some(id) => id,
@@ -195,6 +251,9 @@ pub fn plan(root: &Path, data: &mut Mapping, mode: Copies) -> R<Plan> {
         if set_uid(data, path, id) {
             changed = true;
         }
+    }
+    for (ghost, live) in strays(root, data, &rels)? {
+        changed |= merge_stray(data, &ghost, &live);
     }
     copies.sort_by(|a, b| a.rel_parts.cmp(&b.rel_parts));
     Ok(Plan { changed, copies, warnings })

@@ -234,3 +234,48 @@ fn a_folder_that_cannot_take_its_marker_is_reported_and_the_others_are_marked() 
     assert!(warnings[0].contains("100.A"), "{warnings:?}");
     assert!(dir.path().join("100.A/02.Bio/.ant").is_dir());
 }
+
+fn renumbered() -> (TempDir, Mapping) {
+    let dir = TempDir::new("footprint-renumbered");
+    for (name, id) in [("PJ.001_Wall", "WALL00000000001"), ("PJ.002_Harvey", "HARVEY000000001"), ("PJ.003_Pool", "POOL00000000001")] {
+        dir.mkdir(&format!("100.A/{name}/.ant"));
+        replace_id(&dir.path().join("100.A").join(name), id).unwrap();
+    }
+    let data: Mapping = serde_yaml::from_str("100.A:
+  type: NODE-L1
+  PJ.001_Wall: {type: WKB-L2, uid: WALL00000000001}
+  PJ.002_Harvey: {type: WKB-L2, uid: HARVEY000000001}
+  PJ.002_Pool: {type: WKB-L2, status: hold}
+  PJ.004_Gone: {type: WKB-L2}
+  PJ.005_Pool: {type: WKB-L2, uid: GONE00000000001}
+").unwrap();
+    (dir, data)
+}
+
+#[test]
+fn a_uid_less_row_left_by_a_renumbered_worknode_merges_into_its_folder() {
+    let (dir, mut data) = renumbered();
+    sync(dir.path(), &mut data).unwrap();
+    assert!(!scan(dir.path(), &data).unwrap().is_clean());
+    assert!(plan(dir.path(), &mut data, Copies::Ignore).unwrap().changed);
+    assert!(get_node(&data, &rel(&["100.A", "PJ.002_Pool"])).is_none());
+    let pool = get_node(&data, &rel(&["100.A", "PJ.003_Pool"])).unwrap();
+    assert_eq!((pool.get("uid").and_then(Value::as_str), pool.get("status").and_then(Value::as_str)), (Some("POOL00000000001"), Some("hold")));
+    assert!(get_node(&data, &rel(&["100.A", "PJ.004_Gone"])).is_some(), "a ghost with another title stays");
+    assert_eq!(uid(&data, &["100.A", "PJ.005_Pool"]).as_deref(), Some("GONE00000000001"), "a ghost with its own id stays");
+    assert!(scan(dir.path(), &data).unwrap().is_clean());
+}
+
+#[test]
+fn a_stored_ghost_beside_its_numbered_folder_is_dropped_but_an_ambiguous_one_stays() {
+    let (dir, mut data) = renumbered();
+    sync(dir.path(), &mut data).unwrap();
+    set_uid(&mut data, "100.A/PJ.003_Pool", "POOL00000000001");
+    assert!(!scan(dir.path(), &data).unwrap().is_clean(), "the stray alone makes the tree unclean");
+    dir.mkdir("100.A/PJ.006_Gone/.ant");
+    dir.mkdir("100.A/PJ.007_Gone/.ant");
+    sync(dir.path(), &mut data).unwrap();
+    plan(dir.path(), &mut data, Copies::Ignore).unwrap();
+    assert!(get_node(&data, &rel(&["100.A", "PJ.002_Pool"])).is_none());
+    assert!(get_node(&data, &rel(&["100.A", "PJ.004_Gone"])).is_some(), "two folders share the title, so neither is taken for it");
+}
