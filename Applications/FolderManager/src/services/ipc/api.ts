@@ -195,7 +195,8 @@ export const setReviewAutomation = (relParts: string[], automation: keyof Picks,
 export const planAutomations = (folder: string[], only: string[], picks: Picks) => call<PlannedFile[]>("plan_automations", { folder, only, ...picks });
 export const openDictionaryWindow = (folder: string[]) => call<void>("open_dictionary_window", { folder });
 export const openPropertiesWindow = (relParts: string[], icon: string) => call<void>("open_properties_window", { relParts, icon });
-export const itemProperties = (relParts: string[]) => call<ItemFacts>("item_properties", { relParts });
+export const growPropertiesWindow = (animate: boolean) => call<void>("grow_properties_window", { animate });
+export const itemProperties =(relParts: string[]) => call<ItemFacts>("item_properties", { relParts });
 // Null when the window closed before the walk ended; partial totals arrive as events meanwhile.
 export const itemTotals = (relParts: string[]) => call<ItemTotals | null>("item_totals", { relParts });
 // Null when the item cannot hold support folders.

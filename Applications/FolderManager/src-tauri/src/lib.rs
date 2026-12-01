@@ -155,6 +155,7 @@ pub fn run() {
             commands::set_review_automation,
             commands::plan_automations,
             commands::open_properties_window,
+            commands::grow_properties_window,
             commands::item_properties,
             commands::item_totals,
             commands::support_nodes,

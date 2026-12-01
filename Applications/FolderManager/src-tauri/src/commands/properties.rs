@@ -18,7 +18,13 @@ use crate::services::tree::{review_links, tree_store};
 
 const PREFIX: &str = "properties-";
 const EVENT: &str = "fm://properties-totals";
-const TICK: Duration = Duration::from_millis(250);
+const TICK: Duration = Duration::from_millis(100);
+const SHOW_FALLBACK: Duration = Duration::from_secs(3);
+const HOLD: Duration = Duration::from_millis(80);
+const GROW: Duration = Duration::from_millis(220);
+const STEP: Duration = Duration::from_millis(8);
+const WIDTH: f64 = 320.0;
+const FULL_HEIGHT: f64 = 430.0;
 
 // The same item always maps to the same label, so a second request finds the window that is already open.
 fn label_of(rel_parts: &[String]) -> String {
@@ -56,16 +62,80 @@ pub async fn open_properties_window(app: AppHandle, rel_parts: Vec<String>, icon
     let name = rel_parts.last().map(|n| n.trim_start_matches(':')).unwrap_or_default();
     let title = format!("{name} Properties");
     let target = serde_json::to_string(&serde_json::json!({ "relParts": rel_parts, "icon": icon })).map_err(|e| FmError::Internal { message: e.to_string() })?;
-    WebviewWindowBuilder::new(&app, label, WebviewUrl::App("index.html".into()))
+    // Built hidden so it can be centered first, then shown as a bare title bar; a hidden page would not run the animation frames that time the growth.
+    let window = WebviewWindowBuilder::new(&app, label, WebviewUrl::App("index.html".into()))
         .title(title)
-        .inner_size(320.0, 430.0)
+        .inner_size(WIDTH, 1.0)
+        .visible(false)
+        .background_color(tauri::window::Color(26, 26, 26, 255))
         .resizable(false).maximizable(false)
         .theme(Some(tauri::Theme::Dark))
         .additional_browser_args(super::dictionary::BROWSER_ARGS)
         .initialization_script(format!("window.__PROPERTIES__ = {target};"))
         .build()
-        .map(|_| ())
-        .map_err(fail)
+        .map_err(fail)?;
+    center_final_rect(&app, &window);
+    window.show().map_err(fail)?;
+    grow_if_stuck(window);
+    Ok(())
+}
+
+// The monitor under the cursor, else the one the main window is on.
+fn current_monitor(app: &AppHandle) -> Option<tauri::Monitor> {
+    let under_cursor = app.cursor_position().ok().and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten());
+    under_cursor.or_else(|| app.get_webview_window("main").and_then(|m| m.current_monitor().ok().flatten())).or_else(|| app.primary_monitor().ok().flatten())
+}
+
+// The window grows downward from its top edge, so that edge sits where the finished window will be centered in the work area.
+fn center_final_rect(app: &AppHandle, window: &tauri::WebviewWindow) {
+    let (Some(monitor), Ok(outer), Ok(inner)) = (current_monitor(app), window.outer_size(), window.inner_size()) else { return };
+    let area = monitor.work_area();
+    let full = (FULL_HEIGHT * monitor.scale_factor()).round() as i32 + (outer.height as i32 - inner.height as i32);
+    let x = area.position.x + (area.size.width as i32 - outer.width as i32) / 2;
+    let y = area.position.y + (area.size.height as i32 - full) / 2;
+    if let Err(e) = window.set_position(tauri::PhysicalPosition::new(x, y)) {
+        eprintln!("Could not center the properties window: {e}");
+    }
+}
+
+fn set_height(window: &tauri::WebviewWindow, height: f64) -> tauri::Result<()> {
+    window.set_size(tauri::LogicalSize::new(WIDTH, height))
+}
+
+// A page that failed before it could grow its window must not leave a title bar behind.
+fn grow_if_stuck(window: tauri::WebviewWindow) {
+    std::thread::spawn(move || {
+        std::thread::sleep(SHOW_FALLBACK);
+        if !matches!(window.inner_size(), Ok(s) if s.height < 10) {
+            return;
+        }
+        if let Err(e) = set_height(&window, FULL_HEIGHT) {
+            eprintln!("Could not grow the properties window: {e}");
+        }
+    });
+}
+
+// Called once the labels are painted: the title bar is already up, and the window grows to full height on its own thread so the steps keep their pace; it returns when the growth ends.
+#[tauri::command]
+pub async fn grow_properties_window(window: tauri::WebviewWindow, animate: bool) -> R<()> {
+    off_thread(move || {
+        let fail = |e: tauri::Error| FmError::Internal { message: format!("Could not grow the properties window: {e}") };
+        if !animate {
+            set_height(&window, FULL_HEIGHT).map_err(fail)?;
+            return Ok(());
+        }
+        std::thread::sleep(HOLD);
+        let start = Instant::now();
+        loop {
+            let t = (start.elapsed().as_secs_f64() / GROW.as_secs_f64()).min(1.0);
+            set_height(&window, 1.0 + (FULL_HEIGHT - 1.0) * (1.0 - (1.0 - t).powi(3))).map_err(fail)?;
+            if t >= 1.0 {
+                return Ok(());
+            }
+            std::thread::sleep(STEP);
+        }
+    })
+    .await?
 }
 
 #[tauri::command]

@@ -94,9 +94,12 @@ function editors(node: TreeNode, onChange: () => void): { fields: Record<string,
   };
 }
 
-export async function worknodeGroup(relParts: string[], onChange: () => void): Promise<WorknodeEdit | null> {
+export async function findNode(relParts: string[]): Promise<TreeNode | null> {
   const siblings = await listAllChildren(relParts.slice(0, -1));
-  const node = siblings.find((n) => n.relParts.join("/") === relParts.join("/"));
+  return siblings.find((n) => n.relParts.join("/") === relParts.join("/")) ?? null;
+}
+
+export function worknodeGroup(node: TreeNode | null, onChange: () => void): WorknodeEdit | null {
   if (!node || !isWorknode(node)) return null;
   const live = canEditFields(node) ? editors(node, onChange) : null;
   const plain = (key: string, value: string) => (key === "Tags" && tagsOf(node).length > 0 ? tagList(tagsOf(node)) : value);

@@ -11,10 +11,12 @@ import { customise } from "./properties-customise";
 import type { Customise } from "./properties-customise";
 import { count, formatBytes, formatStamp } from "./properties-format";
 import { tabs } from "./properties-tabs";
-import { worknodeGroup } from "./properties-details";
+import { findNode, worknodeGroup } from "./properties-details";
+import { openWindow, playReveal, revealItems, valuesOf, visibleValues } from "./properties-intro";
 import type { WorknodeEdit } from "./properties-details";
+import { antTypeName } from "../../services/store/node-info";
 import { inSystem } from "../../services/ipc/types";
-import type { ItemFacts, ItemTotals } from "../../services/ipc/types";
+import type { ItemFacts, ItemTotals, TreeNode } from "../../services/ipc/types";
 
 export interface PropertiesTarget {
   relParts: string[];
@@ -36,6 +38,7 @@ export async function mountPropertiesWindow(target: PropertiesTarget): Promise<v
   if (!app) throw new Error("Missing #app mount point");
   const name = textInput({ class: "prop-name", readonly: "", "aria-label": "Name" });
   const [kindRow, kind] = field("Type:");
+  const [levelRow, level] = field("Level:");
   const location = textInput({ class: "prop-location", readonly: "", id: "prop-location", "aria-labelledby": "prop-location-term" });
   const locationRow = el("div", { class: "prop-row" }, el("dt", { id: "prop-location-term" }, "Location:"), el("dd", { class: "prop-value" }, location));
   const toEnd = (): void => {
@@ -89,15 +92,19 @@ export async function mountPropertiesWindow(target: PropertiesTarget): Promise<v
     "div",
     { class: "prop-body" },
     el("div", { class: "prop-head" }, icon, name),
-    el("dl", { class: "prop-group" }, kindRow, locationRow),
+    el("dl", { class: "prop-group" }, locationRow, kindRow, levelRow),
     sizes,
     el("dl", { class: "prop-group" }, createdRow, modifiedRow, accessedRow),
     worknode,
     el("dl", { class: "prop-group" }, el("div", { class: "prop-row" }, el("dt", {}, "Attributes:"), el("dd", { class: "prop-value prop-flags" }, readOnlyLabel, hiddenLabel))),
   );
   const pages = tabs("Properties");
-  app.replaceChildren(el("main", { class: "prop-window" }, pages.list, general, error, el("footer", { class: "prop-actions" }, ok, cancel, apply)));
+  const main = el("main", { class: "prop-window prop-pending" }, pages.list, general, error, el("footer", { class: "prop-actions" }, ok, cancel, apply));
+  app.replaceChildren(main);
   pages.add("General", general);
+  const grown = openWindow().catch((e: unknown) => {
+    error.textContent = `Could not open the window: ${describeError(e)}`;
+  });
   document.addEventListener("keydown", (ev) => {
     if (ev.key !== "Escape" || ev.defaultPrevented) return;
     // A pending edit is discarded first; the window closes only when nothing is being edited.
@@ -127,11 +134,14 @@ export async function mountPropertiesWindow(target: PropertiesTarget): Promise<v
     pages.add("Customise", custom.panel);
   };
 
-  const attachWorknode = async (): Promise<void> => {
-    details = await read("worknode details", () => worknodeGroup(target.relParts, sync));
-    if (details) worknode.replaceChildren(details.element);
+  const attachWorknode = (): void => {
+    details = worknodeGroup(antNode, sync);
+    if (!details) return;
+    worknode.replaceChildren(details.element);
+    revealItems(valuesOf(details.element), shown);
   };
 
+  let shown = 0;
   const showTotals = (t: ItemTotals): void => {
     size.textContent = formatBytes(t.size);
     onDisk.textContent = formatBytes(t.onDisk);
@@ -139,14 +149,18 @@ export async function mountPropertiesWindow(target: PropertiesTarget): Promise<v
   };
 
   let facts: ItemFacts;
+  let antNode: TreeNode | null = null;
   try {
-    facts = await itemProperties(target.relParts);
+    [facts, antNode] = await Promise.all([itemProperties(target.relParts), inSystem(target.relParts) ? null : read("storage type", () => findNode(target.relParts))]);
   } catch (e) {
     error.textContent = `Could not read the properties: ${describeError(e)}`;
     return;
   }
+  const ant = facts.folder && antNode?.nodeType ? antNode : null;
   name.value = facts.name;
-  kind.textContent = facts.kind;
+  kind.textContent = ant ? antTypeName(ant) : facts.kind;
+  levelRow.hidden = !ant;
+  level.textContent = String(target.relParts.length);
   location.value = facts.location;
   toEnd();
   window.addEventListener("resize", toEnd);
@@ -158,14 +172,20 @@ export async function mountPropertiesWindow(target: PropertiesTarget): Promise<v
   document.title = `${facts.name} Properties`;
   modifiedRow.hidden = accessedRow.hidden = facts.folder;
   containsRow.hidden = !facts.folder;
-  if (facts.folder && !inSystem(target.relParts)) void attachWorknode();
-  if (facts.folder) void attachCustomise();
   if (!facts.folder) {
     size.textContent = formatBytes(facts.size ?? 0);
     onDisk.textContent = formatBytes(facts.onDisk ?? 0);
-    return;
-  }
-  size.textContent = onDisk.textContent = contains.textContent = "Calculating…";
+  } else size.textContent = onDisk.textContent = contains.textContent = "Calculating…";
+  const values = [name, ...visibleValues([locationRow, kindRow, levelRow, sizeRow, diskRow, containsRow, createdRow, modifiedRow, accessedRow])];
+  shown = values.length;
+  revealItems(values, 0);
+  // The attributes come last, the left box a moment before the right one.
+  revealItems([readOnlyLabel], shown + 2);
+  revealItems([hiddenLabel], shown + 5);
+  void grown.then(() => playReveal(main));
+  if (facts.folder && !inSystem(target.relParts)) attachWorknode();
+  if (facts.folder) void attachCustomise();
+  if (!facts.folder) return;
   sizes.setAttribute("aria-busy", "true");
   let stop: (() => void) | undefined;
   let settled = false;

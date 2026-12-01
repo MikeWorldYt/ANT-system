@@ -61,3 +61,13 @@ select.prop-input { appearance: none; padding-right: 22px; background: var(--fie
 .prop-sn-check { color: var(--disabled-text); }
 .prop-support-title { display: flex; flex: 1; align-items: center; gap: 8px; }
 .prop-support-title::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+/* The window opens as a title bar and grows, so the content keeps its full height and the body never shows a scrollbar meanwhile. */
+body:has(.prop-window) { overflow: hidden; }
+.prop-window { min-height: 430px; }
+@media (prefers-reduced-motion: no-preference) {
+  .prop-pending .prop-reveal { opacity: 0; }
+  .prop-play .prop-reveal { animation: prop-wipe 180ms ease-out calc(var(--i) * 30ms) backwards; }
+  .prop-play .prop-flag.prop-reveal { animation-name: prop-fade; }
+  @keyframes prop-wipe { from { opacity: 0; clip-path: inset(0 100% 0 0); } to { opacity: 1; clip-path: inset(0); } }
+  @keyframes prop-fade { from { opacity: 0; } }
+}
