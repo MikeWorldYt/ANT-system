@@ -6,6 +6,7 @@ use serde::Serialize;
 
 use super::recycle::move_to_bin;
 use super::{finish, load_synced_at, locate, parent_of, persist, scope, split, subtrees, Mutation, Target};
+use crate::domain::config::is_meta_dir;
 use crate::domain::error::{FmError, R};
 use crate::infra::fs_safe::{dir_entries, io_err, redirects, Journal, StorageLock};
 use crate::services::tree::tree_node::is_reserved;
@@ -76,13 +77,19 @@ fn guard_delete(rel: &[String], target: &Target) -> R<()> {
 }
 
 // Links and junctions are counted but never followed; cloud placeholders are real folders and are entered.
+// Only the app's own `.ant` folders are skipped; hidden user files still count, or a folder holding them would be deleted unasked.
 fn count_contents(dir: &Path) -> R<(usize, usize)> {
     let (mut files, mut dirs) = (0, 0);
     let mut pending = vec![dir.to_path_buf()];
     while let Some(current) = pending.pop() {
         for entry in dir_entries(&current, "list folder")? {
-            let path = entry?.path();
+            let entry = entry?;
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
             let meta = fs::symlink_metadata(&path).map_err(|e| io_err("inspect path", &path, &e))?;
+            if meta.is_dir() && is_meta_dir(&name) {
+                continue;
+            }
             if meta.is_dir() {
                 dirs += 1;
                 if !redirects(&path, &meta)? {
@@ -188,6 +195,23 @@ mod tests {
         delete_with(dir.path(), &p, true, false, |_| panic!("no disk delete")).unwrap();
         assert!(dir.path().join("100.WORK/02.B").is_dir());
         assert_eq!(yaml_type(dir.path(), &["100.WORK", "02.B"]), "NODE-L2");
+    }
+
+    #[test]
+    fn count_contents_ignores_ant_folders_but_counts_hidden_files() {
+        let dir = work("count-meta");
+        let folder = dir.path().join("100.WORK/02.B");
+        fs::create_dir_all(folder.join(".ant")).unwrap();
+        fs::write(folder.join(".ant/info.json"), "{}").unwrap();
+        assert_eq!(count_contents(&folder).unwrap(), (0, 0));
+        fs::write(folder.join(".hidden"), "x").unwrap();
+        assert_eq!(count_contents(&folder).unwrap(), (1, 0));
+        fs::remove_file(folder.join(".hidden")).unwrap();
+        assert_eq!(count_contents(&folder).unwrap(), (0, 0));
+        fs::create_dir_all(folder.join("sub/.ant")).unwrap();
+        fs::write(folder.join("sub/.ant/info.json"), "{}").unwrap();
+        fs::write(folder.join("sub/a.txt"), "x").unwrap();
+        assert_eq!(count_contents(&folder).unwrap(), (1, 1));
     }
 
     #[cfg(windows)]

@@ -7,7 +7,7 @@ use std::path::Path;
 use serde_yaml::Mapping;
 
 use super::lists_files;
-use crate::domain::config::{is_hidden_dir, HIDDEN_FLAG, LINK_FAVORITES_FILENAME, LINK_HIDDEN_FILENAME, REVIEW_FOLDER};
+use crate::domain::config::{is_hidden_dir, HIDDEN_FLAG, HIDDEN_LIST_FILE, LINK_FAVORITES_FILENAME, LINK_HIDDEN_FILENAME, REVIEW_FOLDER};
 use crate::domain::error::R;
 use crate::domain::names::{is_system_root_name, numeric_id, support_kind};
 use crate::domain::tree_types::{child_entries, flags_in, META_KEYS};
@@ -142,7 +142,7 @@ fn disk_files(dir: &Path) -> R<Vec<(String, bool)>> {
     for entry in dir_entries(dir, "read the folder")? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        if is_running_app(dir, &entry.file_name()) {
+        if name == HIDDEN_LIST_FILE || is_running_app(dir, &entry.file_name()) {
             continue;
         }
         if entry.file_type().map_err(|e| io_err("read the folder", dir, &e))?.is_file() {

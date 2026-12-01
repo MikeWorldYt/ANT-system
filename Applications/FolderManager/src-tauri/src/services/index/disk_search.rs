@@ -222,4 +222,26 @@ mod tests {
         assert_eq!(found("in:98.Test-dt report").len(), 1);
         assert!(found("status:hold").is_empty());
     }
+
+    #[test]
+    fn nothing_under_a_hidden_node_is_walked_for_folders_or_files() {
+        let yaml = "200.WORK:
+  type: NODE-L1
+  Open: {type: NODE-L2}
+  Secret:
+    type: NODE-L2
+    flags: hidden
+    Deep: {type: NODE-L3}
+";
+        let dir = crate::test_support::storage("disk-hidden-deep", &["200.WORK/Open", "200.WORK/Secret/Deep"], yaml);
+        std::fs::write(dir.path().join("200.WORK/Open/deep-open.txt"), "x").unwrap();
+        std::fs::write(dir.path().join("200.WORK/Secret/Deep/deep-secret.txt"), "x").unwrap();
+        assert_eq!(paths(search_disk(dir.path(), &parse_query("open")).unwrap()), ["200.WORK/Open"]);
+        for q in ["deep", "secret", "in:Secret deep", "in:/200.WORK/Secret deep"] {
+            assert!(search_disk(dir.path(), &parse_query(q)).unwrap().is_empty(), "{q}");
+        }
+        let files = |q: &str| search_files(dir.path(), &parse_query(q)).unwrap().into_iter().map(|h| h.name).collect::<Vec<_>>();
+        assert_eq!(files("deep"), ["deep-open.txt"]);
+        assert!(files("in:Secret deep").is_empty());
+    }
 }

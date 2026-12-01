@@ -29,6 +29,8 @@ pub const INFO_FILENAME: &str = "info.json";
 pub const LINK_FAVORITES_FILENAME: &str = "lnk-favorites.json";
 pub const LINK_HIDDEN_FILENAME: &str = "lnk-hidden.json";
 pub const FOOTPRINT_FILENAME: &str = "dragpath.json";
+// The freedesktop list of child names a Linux file manager hides; it is never content.
+pub const HIDDEN_LIST_FILE: &str = ".hidden";
 // The default tree depth; Settings can raise it per storage up to DEPTH_CEILING.
 pub const MAX_DEPTH: usize = 3;
 pub const DEPTH_CEILING: usize = 6;
@@ -149,6 +151,11 @@ impl WkbStatus {
 // Storage-root folders the app owns; they are never nodes, whatever their case.
 pub fn is_hidden_dir(name: &str) -> bool {
     [TRASH_DIR, DATA_DIR].iter().any(|d| name.eq_ignore_ascii_case(d))
+}
+
+// The per-folder metadata folder is the app's, so counts and sizes of what the user holds leave it out.
+pub fn is_meta_dir(name: &str) -> bool {
+    name.eq_ignore_ascii_case(DATA_DIR)
 }
 
 // Keys that name the same person as `owner`; an existing one is updated instead of adding a second.

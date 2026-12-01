@@ -1,11 +1,12 @@
-// The Properties window: Explorer's General tab for one item, read-only, with a folder's totals filling in as they are counted, and a Customise tab for the support nodes and worknode defaults a node may hold.
+// The Properties window: Explorer's General tab for one item, read-only except the Hidden box of an ANT node, with a folder's totals filling in as they are counted, and a Customise tab for the support nodes and worknode defaults a node may hold.
 import "../../styles/index.css";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { el } from "../dom";
 import { checkbox } from "../atoms/checkbox";
 import { textButton } from "../atoms/button";
 import { textInput } from "../atoms/text-input";
-import { describeError, itemProperties, itemTotals, outcomeDefaults, supportNodes } from "../../services/ipc/api";
+import { describeError, itemProperties, itemTotals, outcomeDefaults, setNodeHidden, supportNodes } from "../../services/ipc/api";
+import { hideScopeDialog } from "../organisms/dialogs/info-dialog/hide-scope-dialog";
 import { onItemTotals } from "../../services/ipc/events";
 import { customise } from "./properties-customise";
 import type { Customise } from "./properties-customise";
@@ -63,7 +64,10 @@ export async function mountPropertiesWindow(target: PropertiesTarget): Promise<v
   let custom: Customise | undefined;
   let details: WorknodeEdit | null = null;
   let busy = false;
-  const dirty = (): boolean => !!custom?.changed() || !!details?.changed();
+  let savedHidden = false;
+  // Only an ANT node's box is enabled; it goes through the app's hide mutation, which also marks the folder for the OS file manager.
+  const hiddenChanged = (): boolean => !hidden.disabled && hidden.checked !== savedHidden;
+  const dirty = (): boolean => !!custom?.changed() || !!details?.changed() || hiddenChanged();
   const ok = textButton("OK", "btn-primary prop-button", () => void commit(true));
   const cancel = textButton("Cancel", "prop-button", close);
   const apply = textButton("Apply", "prop-button", () => void commit(false));
@@ -71,16 +75,32 @@ export async function mountPropertiesWindow(target: PropertiesTarget): Promise<v
   const sync = (): void => {
     apply.disabled = busy || !dirty();
   };
+  async function applyHidden(recursive: boolean): Promise<string | null> {
+    try {
+      await setNodeHidden(target.relParts, hidden.checked, recursive);
+      savedHidden = hidden.checked;
+      return null;
+    } catch (e) {
+      return `Could not ${hidden.checked ? "hide" : "show"} the folder: ${describeError(e)}`;
+    }
+  }
   async function commit(leave: boolean): Promise<void> {
     if (busy) return;
     if (!dirty()) {
       if (leave) close();
       return;
     }
+    // The scope question comes before anything is saved; cancelling it keeps the window as it is.
+    let recursive = true;
+    if (hiddenChanged()) {
+      const scope = await hideScopeDialog(hidden.checked, facts.name);
+      if (scope === null) return;
+      recursive = scope;
+    }
     busy = true;
     error.textContent = "";
     ok.disabled = cancel.disabled = apply.disabled = true;
-    const failure = (custom?.changed() ? await custom.apply() : null) ?? (details?.changed() ? await details.apply() : null);
+    const failure = (custom?.changed() ? await custom.apply() : null) ?? (details?.changed() ? await details.apply() : null) ?? (hiddenChanged() ? await applyHidden(recursive) : null);
     busy = false;
     ok.disabled = cancel.disabled = false;
     sync();
@@ -168,7 +188,9 @@ export async function mountPropertiesWindow(target: PropertiesTarget): Promise<v
   modified.textContent = formatStamp(facts.modified);
   accessed.textContent = formatStamp(facts.accessed);
   readOnly.checked = facts.readOnly;
-  hidden.checked = facts.hidden;
+  hidden.checked = savedHidden = facts.hidden;
+  hidden.disabled = !ant?.actions.hide;
+  hidden.addEventListener("change", sync);
   document.title = `${facts.name} Properties`;
   modifiedRow.hidden = accessedRow.hidden = facts.folder;
   containsRow.hidden = !facts.folder;

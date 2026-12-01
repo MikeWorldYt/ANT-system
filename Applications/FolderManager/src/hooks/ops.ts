@@ -2,6 +2,7 @@
 import { noteDeleted } from "./undo";
 import * as api from "../services/ipc/api";
 import { choiceDialog, warningConfirmDialog } from "../components/organisms/dialogs/info-dialog/info-dialog";
+import { hideScopeDialog } from "../components/organisms/dialogs/info-dialog/hide-scope-dialog";
 import { el } from "../components/dom";
 import { beginOperationStatus, clearStatus, endOperationStatus, setStatus, reportError } from "../components/organisms/bars/status-line";
 import { markRefreshed } from "./auto-refresh";
@@ -370,23 +371,30 @@ export async function setType(node: TreeNode, base: EditableType, status: WkbSta
 }
 
 // The nearest folder that stays listed takes the selection, so the columns do not close.
-export const hideNode = (node: TreeNode) =>
-  run(async () => {
+// The scope question comes first; cancelling it changes nothing.
+export async function hideNode(node: TreeNode): Promise<boolean> {
+  const recursive = await hideScopeDialog(true, node.name);
+  if (recursive === null) return false;
+  return run(async () => {
     const parent = node.relParts.slice(0, -1);
     const sibling = nearestSibling(node);
-    const m = await api.setNodeHidden(node.relParts, true);
+    const m = await api.setNodeHidden(node.relParts, true, recursive);
     await applyMutation({ ...m, select: sibling ?? orRoot(parent) }, orRoot(parent));
   });
+}
 
 // The marked items all leave the view, so the selection falls back to the first one's parent.
-export const hideMany = (nodes: TreeNode[]) =>
-  run(async () => {
+export async function hideMany(nodes: TreeNode[]): Promise<boolean> {
+  const recursive = await hideScopeDialog(true, plural(nodes.length, "folder"));
+  if (recursive === null) return false;
+  return run(async () => {
     const parent = nodes[0]?.relParts.slice(0, -1) ?? [];
     for (const node of nodes) {
-      const m = await api.setNodeHidden(node.relParts, true);
+      const m = await api.setNodeHidden(node.relParts, true, recursive);
       await applyMutation({ ...m, select: orRoot(parent) }, orRoot(parent));
     }
   });
+}
 
 // The side panel lists the folder's children with a checkbox each, and every checkbox applies at once.
 export async function manageHidden(parent: string[]): Promise<void> {
@@ -417,7 +425,9 @@ async function refreshHiddenChoices(): Promise<void> {
 export async function setChildHidden(name: string, on: boolean): Promise<boolean> {
   const parent = state.managing;
   if (!parent) return false;
-  const saved = await run(async () => applyMutation(await api.setNodeHidden([...parent, name], on), null, false));
+  const recursive = await hideScopeDialog(on, name);
+  if (recursive === null) return false;
+  const saved = await run(async () => applyMutation(await api.setNodeHidden([...parent, name], on, recursive), null, false));
   if (saved) {
     const choice = state.hiddenChoices.find((c) => c.node.name === name);
     if (choice) choice.hidden = on;
@@ -662,7 +672,7 @@ export async function deleteInvalid(relParts: string[]): Promise<boolean> {
     const nonEmpty = preview.files + preview.dirs > 0;
     if (state.settings.confirmDelete && !preview.ghost) {
       const what = nonEmpty ? `contains ${preview.files} files and ${preview.dirs} folders. They go` : "goes";
-      if (!(await warningConfirmDialog("Delete folder", [`"${name}" ${what} to the Recycle Bin`, UNDO_HINT], "Delete", "danger"))) return;
+      if (!(await warningConfirmDialog("Delete folder", [`"${name}" ${what} to the Recycle Bin`], "Delete", "danger"))) return;
     }
     beginOperationStatus(`Deleting "${name}"…`);
     await applyMutation(await api.deleteNode(relParts, preview.ghost, nonEmpty));
@@ -715,7 +725,7 @@ export const remove =(node: TreeNode) =>
     const nonEmpty = preview.files + preview.dirs > 0;
     if (state.settings.confirmDelete && !preview.ghost) {
       const what = nonEmpty ? `contains ${preview.files} files and ${preview.dirs} folders. They go` : "goes";
-      if (!(await warningConfirmDialog("Delete folder", [`"${node.name}" ${what} to the Recycle Bin`, UNDO_HINT], "Delete", "danger"))) return;
+      if (!(await warningConfirmDialog("Delete folder", [`"${node.name}" ${what} to the Recycle Bin`], "Delete", "danger"))) return;
     }
     beginOperationStatus(`Deleting "${node.name}"…`);
     const sibling = nearestSibling(node);

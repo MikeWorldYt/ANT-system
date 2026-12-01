@@ -157,4 +157,27 @@ mod tests {
         assert!(run(&dir, "client:Mike").is_empty());
         assert_eq!(run(&dir, "client:Zed"), ["200.WORK/PJ.001_Fabi-web"]);
     }
+
+    #[test]
+    fn a_hidden_node_and_everything_under_it_leave_the_index_and_its_suggestions_and_return_when_shown() {
+        let yaml = "200.WORK:\n  type: NODE-L1\n  Open: {type: NODE-L2}\n  Secret:\n    type: NODE-L2\n    Deep: {type: NODE-L3}\n";
+        let dir = crate::test_support::storage("search-hidden", &["200.WORK/Open", "200.WORK/Secret/Deep"], yaml);
+        rebuild(dir.path(), &crate::services::tree::tree_store::load(dir.path()).unwrap()).unwrap();
+        assert_eq!(run(&dir, "deep"), ["200.WORK/Secret/Deep"]);
+        let suggested = |prefix: &str| -> Vec<String> { Store::open_or_create(dir.path()).unwrap().suggest("in", prefix, None).unwrap().into_iter().map(|s| s.value).collect() };
+        assert_eq!(suggested("dee"), ["200.WORK/Secret/Deep"]);
+        let secret = crate::test_support::rel(&["200.WORK", "Secret"]);
+        crate::services::edit::search_indexed(dir.path(), |root| crate::services::mutations::set_hidden(root, &secret, true, false)).unwrap();
+        for word in ["deep", "secret"] {
+            assert!(run(&dir, word).is_empty(), "{word}");
+        }
+        assert!(suggested("dee").is_empty() && suggested("sec").is_empty());
+        assert_eq!(run(&dir, "open"), ["200.WORK/Open"]);
+        // A full rebuild from the stored tree keeps them out as well.
+        rebuild(dir.path(), &crate::services::tree::tree_store::load(dir.path()).unwrap()).unwrap();
+        assert!(run(&dir, "deep").is_empty() && suggested("dee").is_empty());
+        crate::services::edit::search_indexed(dir.path(), |root| crate::services::mutations::set_hidden(root, &secret, false, false)).unwrap();
+        assert_eq!(run(&dir, "deep"), ["200.WORK/Secret/Deep"]);
+        assert_eq!(suggested("dee"), ["200.WORK/Secret/Deep"]);
+    }
 }

@@ -151,7 +151,7 @@ pub(super) fn set_flag() -> (Value, Value) {
 }
 
 pub(super) fn hide() -> (Value, Value) {
-    on_node(json!({ "hidden": { "type": "boolean" } }), &["hidden"])
+    on_node(json!({ "hidden": { "type": "boolean" }, "recursive": { "type": "boolean", "description": "Default true: also marks the subfolders and files below it hidden to the OS file manager (Hidden attribute on Windows, .hidden lists on Linux), as Explorer's subfolders and files answer does; false marks only the folder itself. The app lists only record the folder." } }), &["hidden"])
 }
 
 pub(super) fn set_board() -> (Value, Value) {

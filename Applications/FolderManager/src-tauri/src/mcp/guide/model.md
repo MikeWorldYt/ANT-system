@@ -23,7 +23,7 @@
 - `.ant/` folders hold app data (`ant.db`, `info.json`, `dictionary.md`); `.ant-trash` is staging. Never treat either as nodes.
 
 ## Flags
-- `hidden`: not listed or searched (`hide`).
+- `hidden`: not listed or searched (`hide`); it also marks the folder hidden for the OS file manager, and `recursive` (default true) does so for everything below it too.
 - `main`: a root folder, always.
 - `data`: a NODE that keeps files itself instead of passing them to its review folder. `set_data_flag` sets or clears it; level 1 and 2 nodes refuse it, as they never keep loose files.
 - `autom`: a folder that runs automations; review, screenshot and recording folders always do (`set_automations`).

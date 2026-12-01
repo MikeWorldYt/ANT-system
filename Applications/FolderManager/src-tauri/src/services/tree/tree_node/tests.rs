@@ -208,6 +208,8 @@ fn reserved_check_ignores_ascii_case() {
 fn review_folders_always_open_and_list_their_files() {
     let dir = storage("review-files", &["100.A/98.A", "100.A/98.B"], "100.A:\n  98.A:\n    type: REV-L2\n  98.B:\n    type: REV-L2\n");
     std::fs::write(dir.path().join("100.A/98.A/notes.txt"), "x").unwrap();
+    std::fs::write(dir.path().join("100.A/98.A/.gitignore"), "x").unwrap();
+    // The file manager's hidden list is never listed, not even faded.
     std::fs::write(dir.path().join("100.A/98.A/.hidden"), "x").unwrap();
     std::fs::write(dir.path().join("100.A/98.A/desktop.ini"), "x").unwrap();
     let data = crate::test_support::yaml(dir.path());

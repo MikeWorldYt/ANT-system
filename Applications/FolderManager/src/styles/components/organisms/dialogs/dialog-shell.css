@@ -27,6 +27,9 @@ dialog.warning-confirm form { position: relative; }
 .warning-confirm .dialog-buttons { margin-top: 24px; }
 .dialog-text { white-space: pre-line; }
 .dialog-input { width: 100%; padding: 8px; font: inherit; color: var(--text); background: var(--field-bg); border: 1px solid transparent; border-radius: var(--radius-sm); }
+.dialog-choices { display: grid; gap: 8px; margin-top: 10px; }
+.dialog-choice { display: flex; align-items: center; gap: 8px; }
+.dialog-choice input { margin: 0; accent-color: var(--accent); }
 .dialog-fields { display: grid; gap: 10px; }
 .dialog-field { display: grid; gap: 4px; font-size: var(--fs-label); color: var(--muted); }
 textarea.dialog-input { resize: vertical; }

@@ -157,13 +157,13 @@ pub async fn apply_automations(app: AppHandle, folder: Vec<String>, rows: Vec<au
 }
 
 #[tauri::command]
-pub async fn set_node_hidden(app: AppHandle, rel_parts: Vec<String>, on: bool) -> R<Mutation> {
-    run_search_indexed(app, move |root| mutations::set_hidden(root, &rel_parts, on)).await
+pub async fn set_node_hidden(app: AppHandle, rel_parts: Vec<String>, on: bool, recursive: bool) -> R<Mutation> {
+    run_search_indexed(app, move |root| mutations::set_hidden(root, &rel_parts, on, recursive)).await
 }
 
 #[tauri::command]
-pub async fn set_hidden_nodes(app: AppHandle, parent: Vec<String>, hidden: Vec<String>) -> R<Mutation> {
-    run_search_indexed(app, move |root| mutations::set_hidden_children(root, &parent, &hidden)).await
+pub async fn set_hidden_nodes(app: AppHandle, parent: Vec<String>, hidden: Vec<String>, recursive: bool) -> R<Mutation> {
+    run_search_indexed(app, move |root| mutations::set_hidden_children(root, &parent, &hidden, recursive)).await
 }
 
 #[tauri::command]

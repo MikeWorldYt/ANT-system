@@ -329,3 +329,20 @@ fn each_change_is_logged_for_the_open_window_and_a_refusal_is_not() {
         assert_eq!(entry.writer, std::process::id());
     }
 }
+
+#[test]
+fn a_hidden_node_and_what_lies_under_it_stay_out_of_every_search_tool_until_shown() {
+    let dir = work("mcp-w-hide-search");
+    fs::write(dir.path().join("100.WORK/01.A/01.Keep/keep-notes.txt"), "text").unwrap();
+    crate::services::snapshot::snapshot(dir.path(), crate::domain::model::Copies::Tail).unwrap();
+    let s = writer(dir.path());
+    let under_a = |value: &Value| value.as_array().unwrap().iter().filter(|p| p[0] == "100.WORK" && p[1] == "01.A").count();
+    let paths = |disk: bool| under_a(&ok(&call(&s, "search_folders", json!({ "query": "01.", "disk": disk })))["paths"]);
+    let suggested = || ok(&call(&s, "suggest_search", json!({ "key": "in", "prefix": "01.K" })))["suggestions"].as_array().unwrap().len();
+    let files = || ok(&call(&s, "search_files", json!({ "query": "keep-notes" })))["hits"].as_array().unwrap().len();
+    assert!(paths(false) > 0 && paths(true) > 0 && suggested() == 1 && files() == 1);
+    ok(&call(&s, "hide", json!({ "relParts": ["100.WORK", "01.A"], "hidden": true })));
+    assert_eq!((paths(false), paths(true), suggested(), files()), (0, 0, 0, 0));
+    ok(&call(&s, "hide", json!({ "relParts": ["100.WORK", "01.A"], "hidden": false, "recursive": false })));
+    assert!(paths(false) > 0 && paths(true) > 0 && suggested() == 1 && files() == 1);
+}

@@ -22,7 +22,7 @@ pub struct HiddenChoice {
     pub fixed: bool,
 }
 
-pub fn set_hidden(root: &Path, rel: &[String], on: bool) -> R<Mutation> {
+pub fn set_hidden(root: &Path, rel: &[String], on: bool, recursive: bool) -> R<Mutation> {
     let _lock = StorageLock::acquire(root)?;
     let (mut data, synced) = load_synced_at(root, parent_of(rel))?;
     let target = editable_target(root, &data, rel, "hide")?;
@@ -32,12 +32,12 @@ pub fn set_hidden(root: &Path, rel: &[String], on: bool) -> R<Mutation> {
     let node = get_node_mut(&mut data, rel).ok_or_else(|| FmError::NotFound { rel_parts: rel.to_vec() })?;
     set_flag(node, HIDDEN_FLAG, on);
     tree_store::save(root, &data)?;
-    let warnings = mirror(&target.abs, on);
+    let warnings = mirror(&target.abs, on, recursive);
     Ok(finish(root, &data, true, parent_selection(rel), warnings, scope(&synced, vec![rel.to_vec()])))
 }
 
 // `hidden` names the children of `parent` that stay hidden; the others are shown again. Reserved and locked folders are left as they are.
-pub fn set_hidden_children(root: &Path, parent: &[String], hidden: &[String]) -> R<Mutation> {
+pub fn set_hidden_children(root: &Path, parent: &[String], hidden: &[String], recursive: bool) -> R<Mutation> {
     let _lock = StorageLock::acquire(root)?;
     let (mut data, synced) = load_synced_at(root, parent)?;
     let dir = if parent.is_empty() {
@@ -58,7 +58,7 @@ pub fn set_hidden_children(root: &Path, parent: &[String], hidden: &[String]) ->
             let was = flags_in(node).iter().any(|f| f == HIDDEN_FLAG);
             set_flag(node, HIDDEN_FLAG, on);
             if was != on {
-                warnings.extend(mirror(&dir.join(&name), on));
+                warnings.extend(mirror(&dir.join(&name), on, recursive));
             }
         }
     }
@@ -87,12 +87,16 @@ fn is_fixed(data: &Mapping, rel: &[String]) -> bool {
     is_reserved(rel) || is_locked_type(&get_type(data, rel))
 }
 
-// The folder's dragpath.json follows the database; a failure is reported, the database change stands.
-fn mirror(folder: &Path, on: bool) -> Vec<String> {
-    match footprint_file::mirror_hidden(folder, on) {
-        Ok(()) => Vec::new(),
-        Err(e) => vec![format!("Could not update {FOOTPRINT_FILENAME}: {e}")],
+// The folder's dragpath.json and its OS hidden mark follow the database; a failure is reported, the database change stands.
+fn mirror(folder: &Path, on: bool, recursive: bool) -> Vec<String> {
+    let mut warnings = Vec::new();
+    if let Err(e) = footprint_file::mirror_hidden(folder, on) {
+        warnings.push(format!("Could not update {FOOTPRINT_FILENAME}: {e}"));
     }
+    if let Err(e) = crate::platform::hidden::set(folder, on, recursive) {
+        warnings.push(format!("Could not {} the OS hidden mark of {}: {e}", if on { "set" } else { "clear" }, folder.display()));
+    }
+    warnings
 }
 
 // After a hide the view stays on the folder the hidden one sat in, since the hidden folder is no longer listed.
@@ -116,10 +120,10 @@ mod tests {
     fn a_hidden_folder_leaves_the_tree_and_comes_back_when_shown() {
         let dir = academic("hidden-node");
         let bio = rel(&["100.ACADEMIC", "02.Bio"]);
-        set_hidden(dir.path(), &bio, true).unwrap();
+        set_hidden(dir.path(), &bio, true, false).unwrap();
         assert!(!listed_under_root_child(dir.path()).contains(&"02.Bio".to_string()));
         assert!(dir.path().join("100.ACADEMIC/02.Bio").is_dir());
-        set_hidden(dir.path(), &bio, false).unwrap();
+        set_hidden(dir.path(), &bio, false, false).unwrap();
         assert!(listed_under_root_child(dir.path()).contains(&"02.Bio".to_string()));
     }
 
@@ -130,23 +134,69 @@ mod tests {
         let file = dir.path().join("100.ACADEMIC/02.Bio/.ant/dragpath.json");
         std::fs::write(&file, "{\"id\": \"bio-1\"}\n").unwrap();
         let bio = rel(&["100.ACADEMIC", "02.Bio"]);
-        set_hidden(dir.path(), &bio, true).unwrap();
+        set_hidden(dir.path(), &bio, true, false).unwrap();
         assert!(std::fs::read_to_string(&file).unwrap().contains("\"hidden\": true"));
-        set_hidden(dir.path(), &bio, false).unwrap();
+        set_hidden(dir.path(), &bio, false, false).unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
         assert!(!text.contains("hidden") && text.contains("bio-1"), "{text}");
+    }
+
+    fn os_hidden_of(dir: &TempDir, rel: &str) -> bool {
+        let path = dir.path().join(rel);
+        crate::platform::hidden::is_hidden(&path, &std::fs::metadata(&path).unwrap())
+    }
+
+    #[test]
+    fn the_os_mark_follows_hide_and_show_from_both_mutations() {
+        let dir = academic("hidden-attr");
+        let bio = rel(&["100.ACADEMIC", "02.Bio"]);
+        let m = set_hidden(dir.path(), &bio, true, false).unwrap();
+        assert!(m.warnings.is_empty(), "{:?}", m.warnings);
+        assert!(os_hidden_of(&dir, "100.ACADEMIC/02.Bio"));
+        // An OS-hidden folder still shows in the manage list, so it can be shown again.
+        let choices = hidden_choices(dir.path(), &rel(&["100.ACADEMIC"])).unwrap();
+        assert!(choices.iter().any(|c| c.node.name == "02.Bio" && c.hidden));
+        set_hidden(dir.path(), &bio, false, false).unwrap();
+        assert!(!os_hidden_of(&dir, "100.ACADEMIC/02.Bio"));
+        set_hidden_children(dir.path(), &rel(&["100.ACADEMIC"]), &["02.Bio".to_string()], false).unwrap();
+        assert!(os_hidden_of(&dir, "100.ACADEMIC/02.Bio") && !os_hidden_of(&dir, "100.ACADEMIC/01.Math"));
+        set_hidden_children(dir.path(), &rel(&["100.ACADEMIC"]), &[], false).unwrap();
+        assert!(!os_hidden_of(&dir, "100.ACADEMIC/02.Bio"));
+    }
+
+    #[test]
+    fn recursive_marks_the_descendants_while_the_app_list_records_only_the_node() {
+        let dir = academic("hidden-recursive");
+        std::fs::write(dir.path().join("100.ACADEMIC/01.Math/notes.txt"), "x").unwrap();
+        let math = rel(&["100.ACADEMIC", "01.Math"]);
+        set_hidden(dir.path(), &math, true, true).unwrap();
+        assert!(os_hidden_of(&dir, "100.ACADEMIC/01.Math") && os_hidden_of(&dir, "100.ACADEMIC/01.Math/01.Algebra") && os_hidden_of(&dir, "100.ACADEMIC/01.Math/notes.txt"));
+        let data = tree_store::load(dir.path()).unwrap();
+        assert!(!flags_in(tree_store::get_node(&data, &rel(&["100.ACADEMIC", "01.Math", "01.Algebra"])).unwrap()).iter().any(|f| f == HIDDEN_FLAG));
+        set_hidden(dir.path(), &math, false, true).unwrap();
+        assert!(!os_hidden_of(&dir, "100.ACADEMIC/01.Math/01.Algebra") && !os_hidden_of(&dir, "100.ACADEMIC/01.Math/notes.txt"));
+    }
+
+    #[test]
+    fn a_mark_set_outside_the_app_is_left_alone_until_the_node_is_hidden_or_shown() {
+        let dir = academic("hidden-attr-reconcile");
+        let bio = rel(&["100.ACADEMIC", "02.Bio"]);
+        crate::platform::hidden::set(&dir.path().join("100.ACADEMIC/02.Bio"), true, false).unwrap();
+        assert!(listed_under_root_child(dir.path()).contains(&"02.Bio".to_string()));
+        set_hidden(dir.path(), &bio, false, false).unwrap();
+        assert!(!os_hidden_of(&dir, "100.ACADEMIC/02.Bio"));
     }
 
     #[test]
     fn the_manage_list_marks_hidden_folders_and_leaves_reserved_ones_alone() {
         let dir = academic("hidden-choices");
-        set_hidden_children(dir.path(), &rel(&["100.ACADEMIC"]), &["02.Bio".to_string()]).unwrap();
+        set_hidden_children(dir.path(), &rel(&["100.ACADEMIC"]), &["02.Bio".to_string()], false).unwrap();
         let choices = hidden_choices(dir.path(), &rel(&["100.ACADEMIC"])).unwrap();
         let bio = choices.iter().find(|c| c.node.name == "02.Bio").unwrap();
         assert!(bio.hidden && !bio.fixed);
         let math = choices.iter().find(|c| c.node.name == "01.Math").unwrap();
         assert!(!math.hidden);
-        set_hidden_children(dir.path(), &rel(&["100.ACADEMIC"]), &[]).unwrap();
+        set_hidden_children(dir.path(), &rel(&["100.ACADEMIC"]), &[], false).unwrap();
         assert!(hidden_choices(dir.path(), &rel(&["100.ACADEMIC"])).unwrap().iter().all(|c| !c.hidden));
     }
 }
