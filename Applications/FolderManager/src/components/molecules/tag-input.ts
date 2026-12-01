@@ -15,6 +15,7 @@ export interface TagInput {
   commit(): string[];
   // The tags as commit() would return them, without touching the input.
   current(): string[];
+  reset(next: string[]): void;
 }
 
 export function tagInput(initial: string[], attrs: Record<string, string>): TagInput {
@@ -70,6 +71,11 @@ export function tagInput(initial: string[], attrs: Record<string, string>): TagI
     current() {
       const pending = input.value.trim().toLowerCase();
       return pending && !tags.includes(pending) ? [...tags, pending] : [...tags];
+    },
+    reset(next) {
+      tags.splice(0, tags.length, ...next);
+      input.value = "";
+      draw();
     },
     commit() {
       add(input.value);

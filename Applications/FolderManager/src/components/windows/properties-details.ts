@@ -1,5 +1,6 @@
 // Worknode metadata block of the Properties window: the details panel's rows, with output, status, owner and tags edited and applied from the dialog's buttons.
 import { el } from "../dom";
+import { textButton } from "../atoms/button";
 import { textInput } from "../atoms/text-input";
 import { statusPicker } from "../molecules/status-picker";
 import { tagInput, tagList } from "../molecules/tag-input";
@@ -15,6 +16,8 @@ export interface WorknodeEdit {
   changed(): boolean;
   // The text of what went wrong, or null once every change is saved.
   apply(): Promise<string | null>;
+  // Discards an open edit and returns to read mode; false when nothing was being edited.
+  cancel(): boolean;
 }
 
 const termId = (label: string) => `prop-term-${label.toLowerCase()}`;
@@ -25,7 +28,7 @@ const row = (key: string, content: Node | string) =>
 // Same rule as the details panel: a broken info.json blocks these fields.
 const canEditFields = (n: TreeNode) => !n.ghost && n.actions.changeType && !n.info?.error;
 
-function editors(node: TreeNode, onChange: () => void): { fields: Record<string, HTMLElement>; edit: Omit<WorknodeEdit, "element"> } {
+function editors(node: TreeNode, onChange: () => void): { fields: Record<string, HTMLElement>; read: Record<string, () => Node | string>; edit: Omit<WorknodeEdit, "element" | "cancel"> & { reset(): void } } {
   let output = outputOf(node) ?? "";
   let status = node.status ?? "";
   let owner = ownerOf(node) ?? "";
@@ -50,7 +53,19 @@ function editors(node: TreeNode, onChange: () => void): { fields: Record<string,
 
   return {
     fields: { Output: outputField, Status: statusField.button, Owner: ownerField, Tags: tagsField.element },
+    read: {
+      Output: () => output || UNKNOWN,
+      Status: () => statusField.button.textContent ?? UNKNOWN,
+      Owner: () => owner || UNKNOWN,
+      Tags: () => (tags.length > 0 ? tagList(tags) : UNKNOWN),
+    },
     edit: {
+      reset() {
+        outputField.value = output;
+        ownerField.value = owner;
+        statusField.set((status || null) as WkbStatus | null);
+        tagsField.reset(tags);
+      },
       changed: () => outputChanged() || statusChanged() || ownerChanged() || tagsChanged(),
       async apply() {
         try {
@@ -84,16 +99,40 @@ export async function worknodeGroup(relParts: string[], onChange: () => void): P
   const node = siblings.find((n) => n.relParts.join("/") === relParts.join("/"));
   if (!node || !isWorknode(node)) return null;
   const live = canEditFields(node) ? editors(node, onChange) : null;
+  const plain = (key: string, value: string) => (key === "Tags" && tagsOf(node).length > 0 ? tagList(tagsOf(node)) : value);
+  const cells: [string, Element, HTMLElement][] = [];
   const rows = nodeDetails(node)
     .filter(([key]) => !SHOWN.includes(key.toLowerCase()))
     .map(([key, value]) => {
+      const r = row(key, plain(key, value));
       const editor = live?.fields[key];
-      if (editor) return row(key, editor);
-      return row(key, key === "Tags" && tagsOf(node).length > 0 ? tagList(tagsOf(node)) : value);
+      if (editor && r.lastElementChild) cells.push([key, r.lastElementChild, editor]);
+      return r;
     });
+  const group = el("div", { class: "prop-group" }, el("dl", {}, ...rows));
+  const edit = textButton("Edit", "prop-button", () => {
+    for (const [, cell, editor] of cells) cell.replaceChildren(editor);
+    edit.hidden = true;
+  });
+  if (live && cells.length > 0) group.append(el("div", { class: "prop-section-actions" }, edit));
   return {
-    element: el("dl", { class: "prop-group" }, ...rows),
+    element: group,
     changed: () => live?.edit.changed() ?? false,
-    apply: () => live?.edit.apply() ?? Promise.resolve(null),
+    cancel() {
+      if (!live || !edit.hidden) return false;
+      live.edit.reset();
+      for (const [key, cell] of cells) cell.replaceChildren(live.read[key]());
+      edit.hidden = false;
+      onChange();
+      return true;
+    },
+    async apply() {
+      const failure = (await live?.edit.apply()) ?? null;
+      if (!failure && live && edit.hidden) {
+        for (const [key, cell] of cells) cell.replaceChildren(live.read[key]());
+        edit.hidden = false;
+      }
+      return failure;
+    },
   };
 }

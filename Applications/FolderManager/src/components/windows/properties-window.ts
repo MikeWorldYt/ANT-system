@@ -36,7 +36,11 @@ export async function mountPropertiesWindow(target: PropertiesTarget): Promise<v
   if (!app) throw new Error("Missing #app mount point");
   const name = textInput({ class: "prop-name", readonly: "", "aria-label": "Name" });
   const [kindRow, kind] = field("Type:");
-  const [locationRow, location] = field("Location:");
+  const location = textInput({ class: "prop-location", readonly: "", id: "prop-location", "aria-labelledby": "prop-location-term" });
+  const locationRow = el("div", { class: "prop-row" }, el("dt", { id: "prop-location-term" }, "Location:"), el("dd", { class: "prop-value" }, location));
+  const toEnd = (): void => {
+    location.scrollLeft = location.scrollWidth;
+  };
   const [sizeRow, size] = field("Size:");
   const [diskRow, onDisk] = field("Size on disk:");
   const [containsRow, contains] = field("Contains:");
@@ -95,7 +99,11 @@ export async function mountPropertiesWindow(target: PropertiesTarget): Promise<v
   app.replaceChildren(el("main", { class: "prop-window" }, pages.list, general, error, el("footer", { class: "prop-actions" }, ok, cancel, apply)));
   pages.add("General", general);
   document.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape") close();
+    if (ev.key !== "Escape" || ev.defaultPrevented) return;
+    // A pending edit is discarded first; the window closes only when nothing is being edited.
+    const cancelled = [custom?.cancel(), details?.cancel()].some(Boolean);
+    if (cancelled) ev.preventDefault();
+    else close();
   });
   ok.focus();
 
@@ -139,7 +147,9 @@ export async function mountPropertiesWindow(target: PropertiesTarget): Promise<v
   }
   name.value = facts.name;
   kind.textContent = facts.kind;
-  location.textContent = facts.location;
+  location.value = facts.location;
+  toEnd();
+  window.addEventListener("resize", toEnd);
   created.textContent = formatStamp(facts.created);
   modified.textContent = formatStamp(facts.modified);
   accessed.textContent = formatStamp(facts.accessed);
