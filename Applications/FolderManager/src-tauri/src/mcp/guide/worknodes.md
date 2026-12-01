@@ -10,6 +10,7 @@
 - `set_status`: `in-progress` (the default when unset), `for-review`, `hold`, `done`. It only writes the status; it does not deliver the output (see Closing).
 - `set_owner`: who the work is for, up to 100 characters.
 - `set_output`: the folder or file inside the worknode that is its deliverable, e.g. `render`; null clears it. It must exist inside the worknode.
+- `set_tags`: replaces the worknode's tags (e.g. `["plans", "california"]`); they are lowercased, trimmed and deduped, and an empty list clears them. Search them with `tag:`.
 - `set_favorite` stars it in the sidebar, `set_important` marks it, `set_board` places it in the task board's columns and order, `hide` takes it out of lists and search.
 
 ## Outcomes

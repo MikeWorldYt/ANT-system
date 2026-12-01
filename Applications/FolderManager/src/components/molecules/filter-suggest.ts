@@ -9,7 +9,7 @@ import { attachFilterGhost } from "./filter-ghost";
 
 // Only `in:` and `exclude:` pick a path; every other picked value goes to the search as typed.
 const PATH_KEYS = ["in", "exclude"];
-const DB_VALUE_KEYS = ["status", "owner"];
+const DB_VALUE_KEYS = ["status", "owner", "tag"];
 
 const DELAY_MS = 200;
 const TRAILING_COMMA = /,\s*$/;

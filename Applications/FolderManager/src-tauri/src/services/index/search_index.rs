@@ -121,6 +121,21 @@ mod tests {
     }
 
     #[test]
+    fn tags_are_filtered_whole_or_by_part_and_suggested_one_by_one() {
+        let dir = storage();
+        fs::write(dir.path().join("200.WORK/PJ.001_Fabi-web/.ant/info.json"), r#"{"tags": ["plans", "california"]}"#).unwrap();
+        fs::write(dir.path().join("300.HOME/PJ.003_Mine/.ant/info.json"), r#"{"tags": ["plan-b"]}"#).unwrap();
+        let data: Mapping = serde_yaml::from_str(YAML).unwrap();
+        rebuild(dir.path(), &data).unwrap();
+        assert_eq!(run(&dir, "tag:=california"), ["200.WORK/PJ.001_Fabi-web"]);
+        assert!(run(&dir, "tag:=plan").is_empty());
+        assert_eq!(run(&dir, "tags:plan"), ["200.WORK/PJ.001_Fabi-web", "300.HOME/PJ.003_Mine"]);
+        let store = Store::open_or_create(dir.path()).unwrap();
+        let tags: Vec<String> = store.suggest("tag", "pl", None).unwrap().into_iter().map(|s| s.value).collect();
+        assert_eq!(tags, ["plan-b", "plans"]);
+    }
+
+    #[test]
     fn an_emptied_index_is_refilled_even_when_the_digest_matches() {
         let dir = storage();
         let data: Mapping = serde_yaml::from_str(YAML).unwrap();

@@ -428,6 +428,9 @@ export async function setChildHidden(name: string, on: boolean): Promise<boolean
 export const setOutput = (node: TreeNode, output: string | null) =>
   mutate(() => api.setNodeOutput(node.relParts, output), node.relParts);
 
+export const setTags = (node: TreeNode, tags: string[]) =>
+  mutate(() => api.setNodeTags(node.relParts, tags), node.relParts);
+
 // Finishing a worknode delivers its output, asking first when none is set (where nothing is a valid answer); reopening it brings the delivery back.
 export async function setDetails(node: TreeNode, status: WkbStatus | null, owner: string | null): Promise<boolean> {
   const current = findNode(node.relParts) ?? node;

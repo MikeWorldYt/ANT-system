@@ -3,7 +3,7 @@ use rusqlite::{params, OptionalExtension, Transaction};
 
 use super::{db_err, hash, Store};
 use crate::domain::error::R;
-use crate::domain::search::Query;
+use crate::domain::search::{Query, TAG_KEY, TAG_SEPARATOR};
 
 const FIELDS_HASH: &str = "fields_hash";
 
@@ -116,10 +116,13 @@ impl Store {
             args.push(format!("{base}-%"));
         }
         for (key, value) in &query.filters {
-            sql.push_str(" AND EXISTS (SELECT 1 FROM node_fields f WHERE f.path = node_fields.path AND f.key = ? AND f.value LIKE ? ESCAPE '\\')");
+            let whole_tag = key == TAG_KEY && value.starts_with('=');
+            let held = if whole_tag { format!("('{TAG_SEPARATOR}' || f.value || '{TAG_SEPARATOR}')") } else { "f.value".to_string() };
+            sql.push_str(&format!(" AND EXISTS (SELECT 1 FROM node_fields f WHERE f.path = node_fields.path AND f.key = ? AND {held} LIKE ? ESCAPE '\\')"));
             args.push(key.clone());
             // "=value" is a picked value and must match whole; plain text matches anywhere inside.
             args.push(match value.strip_prefix('=') {
+                Some(whole) if whole_tag => format!("%{TAG_SEPARATOR}{}{TAG_SEPARATOR}%", like_escape(whole)),
                 Some(whole) => like_escape(whole),
                 None => format!("%{}%", like_escape(value)),
             });
@@ -159,6 +162,16 @@ impl Store {
                     Ok(Suggestion { value: path, label: name, hint })
                 })
                 .collect();
+        }
+        if key == TAG_KEY {
+            // A value holds all the tags of a node, so each is offered on its own.
+            let mut stmt = self.conn.prepare("SELECT value FROM node_fields WHERE key = ?1 AND value LIKE '%' || ?2 || '%' ESCAPE '\\'").map_err(fail)?;
+            let rows = stmt.query_map([key, like.as_str()], |r| r.get::<_, String>(0)).map_err(fail)?;
+            let mut tags = std::collections::BTreeSet::new();
+            for row in rows {
+                tags.extend(row.map_err(fail)?.split(TAG_SEPARATOR).filter(|t| t.to_lowercase().starts_with(&prefix.to_lowercase())).map(str::to_string));
+            }
+            return Ok(tags.into_iter().take(8).map(|t| Suggestion { value: t.clone(), label: t, hint: String::new() }).collect());
         }
         let mut stmt = self
             .conn

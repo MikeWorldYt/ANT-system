@@ -97,6 +97,11 @@ pub async fn set_node_details(app: AppHandle, rel_parts: Vec<String>, status: Op
 }
 
 #[tauri::command]
+pub async fn set_node_tags(app: AppHandle, rel_parts: Vec<String>, tags: Vec<String>) -> R<Mutation> {
+    run_search_indexed(app, move |root| mutations::set_tags(root, &rel_parts, &tags)).await
+}
+
+#[tauri::command]
 pub async fn set_board(app: AppHandle, cards: Vec<mutations::BoardCard>) -> R<Mutation> {
     run_search_indexed(app, move |root| mutations::set_board(root, &cards)).await
 }

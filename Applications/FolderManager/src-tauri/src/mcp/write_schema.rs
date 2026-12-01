@@ -142,6 +142,10 @@ pub(super) fn set_owner() -> (Value, Value) {
     on_node(json!({ "owner": { "type": "string", "minLength": 1, "maxLength": 100 } }), &["owner"])
 }
 
+pub(super) fn set_tags() -> (Value, Value) {
+    on_node(json!({ "tags": { "type": "array", "items": { "type": "string" }, "maxItems": 50, "description": "All the tags the worknode should have, e.g. [\"plans\", \"california\"]; an empty array clears them" } }), &["tags"])
+}
+
 pub(super) fn set_flag() -> (Value, Value) {
     on_node(json!({ "on": { "type": "boolean" } }), &["on"])
 }

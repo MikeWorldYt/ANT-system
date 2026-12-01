@@ -27,6 +27,7 @@ mod resolve;
 mod retype;
 mod save;
 mod support;
+mod tags;
 mod target;
 
 pub use add::{add_next, add_node, add_node_named};
@@ -54,6 +55,7 @@ pub use folder_groups::move_into_folders;
 pub use project_groups::{apply_project_groups, can_undo_project_sort, preview_project_groups, undo_project_sort, ProjectPlan};
 pub use automations::{apply_template, check_template, create_template, make_template, outcome_defaults, set_default, set_review_automation, OutcomeDefaults, DEFAULT_OUTPUT, DEFAULT_OWNER, DEFAULT_STATUS, DEFAULT_TEMPLATE};
 pub use retype::{set_details, set_node_type};
+pub use tags::set_tags;
 pub use support::{add_support, remove_support, support_rows, SupportRow};
 pub use mutation::Mutation;
 pub(crate) use mutation::subtrees;

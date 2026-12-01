@@ -2,11 +2,15 @@
 use crate::domain::config::OWNER_KEYS;
 use crate::domain::search_filters::{kind_exts, Extra};
 
-// The project owner can be searched by any of these names.
+// The project owner can be searched by any of these names, and the `tags` list as `tag:`.
 pub fn canonical_key(key: &str) -> String {
     let key = key.to_lowercase();
-    if OWNER_KEYS.contains(&key.as_str()) { OWNER_KEYS[0].to_string() } else { key }
+    if OWNER_KEYS.contains(&key.as_str()) { OWNER_KEYS[0].to_string() } else if key == "tags" { "tag".to_string() } else { key }
 }
+
+// The tags of a node are stored as one ", "-joined value, so a whole-value match looks at each of them.
+pub const TAG_KEY: &str = "tag";
+pub const TAG_SEPARATOR: &str = ", ";
 
 // `in`, its alias `from` and `exclude` complete folders rather than a field, so they are not folded into a field name.
 pub fn suggest_key(key: &str) -> String {

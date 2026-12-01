@@ -5,7 +5,7 @@ use serde_yaml::Mapping;
 
 use crate::infra::fs_safe::io_err;
 use crate::infra::scan::list_subdirs;
-use crate::domain::search::{canonical_key, Query};
+use crate::domain::search::{canonical_key, Query, TAG_KEY, TAG_SEPARATOR};
 use crate::domain::tree_types::flags_in;
 use crate::domain::config::HIDDEN_FLAG;
 use crate::domain::error::R;
@@ -147,12 +147,13 @@ fn scope_matches(parts: &[String], scope: &str) -> bool {
 // Filters live in the folder's info.json, the only place a folder off the database can hold them.
 fn filters_match(folder: &Path, filters: &[(String, String)]) -> bool {
     let Some(info) = read_info(folder) else { return false };
-    filters.iter().all(|(key, wanted)| info.fields.iter().any(|field| canonical_key(&field.key) == *key && value_matches(&field.value, wanted)))
+    filters.iter().all(|(key, wanted)| info.fields.iter().any(|field| canonical_key(&field.key) == *key && value_matches(key, &field.value, wanted)))
 }
 
 // A value written as "=text" is a picked value and must match whole; plain text matches anywhere inside.
-fn value_matches(field: &str, wanted: &str) -> bool {
+fn value_matches(key: &str, field: &str, wanted: &str) -> bool {
     match wanted.strip_prefix('=') {
+        Some(whole) if key == TAG_KEY => field.split(TAG_SEPARATOR).any(|tag| tag.eq_ignore_ascii_case(whole)),
         Some(whole) => field.eq_ignore_ascii_case(whole),
         None => contains(field, wanted),
     }

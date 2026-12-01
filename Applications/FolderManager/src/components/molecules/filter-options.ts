@@ -30,6 +30,7 @@ const FILTERS: [string, string][] = [
   ["owner", "Project owner"],
   ["client", "Same as owner:"],
   ["holder", "Same as owner:"],
+  ["tag", "Worknode tag"],
 ];
 
 // Filter names a word being typed may start, a whole name included so its colon can still be offered.

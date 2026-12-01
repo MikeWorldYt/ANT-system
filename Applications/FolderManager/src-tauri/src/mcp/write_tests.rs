@@ -44,7 +44,7 @@ fn write_tools_declare_what_they_do() {
     let dir = work("mcp-w-list");
     let replies = exchange(&server(dir.path()), request(1, "tools/list", json!({})).as_bytes());
     let tools = replies[0]["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 61);
+    assert_eq!(tools.len(), 62);
     let hints = |name: &str| {
         let a = &tools.iter().find(|t| t["name"] == name).unwrap()["annotations"];
         (a["readOnlyHint"].clone(), a["destructiveHint"].clone(), a["idempotentHint"].clone())
@@ -52,7 +52,7 @@ fn write_tools_declare_what_they_do() {
     for name in ["move", "move_files", "reorder", "delete", "delete_file", "apply_project_groups", "undo_project_sort", "set_dictionary", "build_dictionary", "close_worknode"] {
         assert_eq!(hints(name), (json!(false), json!(true), json!(false)), "{name}");
     }
-    for name in ["set_type", "set_status", "set_owner", "set_output", "set_favorite", "set_important", "hide", "set_board", "set_data_flag", "set_outcome_default"] {
+    for name in ["set_type", "set_status", "set_owner", "set_tags", "set_output", "set_favorite", "set_important", "hide", "set_board", "set_data_flag", "set_outcome_default"] {
         assert_eq!(hints(name), (json!(false), json!(false), json!(true)), "{name}");
     }
     for name in ["add_node", "add_folder", "add_worknode", "create_template", "rename", "copy", "rename_file", "add_support", "restore_output"] {
@@ -230,6 +230,19 @@ fn metadata_tools_write_info_and_flags_and_repeat_safely() {
     assert!(info(dir.path(), "100.WORK/04.Wkb").contains("todo"));
     let not_wkb = failed(&call(&s, "set_owner", json!({ "relParts": ["100.WORK", "03.C"], "owner": "Bo" })));
     assert_eq!(not_wkb["kind"], "invalidPath");
+}
+
+#[test]
+fn set_tags_stores_clean_tags_and_an_empty_list_clears_them() {
+    let dir = work("mcp-w-tags");
+    let s = writer(dir.path());
+    ok(&call(&s, "set_type", json!({ "relParts": ["100.WORK", "02.B"], "type": "WKB" })));
+    ok(&call(&s, "set_tags", json!({ "relParts": ["100.WORK", "02.B"], "tags": [" Plans", "California", "plans"] })));
+    let text = info(dir.path(), "100.WORK/02.B");
+    assert!(text.contains("\"tags\": [\"plans\", \"california\"]"), "{text}");
+    ok(&call(&s, "set_tags", json!({ "relParts": ["100.WORK", "02.B"], "tags": [] })));
+    assert!(!info(dir.path(), "100.WORK/02.B").contains("tags"));
+    assert_eq!(failed(&call(&s, "set_tags", json!({ "relParts": ["100.WORK", "03.C"], "tags": ["x"] })))["kind"], "invalidPath");
 }
 
 #[test]

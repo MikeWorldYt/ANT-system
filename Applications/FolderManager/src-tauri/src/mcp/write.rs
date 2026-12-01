@@ -30,7 +30,7 @@ enum Kind {
     Destructive,
 }
 
-const TOOLS: [(&str, &str, &str, Schemas, Kind); 30] = [
+const TOOLS: [(&str, &str, &str, Schemas, Kind); 31] = [
     ("add_node", "Add folder", "Creates a folder inside `parent` (an empty parent adds a root category) with the given name.", schema::add_node, Kind::Change),
     ("add_folder", "Add plain folder", "Creates plain folders inside a worknode, untracked and without an id, e.g. `assets/kit`; anywhere else use add_node.", schema::add_folder, Kind::Change),
     ("add_worknode", "Add worknode", "Creates a worknode inside `parent` with the given name; the app numbers it and fills it from the node's Outcomes defaults. `template` copies another ANT.TEMPLATES folder on top.", schema::add_worknode, Kind::Change),
@@ -42,6 +42,7 @@ const TOOLS: [(&str, &str, &str, Schemas, Kind); 30] = [
     ("set_type", "Set type", "Makes a folder a NODE or a worknode (WKB), optionally with a worknode status.", schema::set_type, Kind::Idempotent),
     ("set_status", "Set status", "Sets a worknode's status in its info.json; it does not deliver the output, see close_worknode.", schema::set_status, Kind::Idempotent),
     ("set_owner", "Set owner", "Sets a worknode's owner in its info.json.", schema::set_owner, Kind::Idempotent),
+    ("set_tags", "Set tags", "Replaces a worknode's tags in its info.json; the app lowercases, trims and dedupes them, and an empty list clears them.", schema::set_tags, Kind::Idempotent),
     ("set_favorite", "Set favorite", "Stars or unstars a folder.", schema::set_flag, Kind::Idempotent),
     ("set_important", "Set important", "Marks or unmarks a worknode as important.", schema::set_flag, Kind::Idempotent),
     ("hide", "Hide folder", "Hides or shows a folder below the root level.", schema::hide, Kind::Idempotent),
@@ -128,6 +129,13 @@ struct FilesArgs {
 struct OutputArgs {
     rel_parts: Vec<String>,
     output: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TagsArgs {
+    rel_parts: Vec<String>,
+    tags: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -306,6 +314,11 @@ pub(super) fn call(server: &Server, name: &str, arguments: &Value) -> Result<R<V
             let a: OutputArgs = args(name, arguments)?;
             let what = a.output.as_deref().map_or("Cleared the output of".to_string(), |o| format!("Set the output to {} on", quoted(o)));
             server.change(name, vec![plain(&a.rel_parts)], format!("{what} {}", path(&a.rel_parts)), search(&|root| mutations::set_output(root, &a.rel_parts, a.output.as_deref())))
+        }
+        "set_tags" => {
+            let a: TagsArgs = args(name, arguments)?;
+            limit(name, "tags", a.tags.len(), MAX_BATCH)?;
+            server.change(name, vec![plain(&a.rel_parts)], format!("Set the tags of {}", path(&a.rel_parts)), search(&|root| mutations::set_tags(root, &a.rel_parts, &a.tags)))
         }
         "move" | "copy" => {
             let a: MoveArgs = args(name, arguments)?;

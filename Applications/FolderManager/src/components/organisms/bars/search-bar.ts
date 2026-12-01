@@ -46,7 +46,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
   const icon = el("button", { type: "button", class: "search-advanced", "aria-label": "Open Advanced Search", title: "Advanced Search" }, guiIcon("search"));
   const field = el("div", { class: "search-field" }, input, icon);
   // The bar searches folders, so it completes only the filters that narrow folders.
-  attachFilterGhost(field, input, ["in", "from", "exclude", "name", "depth", "status", "owner", "client", "holder"], () => void run());
+  attachFilterGhost(field, input, ["in", "from", "exclude", "name", "depth", "status", "owner", "client", "holder", "tag"], () => void run());
   const list = el("ul", { class: "search-results", id: "search-results", role: "listbox", "aria-label": "Search results" });
   list.hidden = true;
   const live = el("div", { role: "status", "aria-live": "polite" });

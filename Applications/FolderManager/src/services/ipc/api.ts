@@ -158,7 +158,8 @@ export const openLogsFolder = () => call<void>("open_logs_folder");
 export const openDevtools = () => call<void>("open_devtools");
 export const setNodeDetails = (relParts: string[], status: WkbStatus | null, owner: string | null) =>
   call<Mutation>("set_node_details", { relParts, status, owner });
-export const setNodeHidden = (relParts: string[], on: boolean) => call<Mutation>("set_node_hidden", { relParts, on });
+export const setNodeTags = (relParts: string[], tags: string[]) => call<Mutation>("set_node_tags", { relParts, tags });
+export const setNodeHidden =(relParts: string[], on: boolean) => call<Mutation>("set_node_hidden", { relParts, on });
 export const setHiddenNodes = (parent: string[], hidden: string[]) => call<Mutation>("set_hidden_nodes", { parent, hidden });
 export const listHiddenChoices = (parent: string[]) => call<HiddenChoice[]>("list_hidden_choices", { parent });
 export const createTemplate = (identifier: string, name: string, description: string | null) => call<string[]>("create_template", { identifier, name, description });

@@ -11,6 +11,9 @@ import { customise } from "./properties-customise";
 import type { Customise } from "./properties-customise";
 import { count, formatBytes, formatStamp } from "./properties-format";
 import { tabs } from "./properties-tabs";
+import { worknodeGroup } from "./properties-details";
+import type { WorknodeEdit } from "./properties-details";
+import { inSystem } from "../../services/ipc/types";
 import type { ItemFacts, ItemTotals } from "../../services/ipc/types";
 
 export interface PropertiesTarget {
@@ -42,6 +45,7 @@ export async function mountPropertiesWindow(target: PropertiesTarget): Promise<v
   const [accessedRow, accessed] = field("Accessed:");
   const [readOnlyLabel, readOnly] = flag("Read-only");
   const [hiddenLabel, hidden] = flag("Hidden");
+  const worknode = el("div", { class: "prop-worknode" });
   const sizes = el("dl", { class: "prop-group" }, sizeRow, diskRow, containsRow);
   const error = el("p", { class: "prop-error", role: "alert" });
   const close = (): void => {
@@ -50,24 +54,26 @@ export async function mountPropertiesWindow(target: PropertiesTarget): Promise<v
     });
   };
   let custom: Customise | undefined;
+  let details: WorknodeEdit | null = null;
   let busy = false;
+  const dirty = (): boolean => !!custom?.changed() || !!details?.changed();
   const ok = textButton("OK", "btn-primary prop-button", () => void commit(true));
   const cancel = textButton("Cancel", "prop-button", close);
   const apply = textButton("Apply", "prop-button", () => void commit(false));
   apply.disabled = true;
   const sync = (): void => {
-    apply.disabled = busy || !custom?.changed();
+    apply.disabled = busy || !dirty();
   };
   async function commit(leave: boolean): Promise<void> {
     if (busy) return;
-    if (!custom?.changed()) {
+    if (!dirty()) {
       if (leave) close();
       return;
     }
     busy = true;
     error.textContent = "";
     ok.disabled = cancel.disabled = apply.disabled = true;
-    const failure = await custom.apply();
+    const failure = (custom?.changed() ? await custom.apply() : null) ?? (details?.changed() ? await details.apply() : null);
     busy = false;
     ok.disabled = cancel.disabled = false;
     sync();
@@ -82,6 +88,7 @@ export async function mountPropertiesWindow(target: PropertiesTarget): Promise<v
     el("dl", { class: "prop-group" }, kindRow, locationRow),
     sizes,
     el("dl", { class: "prop-group" }, createdRow, modifiedRow, accessedRow),
+    worknode,
     el("dl", { class: "prop-group" }, el("div", { class: "prop-row" }, el("dt", {}, "Attributes:"), el("dd", { class: "prop-value prop-flags" }, readOnlyLabel, hiddenLabel))),
   );
   const pages = tabs("Properties");
@@ -112,6 +119,11 @@ export async function mountPropertiesWindow(target: PropertiesTarget): Promise<v
     pages.add("Customise", custom.panel);
   };
 
+  const attachWorknode = async (): Promise<void> => {
+    details = await read("worknode details", () => worknodeGroup(target.relParts, sync));
+    if (details) worknode.replaceChildren(details.element);
+  };
+
   const showTotals = (t: ItemTotals): void => {
     size.textContent = formatBytes(t.size);
     onDisk.textContent = formatBytes(t.onDisk);
@@ -136,6 +148,7 @@ export async function mountPropertiesWindow(target: PropertiesTarget): Promise<v
   document.title = `${facts.name} Properties`;
   modifiedRow.hidden = accessedRow.hidden = facts.folder;
   containsRow.hidden = !facts.folder;
+  if (facts.folder && !inSystem(target.relParts)) void attachWorknode();
   if (facts.folder) void attachCustomise();
   if (!facts.folder) {
     size.textContent = formatBytes(facts.size ?? 0);

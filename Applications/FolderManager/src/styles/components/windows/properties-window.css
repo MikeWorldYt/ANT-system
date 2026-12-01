@@ -39,3 +39,9 @@
 .prop-status[class*=" st-"] { color: var(--st); }
 .prop-status option { color: var(--text); }
 .prop-status option[class*="st-"] { color: var(--st); }
+.prop-group .prop-row:has(.details-input, .status-picker, .tag-input) { align-items: center; padding: 1px 0; }
+.prop-group .details-input, .prop-group .status-picker, .prop-group .tag-input { box-sizing: border-box; width: 100%; min-height: 22px; padding: 1px 6px; font-size: inherit; line-height: 18px; }
+.prop-group .details-input::placeholder, .prop-group .tag-field::placeholder { color: var(--disabled-text); }
+.prop-group .tag-input { gap: 3px; padding: 1px 3px; }
+.prop-group .tag-input .search-chip { padding: 0 4px; line-height: 16px; }
+.prop-group .tag-field { min-width: 60px; line-height: 18px; }

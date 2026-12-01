@@ -63,7 +63,11 @@ const OWNER_KEYS = ["owner", "holder", "client"];
 export const isWorknode = (n: TreeNode) => n.nodeType?.base === "WKB";
 export const ownerOf = (n: TreeNode): string | null =>
   n.info?.fields.find((f) => OWNER_KEYS.includes(f.key.toLowerCase()))?.value ?? null;
-export const outputOf = (n: TreeNode): string | null => n.info?.fields.find((f) => f.key.toLowerCase() === "output")?.value ?? null;
+// Tags come from the backend as one ", "-joined field, stored lowercase.
+export const tagsOf = (n: TreeNode): string[] =>
+  (n.info?.fields.find((f) => f.key.toLowerCase() === "tags")?.value ?? "").split(", ").filter(Boolean);
+export const tagLabel = (tag: string): string => tag.charAt(0).toUpperCase() + tag.slice(1);
+export const outputOf =(n: TreeNode): string | null => n.info?.fields.find((f) => f.key.toLowerCase() === "output")?.value ?? null;
 
 export function nodeFlags(n: TreeNode): string[] {
   const flags: string[] = [];
@@ -140,11 +144,14 @@ export function nodeDetails(n: TreeNode): [string, string][] {
   }
   if (wkb) rows.push(["Status", n.status ? statusLabel(n.status) : UNKNOWN]);
   if (wkb) rows.push(["Owner", ownerOf(n) ?? UNKNOWN]);
+  if (wkb || tagsOf(n).length > 0) rows.push(["Tags", tagsOf(n).map(tagLabel).join(", ") || "none"]);
   if (n.info?.error) rows.push(["Info", n.info.error]);
   for (const f of n.info?.fields ?? []) {
     if (f.key.toLowerCase() === "breadcrumb") continue;
     // Status, owner and output of a worknode already have their own rows.
     if (wkb && (f.key.toLowerCase() === "status" || f.key.toLowerCase() === "output" || OWNER_KEYS.includes(f.key.toLowerCase()))) continue;
+    // The tags have their own row.
+    if (f.key.toLowerCase() === "tags") continue;
     // Favorite is toggled from the quick actions, never edited as a field.
     if (f.key.toLowerCase() === "favorite") continue;
     // Important is toggled from the quick actions, like favorite.
