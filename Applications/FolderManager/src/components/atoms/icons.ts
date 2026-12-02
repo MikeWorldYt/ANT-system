@@ -19,7 +19,7 @@ import screenshotsSvg from "../../assets/gui/screenshots.svg?raw";
 import templatesSvg from "../../assets/gui/templates.svg?raw";
 import fileUrl from "../../assets/icons/file.svg?url";
 import { el } from "../dom";
-import { nativeImage } from "../../services/file-images";
+import { imagePending, nativeImage, watchImage } from "../../services/file-images";
 import { isWorknode } from "../../services/store/node-info";
 import { inSystem, type TreeNode } from "../../services/ipc/types";
 
@@ -98,7 +98,9 @@ export const folderIcon = (n: TreeNode, open = false) => {
   const media = !n.file && n.relParts.length === 1 ? mediaUrl(n.nodeType?.base ?? "") : undefined;
   const src = media ?? (shortcut ? urlOf("lnk") : n.file ? (nativeImage(n, false) ?? fileUrl) : urlOf(kindOf(n, open)));
   const locked = !n.file && !n.linked && n.locked;
-  return el("img", { class: "icon", src, alt: locked ? LOCKED_LABEL : "", width: "16", height: "16", draggable: "false" });
+  const icon = el("img", { class: "icon", src, alt: locked ? LOCKED_LABEL : "", width: "16", height: "16", draggable: "false" });
+  if (n.file && !shortcut && imagePending(n, false)) watchImage(icon, n, false);
+  return icon;
 };
 
 // A search hit past the loaded levels has only its name, so the icon is guessed from the naming convention.

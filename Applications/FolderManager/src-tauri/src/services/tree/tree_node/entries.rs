@@ -6,7 +6,7 @@ use std::path::Path;
 
 use serde_yaml::Mapping;
 
-use super::lists_files;
+use super::{lists_files, stamps_from, Stamps};
 use crate::domain::config::{is_hidden_dir, HIDDEN_FLAG, HIDDEN_LIST_FILE, LINK_FAVORITES_FILENAME, LINK_HIDDEN_FILENAME, REVIEW_FOLDER};
 use crate::domain::error::R;
 use crate::domain::names::{is_system_root_name, numeric_id, support_kind};
@@ -26,6 +26,7 @@ pub(super) struct Entry {
     pub(super) hidden: bool,
     pub(super) file: bool,
     pub(super) concealed: bool,
+    pub(super) stamps: Option<Stamps>,
 }
 
 pub(super) fn level_entries(root: &Path, data: &Mapping, parent: &[String], limit: usize) -> R<Vec<Entry>> {
@@ -66,7 +67,7 @@ pub(super) fn level_entries(root: &Path, data: &Mapping, parent: &[String], limi
                 let kept_as_heading = owner.len() == 1 && starred_categories.contains(&owner[0]);
                 (kept_as_favorite || kept_as_heading || !hidden.contains(&owner[0])) && !names.contains(name.as_str())
             })
-            .map(|(name, owner)| Entry { favorite: starred.contains(&name), hidden: hidden_links.contains(&name), name, on_disk: true, in_yaml: false, link: Some(owner), file: false, concealed: false })
+            .map(|(name, owner)| Entry { favorite: starred.contains(&name), hidden: hidden_links.contains(&name), name, on_disk: true, in_yaml: false, link: Some(owner), file: false, concealed: false, stamps: None })
             .collect()
     } else {
         Vec::new()
@@ -76,7 +77,7 @@ pub(super) fn level_entries(root: &Path, data: &Mapping, parent: &[String], limi
     let file_entries: Vec<Entry> = if !parent.is_empty() && lists_files(parent) {
         disk_files(&disk_dir)?
             .into_iter()
-            .map(|(name, concealed)| Entry { name, on_disk: true, in_yaml: false, link: None, favorite: false, hidden: false, file: true, concealed })
+            .map(|(name, concealed, stamps)| Entry { name, on_disk: true, in_yaml: false, link: None, favorite: false, hidden: false, file: true, concealed, stamps: Some(stamps) })
             .collect()
     } else {
         Vec::new()
@@ -85,13 +86,15 @@ pub(super) fn level_entries(root: &Path, data: &Mapping, parent: &[String], limi
         .into_iter()
         .map(|name| Entry {
             name: name.to_string(),
-            on_disk: disk.iter().any(|d| d == name),
+            // The disk names come sorted, so a large level is not scanned once per name.
+            on_disk: disk.binary_search_by(|d| d.as_str().cmp(name)).is_ok(),
             in_yaml: yaml.contains(&name),
             link: None,
             favorite: false,
             hidden: false,
             file: false,
             concealed: false,
+            stamps: None,
         })
         .filter(|e| !(e.on_disk && !e.in_yaml && is_linked_folder(&e.name) && !is_untracked_review(&e.name, parent.len(), limit)))
         .chain(link_entries)
@@ -134,27 +137,28 @@ fn is_linked_folder(name: &str) -> bool {
 }
 
 // Folders also list their files, each marked when it is hidden, so the views can fade it or leave it out.
-fn disk_files(dir: &Path) -> R<Vec<(String, bool)>> {
+fn disk_files(dir: &Path) -> R<Vec<(String, bool, Stamps)>> {
     if !dir.is_dir() {
         return Ok(Vec::new());
     }
+    let exe = std::env::current_exe().ok();
     let mut files = Vec::new();
     for entry in dir_entries(dir, "read the folder")? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        if name == HIDDEN_LIST_FILE || is_running_app(dir, &entry.file_name()) {
+        if name == HIDDEN_LIST_FILE || exe.as_deref().is_some_and(|exe| is_running_app(exe, dir, &entry.file_name())) {
             continue;
         }
         if entry.file_type().map_err(|e| io_err("read the folder", dir, &e))?.is_file() {
-            files.push((name, crate::services::downloads::is_concealed(&entry)));
+            let stamps = entry.metadata().map(|meta| stamps_from(&meta, true)).unwrap_or_default();
+            files.push((name, crate::services::downloads::is_concealed(&entry), stamps));
         }
     }
     Ok(files)
 }
 
 // The app can sit inside the storage it manages; listing its own executable would show the app inside itself.
-fn is_running_app(dir: &Path, name: &OsStr) -> bool {
-    let Ok(exe) = std::env::current_exe() else { return false };
+fn is_running_app(exe: &Path, dir: &Path, name: &OsStr) -> bool {
     exe.file_name().is_some_and(|exe_name| exe_name.eq_ignore_ascii_case(name))
         && exe.parent().is_some_and(|parent| fs::canonicalize(parent).ok() == fs::canonicalize(dir).ok())
 }

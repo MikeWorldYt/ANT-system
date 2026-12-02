@@ -126,6 +126,8 @@ pub fn run() {
             commands::get_storage,
             commands::load_tree,
             commands::list_children,
+            commands::stream_children,
+            commands::cancel_listing,
             commands::open_node,
             commands::reveal_node,
             commands::refresh,

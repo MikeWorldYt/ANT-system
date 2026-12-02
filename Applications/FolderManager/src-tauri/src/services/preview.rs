@@ -15,6 +15,9 @@ mod video;
 mod pdf;
 
 #[cfg(windows)]
+mod child;
+
+#[cfg(windows)]
 pub use pdf::{run_headless as render_pdf_headless, FLAG as PDF_FLAG};
 
 pub mod thumb_cache;
@@ -36,6 +39,16 @@ fn drawn_image(path: &Path, preview: bool) -> Option<String> {
     // PDF readers such as UPDF hand Windows their logo as the "thumbnail", so PDFs always draw their own page.
     let shell_first = if pdf::is_pdf(path) { None } else { shell::thumbnail_only(path, preview) };
     shell_first.or_else(|| thumb_cache::cached(&thumb_cache::dir(), path, pixels, || draw(path, pixels)).map(|png| format!("data:image/png;base64,{}", base64(&png))))
+}
+
+// Only these types can have a picture; any other file, and every empty one, gets its type icon without the shell or a helper being asked for a thumbnail.
+#[cfg(windows)]
+const THUMBNAIL_TYPES: &[&str] = &["png", "jpg", "jpeg", "jfif", "gif", "bmp", "tif", "tiff", "ico", "heic", "heif", "webp", "avif", "svg", "mp4", "m4v", "mov", "mkv", "avi", "webm", "wmv", "3gp", "pdf", "docx", "xlsx", "pptx", "psd", "ttf", "otf"];
+
+#[cfg(windows)]
+fn may_have_thumbnail(path: &Path) -> bool {
+    let typed = path.extension().and_then(|e| e.to_str()).is_some_and(|e| THUMBNAIL_TYPES.contains(&e.to_ascii_lowercase().as_str()));
+    typed && std::fs::metadata(path).is_ok_and(|m| m.len() > 0)
 }
 
 // Pictures the webview decodes itself; without a Windows thumbnail they come back as None, and the window shows the file.
@@ -60,6 +73,9 @@ pub fn pdf_page(_path: &Path, _page: u32) -> Option<(u32, String)> {
 
 #[cfg(windows)]
 pub fn file_image(path: &Path, large: bool) -> R<Option<String>> {
+    if large && !may_have_thumbnail(path) {
+        return shell::type_icon(path, shell::pixels(false));
+    }
     if large && webview_picture(path) {
         return Ok(shell::thumbnail_only(path, false));
     }
@@ -71,6 +87,9 @@ pub fn file_image(path: &Path, large: bool) -> R<Option<String>> {
 
 #[cfg(windows)]
 pub fn preview_image(path: &Path) -> R<Option<String>> {
+    if !may_have_thumbnail(path) {
+        return shell::type_icon(path, shell::pixels(true));
+    }
     match drawn_image(path, true) {
         Some(url) => Ok(Some(url)),
         None => shell::preview(path),

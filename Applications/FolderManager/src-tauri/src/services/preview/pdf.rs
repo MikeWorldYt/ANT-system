@@ -10,6 +10,7 @@ use windows::Storage::Streams::{DataReader, DataWriter, InMemoryRandomAccessStre
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
 
+use super::child;
 use crate::platform::windows::powershell::CREATE_NO_WINDOW;
 
 pub const FLAG: &str = "--pdf-thumb";
@@ -56,17 +57,23 @@ pub fn page_png(path: &Path, pixels: u32) -> Option<Vec<u8>> {
 
 // The child answers with the page count as four little-endian bytes, then the page's PNG.
 pub fn render(path: &Path, pixels: u32, page: u32) -> Option<(u32, Vec<u8>)> {
-    let exe = std::env::current_exe().ok()?;
-    let out = Command::new(exe).arg(FLAG).arg(path).arg(pixels.to_string()).arg(page.to_string()).creation_flags(CREATE_NO_WINDOW).output().ok()?;
-    let (head, png) = out.stdout.split_at_checked(4)?;
+    let mut command = Command::new(std::env::current_exe().ok()?);
+    command.arg(FLAG).arg(path).arg(pixels.to_string()).arg(page.to_string()).creation_flags(CREATE_NO_WINDOW);
+    let out = child::stdout_of(command, child::TIMEOUT)?;
+    let (head, png) = out.split_at_checked(4)?;
     let count = u32::from_le_bytes(head.try_into().ok()?);
-    (out.status.success() && png.starts_with(PNG_SIGNATURE)).then(|| (count, png.to_vec()))
+    png.starts_with(PNG_SIGNATURE).then(|| (count, png.to_vec()))
 }
 
 // The child writes the PNG and ends at once, skipping the library teardown where the driver crashes.
 pub fn run_headless(path: Option<OsString>, pixels: Option<OsString>, page: Option<OsString>) -> ! {
     let number = |v: Option<OsString>, fallback: u32| v.and_then(|p| p.to_str()?.parse().ok()).unwrap_or(fallback);
     let (pixels, page) = (number(pixels, 128), number(page, 0));
+    // A child whose app closed or gave up on it ends itself instead of hanging on for hours.
+    std::thread::spawn(|| {
+        std::thread::sleep(child::TIMEOUT);
+        unsafe { TerminateProcess(GetCurrentProcess(), 1) };
+    });
     let initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
     let drawn = if initialized { path.and_then(|p| draw(Path::new(&p), pixels, page).ok()) } else { None };
     let written = drawn.is_some_and(|(count, png)| {

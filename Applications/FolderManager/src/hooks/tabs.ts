@@ -12,6 +12,7 @@ import { parkReplay, unparkReplay, type ParkedReplay } from "./automations/batch
 import type { ViewSwitcher } from "./view-switch";
 import { findNode, isVirtualShown, keyOf, leaveVirtual, notify, state } from "../services/store/state";
 import { createSearch, currentSearch, searchTerm, showSearch, type SearchJob } from "../services/store/advanced-search";
+import { cancelListings, isCancelledListing } from "../services/store/listing";
 
 export interface Trail {
   history: Place[];
@@ -62,6 +63,8 @@ let active = 0;
 let recent: Tab[] = [];
 let root: string | null = null;
 let moving = false;
+// Counts activations, so one left behind by a newer tab does not finish over it.
+let activation = 0;
 
 export function bindTabs(nav: TabNavigator, switcher: Pick<ViewSwitcher, "current" | "switchTo">): void {
   navigator = nav;
@@ -128,10 +131,11 @@ export function syncTabs(): void {
   saveTabs();
 }
 
-function capture(): void {
+// A tab left before it arrived keeps the place it was going to, as the store holds only part of the way there.
+function capture(arrived = true): void {
   const tab = tabs[active];
   if (!tab || !navigator) return;
-  tab.place = currentPlace();
+  if (arrived) tab.place = currentPlace();
   tab.expanded = state.expanded;
   tab.trail = navigator.trail();
   tab.view = currentView();
@@ -144,6 +148,7 @@ function capture(): void {
 async function activate(index: number): Promise<void> {
   const tab = tabs[index];
   if (!tab || !navigator) return;
+  const run = ++activation;
   moving = true;
   recent = [...new Set([tab, ...tabs.slice(active, active + 1), ...recent])];
   active = index;
@@ -165,17 +170,19 @@ async function activate(index: number): Promise<void> {
   try {
     await navigator.enter(tab.trail, tab.place);
   } catch (e) {
-    reportError("error", e);
+    if (!isCancelledListing(e)) reportError("error", e);
   } finally {
-    moving = false;
+    if (run === activation) moving = false;
   }
+  if (run !== activation) return;
   syncTabs();
   notify();
 }
 
+// A tab still reading a big folder lets go of it, so switching never waits on a slow listing.
 export async function selectTab(index: number): Promise<void> {
-  if (moving || index === active) return;
-  capture();
+  if (index === active || (moving && !cancelListings())) return;
+  capture(!moving);
   await activate(index);
 }
 

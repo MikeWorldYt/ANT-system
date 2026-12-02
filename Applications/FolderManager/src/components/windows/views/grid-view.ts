@@ -12,6 +12,7 @@ import { expand } from "../../../hooks/ops";
 import { isManagedFolder, manageBox, manageHeader, managedNodes, manageSnapshot, sameManage, type ManageSnapshot } from "../../molecules/manage-row";
 import { findNode, keyOf, listed, select, selectedNode, notify, SEARCH_SORT_KEY, sortOf, startEdit, state, virtualRoot, type VirtualId } from "../../../services/store/state";
 import { virtualNodes } from "../../../services/store/virtual";
+import { isListing, partialRows } from "../../../services/store/listing";
 import { isMainCategory } from "../../../services/store/node-info";
 import { openVirtual } from "../../../hooks/virtual-nav";
 import { isTail } from "../../../services/store/sort";
@@ -25,6 +26,7 @@ import type { ViewMode } from "./view-mode";
 import { requestFolderSizes } from "../../../hooks/folder-sizes";
 import { focusItem } from "../../../hooks/focus-return";
 import { detailCells, detailsHeader, entryCells, detailTemplate, fileKind } from "./details-cells";
+import { createGridWindow, WINDOW_FROM } from "./grid-window";
 
 // One line under each root tile in the grid says what it is for, so a new Storage explains itself.
 const ENTRY_HINTS: Record<string, string> = { favorites: "Pinned folders", downloads: "Your downloads", review: "Files to sort", documents: "System documents", pictures: "System pictures", music: "System music", videos: "System videos", desktop: "System desktop" };
@@ -45,8 +47,14 @@ function createFolderView(id: string, label: string, rootClass: string, detail?:
   let folder: string | null = null;
   let shownFolder: string | null = null;
   let revealed: string | null = null;
+  const gridWindow = createGridWindow(root);
+  // Every tile in the order drawn, built or not, so the arrows walk past the rows a big folder keeps unbuilt.
+  let order: { key?: string; entry?: VirtualId }[] = [];
+  let tabbableAt = -1;
+  const selectedAt = (): number => (state.selectedKey === null ? -1 : order.findIndex((o) => o.key === state.selectedKey));
   const jump = el("button", { type: "button", class: "jump-selection", "aria-label": "Back to the selected item", title: "Back to the selected item", hidden: "" });
   jump.addEventListener("click", () => {
+    if (!root.querySelector(".grid-item.selected")) gridWindow.reveal(selectedAt(), "center");
     const sel = root.querySelector<HTMLElement>(".grid-item.selected");
     sel?.scrollIntoView({ block: "center" });
     sel?.focus({ preventScroll: true });
@@ -56,8 +64,11 @@ function createFolderView(id: string, label: string, rootClass: string, detail?:
     const sel = root.querySelector<HTMLElement>(".grid-item.selected");
     const box = root.getBoundingClientRect();
     const r = sel?.getBoundingClientRect();
-    const above = r !== undefined && r.bottom < box.top;
-    const below = r !== undefined && r.top > box.bottom;
+    // A selection in rows not built is above or below by its place in the list.
+    const at = sel || !gridWindow.isOn() ? -1 : selectedAt();
+    const { start, end } = gridWindow.range();
+    const above = r !== undefined ? r.bottom < box.top : at >= 0 && at < start;
+    const below = r !== undefined ? r.top > box.bottom : at >= end;
     jump.hidden = !(above || below);
     jump.classList.toggle("down", below);
     // Fixed to the window, so it is placed at the list's bottom-right corner whatever box holds the list.
@@ -103,7 +114,7 @@ function createFolderView(id: string, label: string, rootClass: string, detail?:
   function shownNodes(): TreeNode[] {
     if (state.virtual !== null && folder === null) return virtualNodes();
     const open = folderNode();
-    const base = folder === null ? (state.tree?.nodes ?? []) : (open?.children ?? []);
+    const base = folder === null ? (state.tree?.nodes ?? []) : (open?.children ?? partialRows(folder) ?? []);
     return (isManagedFolder(folder ?? "") ? managedNodes() : null) ?? sortedForColumns(listed(base), sortOf(folder ?? ""), state.settings.pinFavorites);
   }
 
@@ -163,6 +174,7 @@ ${item.title}`;
   };
 
   function perRow(): number {
+    if (gridWindow.isOn()) return gridWindow.perRow();
     const items = [...root.querySelectorAll<HTMLElement>(".grid-item")];
     const top = items[0]?.offsetTop;
     return Math.max(1, items.filter((i) => i.offsetTop === top).length);
@@ -196,15 +208,13 @@ ${item.title}`;
     }
     // Entries sit between the folders, so the arrows walk the tiles in the order they are drawn.
     const nodes = shownNodes();
-    const tiles = [...root.querySelectorAll<HTMLElement>(".grid-item")];
-    const i = tiles.findIndex((t) => t.classList.contains("selected"));
+    const i = order.findIndex((o) => (o.entry ? o.entry === state.marked : o.key !== undefined && state.selectedKeys.includes(o.key)));
     const go = (j: number) => {
-      const at = Math.max(0, Math.min(tiles.length - 1, j));
+      const at = Math.max(0, Math.min(order.length - 1, j));
       if (at === i) return;
-      const tile = tiles[at];
-      const entry = tile?.dataset.entry as VirtualId | undefined;
-      if (entry) return markEntry(entry);
-      const target = nodes.find((x) => keyOf(x.relParts) === tile?.dataset.key);
+      const tile = order[at];
+      if (tile?.entry) return markEntry(tile.entry);
+      const target = nodes.find((x) => keyOf(x.relParts) === tile?.key);
       if (target) select(target.relParts);
     };
     switch (ev.key) {
@@ -224,7 +234,7 @@ ${item.title}`;
         go(0);
         break;
       case "End":
-        go(tiles.length - 1);
+        go(order.length - 1);
         break;
       case "F2":
         if (n) startEdit(n.relParts);
@@ -270,41 +280,70 @@ ${item.title}`;
       const tabbable = entryTabbable ? undefined : (nodes.find((n) => keyOf(n.relParts) === state.selectedKey) ?? nodes[0]);
       const open = folderNode();
       const empty = nodes.length === 0 && open !== null && open.children !== null;
-      const legend = listing && nodes.length === 0 ? listing.empty : empty ? "Empty" : null;
+      // A folder still being read shows the rows that arrived, closed by a quiet line instead of "Empty"; a quick one shows nothing until done.
+      const loadingKey = listing ? virtualRoot(state.virtual) : folder;
+      const busy = loadingKey !== null && isListing(loadingKey);
+      const painted = loadingKey !== null && partialRows(loadingKey) !== undefined;
+      const legend = busy ? (painted ? "Loading…" : null) : listing && nodes.length === 0 ? listing.empty : empty ? "Empty" : null;
+      root.setAttribute("aria-busy", String(busy));
       const columnKey = folder ?? virtualRoot(state.virtual) ?? (state.virtual === "search" ? SEARCH_SORT_KEY : "");
       if (columns) root.style.setProperty("--detail-cols", detailTemplate(columnKey));
       const header = [...(isManagedFolder(folder ?? "") ? [manageHeader("manage-bar")] : []), ...(columns ? [detailsHeader(columnKey)] : [])];
-      const entryOptions = { tabbable: entryTabbable, mark: markEntry };
-      const items = nodes.map((n) => buildItem(n, n === tabbable));
-      const tail = nodes.findIndex((n) => !n.file && isTail(n.name));
-      const placed = listing ? items : folder === null ? placeEntries(virtualEntries("grid-item", "option", entryOptions).map((e) => (columns ? asDetailRow(e) : e)), items, tail < 0 ? items.length : tail) : items;
-      if (id === "grid" && folder === null && !listing) {
-        for (const tile of placed) {
-          const node = tile.dataset.key ? findNode(tile.dataset.key.split("/")) : null;
-          const hint = tile.dataset.entry ? ENTRY_HINTS[tile.dataset.entry] : node ? rootHint(node) : null;
-          if (hint) tile.append(hintLine(hint));
-        }
-      }
       const creator = !listing && isTemplatesHome(open) ? [newTemplateItem(open, "grid-item", "option")] : [];
+      const legendLine = legend && creator.length === 0 ? [el("p", { class: "grid-legend" }, legend)] : [];
       // Rebuilding empties the list for a moment, which would drop the scroll back to the top.
       const place = `${state.virtual}|${folder}`;
       const keepScroll = shownFolder === place ? root.scrollTop : 0;
       shownFolder = place;
-      root.replaceChildren(...header, ...creator, ...placed, ...(legend && creator.length === 0 ? [el("p", { class: "grid-legend" }, legend)] : []));
+      tabbableAt = tabbable ? nodes.indexOf(tabbable) : -1;
+      // A big folder or native list builds only the rows in view; the Storage root, with its entries, is always small.
+      if ((listing !== null || folder !== null) && creator.length === 0 && nodes.length >= WINDOW_FROM) {
+        order = nodes.map((n) => ({ key: keyOf(n.relParts) }));
+        const build = (i: number): HTMLElement => {
+          const n = nodes[i] as TreeNode;
+          const item = buildItem(n, n === tabbable);
+          item.setAttribute("aria-setsize", String(nodes.length));
+          item.setAttribute("aria-posinset", String(i + 1));
+          return item;
+        };
+        gridWindow.paint({ total: nodes.length, build, head: header, tail: legendLine }, keepScroll);
+      } else {
+        gridWindow.off();
+        const entryOptions = { tabbable: entryTabbable, mark: markEntry };
+        const items = nodes.map((n) => buildItem(n, n === tabbable));
+        const tail = nodes.findIndex((n) => !n.file && isTail(n.name));
+        const placed = listing ? items : folder === null ? placeEntries(virtualEntries("grid-item", "option", entryOptions).map((e) => (columns ? asDetailRow(e) : e)), items, tail < 0 ? items.length : tail) : items;
+        if (id === "grid" && folder === null && !listing) {
+          for (const tile of placed) {
+            const node = tile.dataset.key ? findNode(tile.dataset.key.split("/")) : null;
+            const hint = tile.dataset.entry ? ENTRY_HINTS[tile.dataset.entry] : node ? rootHint(node) : null;
+            if (hint) tile.append(hintLine(hint));
+          }
+        }
+        order = placed.map((t) => ({ key: t.dataset.key, entry: t.dataset.entry as VirtualId | undefined }));
+        root.replaceChildren(...header, ...creator, ...placed, ...legendLine);
+        root.scrollTop = keepScroll;
+      }
       built = manageSnapshot();
-      root.scrollTop = keepScroll;
       showMark();
       // Only a new selection is brought into view; any other render leaves the scroll where the user put it.
       const picked = `${place}|${state.selectedKey}`;
-      if (picked !== revealed) root.querySelector(".grid-item.selected")?.scrollIntoView({ block: "nearest" });
+      if (picked !== revealed) {
+        gridWindow.reveal(selectedAt(), "nearest");
+        root.querySelector(".grid-item.selected")?.scrollIntoView({ block: "nearest" });
+      }
       revealed = picked;
       updateJump();
-      if (hadFocus) root.querySelector<HTMLElement>('.grid-item[tabindex="0"]')?.focus({ preventScroll: true });
+      // The roving item may sit in rows not built; the list itself then takes the Tab stop, and its arrow keys still work.
+      if (root.querySelector('.grid-item[tabindex="0"]') || !gridWindow.isOn()) root.removeAttribute("tabindex");
+      else root.tabIndex = 0;
+      if (hadFocus) (root.querySelector<HTMLElement>('.grid-item[tabindex="0"]') ?? root).focus({ preventScroll: true });
       loadChildren();
       if (columns) requestFolderSizes(nodes);
     },
     focus() {
-      focusItem(root.querySelector<HTMLElement>('.grid-item[tabindex="0"]'));
+      if (!root.querySelector('.grid-item[tabindex="0"]')) gridWindow.reveal(tabbableAt, "nearest");
+      focusItem(root.querySelector<HTMLElement>('.grid-item[tabindex="0"]') ?? (gridWindow.isOn() ? root : null));
     },
     destroy() {
       root.remove();

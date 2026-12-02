@@ -1,10 +1,12 @@
 // Tree rows sent to the UI: disk folders merged with tree entries, plus the per-node action rules.
 mod actions;
 mod entries;
+mod stream;
 #[cfg(test)]
 mod tests;
 
 pub use actions::NodeActions;
+pub use stream::{stream_children, NodeMoves};
 
 use std::path::Path;
 
@@ -76,7 +78,11 @@ pub struct Stamps {
 }
 
 pub(crate) fn stamps_of(path: &Path, file: bool) -> Stamps {
-    let Ok(meta) = std::fs::metadata(path) else { return Stamps::default() };
+    std::fs::metadata(path).map(|meta| stamps_from(&meta, file)).unwrap_or_default()
+}
+
+// A listing's own entry metadata costs no extra read on Windows, where opening every file was most of a big folder's wait.
+pub(crate) fn stamps_from(meta: &std::fs::Metadata, file: bool) -> Stamps {
     let ms = |t: std::io::Result<std::time::SystemTime>| t.ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64);
     Stamps { modified: ms(meta.modified()), created: ms(meta.created()), size: file.then(|| meta.len()) }
 }
@@ -117,7 +123,7 @@ pub(crate) fn managed_children(root: &Path, data: &Mapping, parent: &[String]) -
         let mut rel = parent.to_vec();
         rel.push(name.clone());
         let in_yaml = get_node(data, &rel).is_some();
-        let entry = Entry { name, on_disk: true, in_yaml, link: None, favorite: false, hidden: false, file: false, concealed: false };
+        let entry = Entry { name, on_disk: true, in_yaml, link: None, favorite: false, hidden: false, file: false, concealed: false, stamps: None };
         nodes.push(make_node(root, data, parent, entry, limit)?);
     }
     Ok(nodes)
@@ -130,14 +136,18 @@ pub fn fill_children(root: &Path, data: &Mapping, nodes: &mut [TreeNode]) -> R<(
 fn children_at(root: &Path, data: &Mapping, parent: &[String], limit: usize) -> R<Vec<TreeNode>> {
     let mut nodes = Vec::new();
     for entry in level_entries(root, data, parent, limit)? {
-        if entry.file {
-            nodes.push(file_node(root, parent, entry.name, entry.concealed));
-        } else {
-            nodes.push(make_node(root, data, parent, entry, limit)?);
-        }
+        nodes.push(node_of(root, data, parent, entry, limit)?);
     }
     mark_moves(&mut nodes);
     Ok(nodes)
+}
+
+fn node_of(root: &Path, data: &Mapping, parent: &[String], entry: Entry, limit: usize) -> R<TreeNode> {
+    if entry.file {
+        Ok(file_node(root, parent, entry.name, entry.concealed, entry.stamps))
+    } else {
+        make_node(root, data, parent, entry, limit)
+    }
 }
 
 // Below the limit the children load when their folder opens, so the disk is not walked to the bottom.
@@ -161,12 +171,12 @@ pub(crate) fn lists_files(rel: &[String]) -> bool {
 }
 
 // Files are read from disk when their folder opens; they carry no info, children or actions.
-fn file_node(root: &Path, parent: &[String], name: String, concealed: bool) -> TreeNode {
+fn file_node(root: &Path, parent: &[String], name: String, concealed: bool, stamps: Option<Stamps>) -> TreeNode {
     let mut rel_parts = parent.to_vec();
     rel_parts.push(name.clone());
     let abs = join_rel(root, &rel_parts);
     TreeNode {
-        stamps: stamps_of(&abs, true),
+        stamps: stamps.unwrap_or_else(|| stamps_of(&abs, true)),
         abs_path: abs.to_string_lossy().into_owned(),
         rel_parts,
         depth: parent.len(),

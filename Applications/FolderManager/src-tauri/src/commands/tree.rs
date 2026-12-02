@@ -2,19 +2,21 @@
 use std::path::Path;
 
 use serde_yaml::Mapping;
+use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::{off_thread, review_emitter, run_locked, run_unlocked};
 use crate::app::storage_session::Storage;
 use crate::services::tree::media;
 use crate::domain::model::Copies;
-use crate::domain::error::R;
+use crate::domain::error::{FmError, R};
 use crate::infra::fs_safe::resolve;
 use crate::services::index::{reindex_data, review_index, Emit};
 use crate::services::snapshot::{snapshot, snapshot_data};
 use crate::services::tree::root_check::{self, RootCheck};
 use crate::services::tree::level;
-use crate::services::tree::tree_node::{lists_files, TreeNode, TreeSnapshot};
+use crate::services::listing::{self, Ticket};
+use crate::services::tree::tree_node::{lists_files, NodeMoves, TreeNode, TreeSnapshot};
 
 // Refresh only syncs the database with the disk (renames and review folders are the intake's); a manual one (`full`) also rebuilds the indexes.
 pub(super) fn refresh_flow(root: &Path, emit: Emit, rebuild: impl FnOnce(&Path, &Mapping) -> Vec<String>, full: bool) -> R<TreeSnapshot> {
@@ -54,6 +56,38 @@ pub async fn check_root(app: AppHandle) -> R<RootCheck> {
 #[tauri::command]
 pub async fn list_children(app: AppHandle, rel_parts: Vec<String>) -> R<Vec<TreeNode>> {
     run_unlocked(app, move |_, root| level::children(root, &rel_parts)).await
+}
+
+#[derive(serde::Serialize, Clone)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ListingEvent {
+    Batch { nodes: Vec<TreeNode> },
+    Done { moves: Vec<NodeMoves> },
+}
+
+// Rows arrive in chunks and end with Done; a cancelled listing just stops, since the window has moved on.
+#[tauri::command]
+pub async fn stream_children(app: AppHandle, request: u32, rel_parts: Vec<String>, on_event: Channel<ListingEvent>) -> R<()> {
+    let ticket = Ticket::take(request);
+    off_thread(move || {
+        let lost = |e: tauri::Error| FmError::Internal { message: format!("Could not send the listed rows: {e}") };
+        let send = |nodes| on_event.send(ListingEvent::Batch { nodes }).map_err(lost);
+        let cancelled = || ticket.cancelled();
+        let moves = match crate::services::downloads::split_root(&rel_parts) {
+            Some((root, rest)) => crate::services::downloads::stream(&super::downloads::base_of(&app, root)?, root, rest, cancelled, send)?.then(Vec::new),
+            None => level::stream_children(&app.state::<Storage>().root()?, &rel_parts, cancelled, send)?,
+        };
+        match moves {
+            Some(moves) => on_event.send(ListingEvent::Done { moves }).map_err(lost),
+            None => Ok(()),
+        }
+    })
+    .await?
+}
+
+#[tauri::command]
+pub async fn cancel_listing(request: u32) {
+    listing::cancel(request);
 }
 
 #[derive(serde::Serialize)]

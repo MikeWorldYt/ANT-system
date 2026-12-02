@@ -18,6 +18,7 @@ import { applySettings, findNode, followExpanded, hydrate, isVirtualShown, keyOf
 import { sortedForColumns } from "../services/store/sort";
 import { followReorder } from "../services/store/id-order";
 import { loadVirtual, virtualNodes } from "../services/store/virtual";
+import { isCancelledListing } from "../services/store/listing";
 import { invalidateSizes } from "../services/store/folder-size";
 import { saveReviewFilter } from "../services/store/review-list";
 import { outputOf } from "../services/store/node-info";
@@ -292,6 +293,8 @@ export async function expand(node: TreeNode): Promise<void> {
   try {
     await hydrate();
   } catch (e) {
+    // A tab left mid-load keeps the folder open, so it reads again when the tab comes back.
+    if (isCancelledListing(e)) return;
     state.expanded.delete(key);
     reportError("error", e);
   }

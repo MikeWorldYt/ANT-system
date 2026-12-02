@@ -1,5 +1,5 @@
 // Single in-memory store for the tree snapshot, selection and expansion.
-import { listChildren } from "../ipc/api";
+import { listLevel } from "./listing";
 import { favoritesFirst, foldersFirst, SORT_BYS, type ColumnSort, type SortBy } from "./sort";
 import { readPref, savePref } from "./prefs";
 import { isHexColor, type HexColor } from "./hex-color";
@@ -188,12 +188,26 @@ const topLevel = (parts: string[]): TreeNode[] => {
   return root ? (state.system[root] ?? []) : (state.tree?.nodes ?? []);
 };
 
+// A big native folder is looked up once per row on every paint, so long levels keep a name index; levels change in place too, so a hit is checked and a miss scans.
+const INDEXED_FROM = 64;
+const levelIndexes = new WeakMap<TreeNode[], Map<string, number>>();
+
+function childNamed(level: TreeNode[], name: string): TreeNode | null {
+  if (level.length < INDEXED_FROM) return level.find((n) => n.name === name) ?? null;
+  const at = levelIndexes.get(level)?.get(name);
+  if (at !== undefined && level[at]?.name === name) return level[at];
+  const found = level.findIndex((n) => n.name === name);
+  if (found < 0) return null;
+  levelIndexes.set(level, new Map(level.map((n, i) => [n.name, i])));
+  return level[found] ?? null;
+}
+
 export function findNode(parts: string[]): TreeNode | null {
   let level: TreeNode[] = topLevel(parts.slice(0, 1));
   let found: TreeNode | null = null;
   // A native folder's marker names the list itself, not a node in it.
   for (const part of inSystem(parts) ? parts.slice(1) : parts) {
-    found = level.find((n) => n.name === part) ?? null;
+    found = childNamed(level, part);
     if (!found) return null;
     level = found.children ?? [];
   }
@@ -409,14 +423,13 @@ function keepVirtual(key: string | null): boolean {
   return true;
 }
 
-// Opens a virtual root entry with nothing selected, in one step so history sees a single move.
+// Opens a virtual root entry with nothing selected, in one step so history sees a single move; the caller notifies once its list is on its way.
 export function selectVirtual(id: VirtualId): void {
   if (state.virtual !== id) state.virtualKeys = [];
   state.virtual = id;
   state.via = null;
   state.selectedKey = null;
   state.selectedKeys = [];
-  notify();
 }
 
 export function select(parts: string[] | null): void {
@@ -487,7 +500,7 @@ export async function reveal(parts: string[]): Promise<void> {
     const sameId = id === null ? [] : level.filter((n) => idOf(n.name) === id);
     const found = level.find((n) => n.name === part) ?? (sameId.length === 1 ? sameId[0] : undefined);
     if (!found) break;
-    if (found.children === null && found.hasChildren && resolved.length + 1 < parts.length) found.children = await listChildren(found.relParts);
+    if (found.children === null && found.hasChildren && resolved.length + 1 < parts.length) found.children = await listLevel(found.relParts);
     resolved.push(found.name);
     level = found.children ?? [];
   }
@@ -599,7 +612,7 @@ export async function hydrate(nodes: TreeNode[] = [...(state.tree?.nodes ?? []),
   const walk = async (level: TreeNode[]): Promise<void> => {
     for (const n of level) {
       // Preloaded levels are walked even when collapsed, so a deeper folder opened from the columns view still loads.
-      if (n.children === null && n.hasChildren && state.expanded.has(keyOf(n.relParts))) n.children = await listChildren(n.relParts);
+      if (n.children === null && n.hasChildren && state.expanded.has(keyOf(n.relParts))) n.children = await listLevel(n.relParts);
       await walk(n.children ?? []);
     }
   };

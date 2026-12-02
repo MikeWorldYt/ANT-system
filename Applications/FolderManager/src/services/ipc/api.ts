@@ -79,6 +79,69 @@ export const listChildren = async (relParts: string[]): Promise<TreeNode[]> => {
   const nodes = await (inSystem(relParts) ? call<TreeNode[]>("list_downloads", native(relParts)) : call<TreeNode[]>("list_children", { relParts }));
   return hiddenItemsShown() ? nodes : nodes.filter((n) => !n.concealed);
 };
+interface NodeMoves {
+  name: string;
+  moveUp: boolean;
+  moveDown: boolean;
+}
+type ListingEvent = { kind: "batch"; nodes: TreeNode[] } | { kind: "done"; moves: NodeMoves[] };
+export interface ChildListing {
+  done: Promise<TreeNode[] | null>;
+  cancel(): void;
+}
+// A random start, so an id from before a reload never names a listing the backend still runs.
+let listingRequest = Math.floor(Math.random() * 0x40000000);
+// The rows arrive in batches while the backend reads the folder; done holds them all, or null once cancelled.
+export function streamChildren(relParts: string[], onBatch: (nodes: TreeNode[]) => void): ChildListing {
+  if (demo) {
+    const done = listChildren(relParts).then((nodes) => {
+      onBatch(nodes);
+      return nodes;
+    });
+    return { done, cancel: () => undefined };
+  }
+  const request = (listingRequest = (listingRequest + 1) % 0x100000000);
+  const all: TreeNode[] = [];
+  let open = true;
+  let finish: (nodes: TreeNode[] | null) => void = () => undefined;
+  let fail: (e: unknown) => void = () => undefined;
+  const done = new Promise<TreeNode[] | null>((resolve, reject) => {
+    finish = resolve;
+    fail = reject;
+  });
+  const channel = new Channel<ListingEvent>();
+  channel.onmessage = (event) => {
+    if (!open) return;
+    if (event.kind === "batch") {
+      const nodes = hiddenItemsShown() ? event.nodes : event.nodes.filter((n) => !n.concealed);
+      all.push(...nodes);
+      onBatch(nodes);
+      return;
+    }
+    // The move arrows need the whole level, so the backend sends them once it is read.
+    const byName = new Map(all.map((n) => [n.name, n]));
+    for (const m of event.moves) {
+      const n = byName.get(m.name);
+      if (n) n.actions = { ...n.actions, moveUp: m.moveUp, moveDown: m.moveDown };
+    }
+    open = false;
+    finish(all);
+  };
+  call<void>("stream_children", { request, relParts, onEvent: channel }).catch((e: unknown) => {
+    if (!open) return;
+    open = false;
+    fail(e);
+  });
+  return {
+    done,
+    cancel() {
+      if (!open) return;
+      open = false;
+      finish(null);
+      call<void>("cancel_listing", { request }).catch((e: unknown) => console.warn("Could not stop a folder listing", e));
+    },
+  };
+}
 // A reorder renames concealed folders too, so they are listed whatever Hidden items says.
 export const listAllChildren = (relParts: string[]) => call<TreeNode[]>("list_children", { relParts });
 // Answers arrive as folder-size events, one per folder, while the call runs.

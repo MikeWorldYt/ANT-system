@@ -2,6 +2,8 @@
 use std::ffi::c_void;
 use std::mem::size_of;
 use std::path::Path;
+use std::sync::{mpsc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use windows::core::HSTRING;
 use windows::Win32::Foundation::SIZE;
@@ -34,11 +36,49 @@ pub fn thumbnail_only(path: &Path, preview: bool) -> Option<String> {
     sized(path, if preview { PREVIEW_PIXELS } else { THUMBNAIL_PIXELS }, SIIGBF_THUMBNAILONLY).ok().flatten()
 }
 
+pub fn type_icon(path: &Path, pixels: u32) -> R<Option<String>> {
+    sized(path, pixels as i32, SIIGBF_ICONONLY)
+}
+
 pub const fn pixels(preview: bool) -> u32 {
     (if preview { PREVIEW_PIXELS } else { THUMBNAIL_PIXELS }) as u32
 }
 
+// Explorer asks for thumbnails in the background; here the call waits, and a shell whose thumbnailer is stuck never answers it.
+const THUMBNAIL_WAIT: Duration = Duration::from_secs(3);
+// After one stuck thumbnail the rest go straight to type icons for a while, so a stuck shell cannot hold thread after thread.
+const PAUSE_AFTER_STUCK: Duration = Duration::from_secs(60);
+static STUCK_AT: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn stuck_at() -> MutexGuard<'static, Option<Instant>> {
+    STUCK_AT.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+// Type icons never hang, so only thumbnails are waited for on a thread of their own; one that does not answer falls back to the icon.
 fn sized(path: &Path, pixels: i32, flags: SIIGBF) -> R<Option<String>> {
+    if flags == SIIGBF_ICONONLY {
+        return in_apartment(path, pixels, flags);
+    }
+    let paused = stuck_at().is_some_and(|at| at.elapsed() < PAUSE_AFTER_STUCK);
+    if !paused {
+        let (tx, rx) = mpsc::channel();
+        let owned = path.to_path_buf();
+        std::thread::spawn(move || {
+            // The caller has moved on when this fails; the answer is simply not needed anymore.
+            let _ = tx.send(in_apartment(&owned, pixels, flags));
+        });
+        match rx.recv_timeout(THUMBNAIL_WAIT) {
+            Ok(result) => return result,
+            Err(_) => {
+                eprintln!("Windows did not draw the thumbnail of {} within {THUMBNAIL_WAIT:?}; showing type icons for a while", path.display());
+                *stuck_at() = Some(Instant::now());
+            }
+        }
+    }
+    if flags == SIIGBF_THUMBNAILONLY { Ok(None) } else { in_apartment(path, pixels, SIIGBF_ICONONLY) }
+}
+
+fn in_apartment(path: &Path, pixels: i32, flags: SIIGBF) -> R<Option<String>> {
     let initialized = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
     let result = bitmap_url(path, pixels, flags);
     if initialized {

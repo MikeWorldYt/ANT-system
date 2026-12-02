@@ -409,3 +409,28 @@ fn the_review_folder_of_a_deepest_node_shows_though_the_tree_does_not_hold_it() 
     let review = find(&kids, "REV.C");
     assert!(review.has_children && review.node_type.as_ref().is_some_and(|t| t.base == TypeBase::Rev) && !review.actions.add_next);
 }
+
+#[test]
+fn a_streamed_level_matches_the_listed_one_once_its_moves_are_applied() {
+    let (dir, data) = fixture();
+    std::fs::write(dir.path().join("01.Alpha").join("note.txt"), "x").unwrap();
+    for parent in [rel(&[]), rel(&["01.Alpha"])] {
+        let mut listed = build_children(dir.path(), &data, &parent).unwrap();
+        fill_children(dir.path(), &data, &mut listed).unwrap();
+        let mut streamed = Vec::new();
+        let moves = stream_children(dir.path(), &data, &parent, || false, |c| Ok(streamed.extend(c))).unwrap().unwrap();
+        for m in moves {
+            let n = streamed.iter_mut().find(|n| n.name == m.name).unwrap();
+            (n.actions.move_up, n.actions.move_down) = (m.move_up, m.move_down);
+        }
+        assert_eq!(streamed, listed);
+    }
+}
+
+#[test]
+fn a_cancelled_stream_sends_nothing_and_has_no_moves() {
+    let (dir, data) = fixture();
+    let mut sent = 0;
+    assert!(stream_children(dir.path(), &data, &[], || true, |c| Ok(sent += c.len())).unwrap().is_none());
+    assert_eq!(sent, 0);
+}

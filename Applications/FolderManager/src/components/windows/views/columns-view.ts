@@ -12,9 +12,10 @@ import { sortedForColumns, isTailNode } from "../../../services/store/sort";
 import { buildColumns, type Column } from "../../../hooks/column-model";
 import { expand } from "../../../hooks/ops";
 import { isManagedFolder, manageBox, manageHeader, managedNodes, manageSnapshot, sameManage, type ManageSnapshot } from "../../molecules/manage-row";
-import { findNode, keyOf, leaveVirtual, listed, select, selectedNode, sortOf, startEdit, state, type VirtualId } from "../../../services/store/state";
+import { findNode, keyOf, leaveVirtual, listed, select, selectedNode, sortOf, startEdit, state, virtualRoot, type VirtualId } from "../../../services/store/state";
 import { reviewFilter, reviewGroup } from "../../../services/store/review-list";
 import { virtualNodes } from "../../../services/store/virtual";
+import { isListing, partialRows } from "../../../services/store/listing";
 import { openVirtual } from "../../../hooks/virtual-nav";
 import { entryBeside, headEntry, leadEntries, openEntry, placeEntries, virtualEntries } from "../../molecules/virtual-entry";
 import { markNodeItem, onItemClick, openOnDouble } from "../../molecules/node-item";
@@ -123,7 +124,12 @@ export function createColumnsView(): ViewMode {
     // With nothing selected the entry row heading the root column holds the roving focus.
     const tabbableKey = state.selectedKey;
     // Not an item, so it cannot be selected; it only tells why the review list is empty.
-    const legend = nodes.length === 0 ? (listing?.id === "review" && reviewFilter().hidden.length > 0 ? "No active filters" : (listing?.empty ?? emptyLegend(parentNode))) : null;
+    // A folder still being read closes with a quiet line instead of its empty legend; a quick one shows nothing until done.
+    const readingKey = listing ? virtualRoot(state.virtual) : parentNode ? keyOf(parentNode.relParts) : null;
+    const reading = readingKey !== null && isListing(readingKey);
+    const painted = readingKey !== null && partialRows(readingKey) !== undefined;
+    if (reading) column.setAttribute("aria-busy", "true");
+    const legend = reading ? (painted ? "Loading…" : null) : nodes.length === 0 ? (listing?.id === "review" && reviewFilter().hidden.length > 0 ? "No active filters" : (listing?.empty ?? emptyLegend(parentNode))) : null;
     const siblings = nodes.map((n) => keyOf(n.relParts));
     const rows = nodes.flatMap((n, i) => {
       const prev = nodes[i - 1];

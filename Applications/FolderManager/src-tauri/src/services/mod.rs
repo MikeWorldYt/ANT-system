@@ -12,6 +12,7 @@ pub mod extensions;
 pub mod folder_size;
 pub mod index;
 pub mod intake;
+pub mod listing;
 pub mod mutations;
 pub mod preview;
 pub mod properties;

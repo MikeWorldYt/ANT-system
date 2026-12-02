@@ -5,6 +5,7 @@ import { startSearch } from "./advanced-search";
 import { leaveVirtual, notify, reveal, select, selectVirtual, state, virtualRoot, type VirtualId } from "../services/store/state";
 import { currentPlace, type Place } from "../services/store/place";
 import { reportError } from "../components/organisms/bars/status-line";
+import { isCancelledListing } from "../services/store/listing";
 
 export async function openVirtual(id: VirtualId): Promise<void> {
   selectVirtual(id);
@@ -19,9 +20,14 @@ export async function openVirtual(id: VirtualId): Promise<void> {
   // Opening the entry reads its native folder afresh; later reloads keep what is loaded below it.
   const root = virtualRoot(id);
   if (root !== null) state.system[root] = [];
+  // Started before the first paint, so a native folder shows as loading, never as empty, while it is read.
+  const loading = loadVirtual();
+  notify();
   try {
-    await loadVirtual();
+    await loading;
   } catch (e) {
+    // The tab that opened the entry was left, so the rest of its way there must not run in the next one.
+    if (isCancelledListing(e)) throw e;
     reportError("error", e);
   }
   notify();
@@ -68,6 +74,6 @@ export async function goToReal(parts: string[]): Promise<void> {
   try {
     await reveal(parts);
   } catch (e) {
-    reportError("error", e);
+    if (!isCancelledListing(e)) reportError("error", e);
   }
 }
