@@ -11,7 +11,7 @@ import { folderIcon } from "../../atoms/icons";
 import { goToPlace, openVirtual } from "../../../hooks/virtual-nav";
 import { openEntry } from "../../molecules/virtual-entry";
 import { reportError } from "./status-line";
-import type { Trail } from "../../../hooks/tabs";
+import { openSearchTab, type Trail } from "../../../hooks/tabs";
 import type { TreeNode } from "../../../services/ipc/types";
 import { currentSplit, focusPane, paneOn, type Split } from "../../../hooks/split";
 
@@ -25,14 +25,14 @@ interface Crumb {
 export function createNavigator(shownFolder: () => TreeNode | null | undefined): { element: HTMLElement; render(): void; editPath(): void; goUp(): void; trail(): Trail; setTrail(trail: Trail): void; enter(trail: Trail, place: Place): Promise<void> } {
   let history: Place[] = [];
   let at = -1;
-  // Restoring a place passes through others (the entry, its favorite), which must not become entries.
-  let restoring = false;
+  // Restoring a place passes through others (the entry, its favorite), which must not become entries; counted, as a tab left mid-restore ends after the next one starts.
+  let restoring = 0;
 
   // History is per folder: moving among the children of one folder updates its entry instead of adding one.
   function record(): void {
     const place = currentPlace();
     const current = history[at];
-    if (restoring || (place.key === null && place.virtual === null) || (current && samePlace(current, place))) return;
+    if (restoring > 0 || (place.key === null && place.virtual === null) || (current && samePlace(current, place))) return;
     history.splice(at + 1);
     const folder = folderOf(place);
     if (current && folder !== null && folder === folderOf(current)) history[at] = place;
@@ -41,11 +41,11 @@ export function createNavigator(shownFolder: () => TreeNode | null | undefined):
   }
 
   async function restore(place: Place | undefined): Promise<void> {
-    restoring = true;
+    restoring++;
     try {
       await (place ? goToPlace(place) : Promise.resolve(select(null)));
     } finally {
-      restoring = false;
+      restoring--;
     }
   }
 
@@ -143,7 +143,7 @@ export function createNavigator(shownFolder: () => TreeNode | null | undefined):
   }
 
   // A typed place lands as one history entry, not one per step on the way.
-  const pathInput = createPathInput(path, render, restore);
+  const pathInput = createPathInput(path, render, restore, (term) => void openSearchTab(term));
 
   path.addEventListener("dblclick", pathInput.start);
   document.addEventListener("keydown", (ev) => {

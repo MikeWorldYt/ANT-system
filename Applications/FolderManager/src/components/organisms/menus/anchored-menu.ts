@@ -1,7 +1,7 @@
 // Small dropdown menu that opens under a button and closes on pick, Escape or an outside click.
 import { el } from "../../dom";
 import type { GuiIcon } from "../../atoms/gui-icons";
-import { focusInitial, menuIcon, menuItem, openPopup, place, placeUnder, popupTrigger, rove, separator } from "../../molecules/menu";
+import { EDGE, focusInitial, menuIcon, menuItem, openPopup, place, placeUnder, popupTrigger, rove, separator } from "../../molecules/menu";
 
 export interface MenuChoice {
   label: string;
@@ -44,7 +44,7 @@ export function attachMenu(anchor: HTMLElement, label: string, choices: () => Me
       }
       return item;
     });
-    const menu = el("div", { id: menuId, class: "ctx-menu", role: "menu", "aria-label": label }, el("div", { class: "ctx-group", role: "group" }, ...items.flatMap((b, i) => (list[i]?.divider ? [separator(), b] : [b]))));
+    const menu = el("div", { id: menuId, class: under ? "ctx-menu ctx-compact" : "ctx-menu", role: "menu", "aria-label": label }, el("div", { class: "ctx-group", role: "group" }, ...items.flatMap((b, i) => (list[i]?.divider ? [separator(), b] : [b]))));
     menu.addEventListener("keydown", (ev) => {
       if (ev.key === "Tab") {
         close();
@@ -61,8 +61,12 @@ export function attachMenu(anchor: HTMLElement, label: string, choices: () => Me
     // Keeps a press on the menu padding from blurring the focused item, which would close the menu.
     menu.addEventListener("mousedown", (ev) => ev.preventDefault());
     const r = anchor.getBoundingClientRect();
-    closeMenu = openPopup(anchor, menu, () => (over ? place(menu, r.left, r.top) : under ? place(menu, r.left + r.width / 2 - ICON_CENTER, (anchor.closest(".breadcrumb")?.getBoundingClientRect().bottom ?? r.bottom) + 3) : placeUnder(menu, r)), () => (closeMenu = null));
+    const below = (anchor.closest(".breadcrumb")?.getBoundingClientRect().bottom ?? r.bottom) + 3;
+    // The list never runs past the screen below the bar; its own scrollbar takes the rest.
+    if (under) menu.style.setProperty("--avail", `${window.innerHeight - below - EDGE}px`);
+    closeMenu = openPopup(anchor, menu, () => (over ? place(menu, r.left, r.top) : under ? place(menu, r.left + r.width / 2 - ICON_CENTER, below) : placeUnder(menu, r)), () => (closeMenu = null));
     focusInitial(items);
+    items.find((b) => b.getAttribute("aria-checked") === "true")?.scrollIntoView({ block: "nearest" });
   }
 
   anchor.setAttribute("aria-haspopup", "menu");

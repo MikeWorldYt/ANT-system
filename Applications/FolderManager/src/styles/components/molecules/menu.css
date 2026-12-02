@@ -39,3 +39,9 @@
 .ctx-item.ctx-check[aria-checked="true"] { background: none; box-shadow: none; }
 .ctx-item.ctx-check[aria-checked="true"]::before { content: "✓"; position: absolute; left: 11px; color: var(--accent); }
 .ctx-item.ctx-check:hover, .ctx-item.ctx-check:focus-visible { background: var(--highlight); }
+/* Breadcrumb sibling lists run long, so their rows are compact like Explorer's and the list scrolls past 18 of them. */
+.ctx-compact { min-width: 0; width: max-content; max-width: 360px; max-height: min(404px, var(--avail, 100vh)); }
+.ctx-compact .ctx-item { box-sizing: border-box; min-height: 22px; padding: 2px 12px 2px 30px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-compact .ctx-iconed > .ctx-lead { left: 8px; }
+.ctx-compact .ctx-item[aria-checked="true"]:not(.ctx-status) { background: transparent; box-shadow: none; font-weight: 600; }
+.ctx-compact .ctx-item[aria-checked="true"]:not(.ctx-status):hover, .ctx-compact .ctx-item[aria-checked="true"]:not(.ctx-status):focus-visible { background: var(--highlight); }

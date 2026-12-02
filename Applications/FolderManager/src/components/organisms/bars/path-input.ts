@@ -1,11 +1,12 @@
 // Typed-path editing for the navigation bar: turns the breadcrumb into an input and goes to the place it names.
 import { listChildren, listFavorites, listReview } from "../../../services/ipc/api";
-import { boardCategory, findNode, isVirtualShown, keyOf, setBoardCategory, state, virtualRoot, type VirtualId } from "../../../services/store/state";
+import { boardCategory, findNode, keyOf, setBoardCategory, state, virtualRoot, type VirtualId } from "../../../services/store/state";
 import { isMainCategory, nameWithoutIdentifier } from "../../../services/store/node-info";
 import { loadPath } from "../../../services/store/virtual";
 import type { Place } from "../../../services/store/place";
 import { clearStatus, setStatus, reportError } from "./status-line";
 import { textInput } from "../../atoms/text-input";
+import { attachSuggestions, type Target } from "./path-suggest";
 import type { TreeNode } from "../../../services/ipc/types";
 
 const VIRTUAL_IDS: VirtualId[] = ["favorites", "downloads", "review", "board", "documents", "pictures", "music", "videos", "desktop"];
@@ -35,7 +36,7 @@ async function resolveVirtual(id: VirtualId, rest: string[]): Promise<Place | nu
   const [name, ...below] = rest;
   // A typed path still reaches a native folder hidden from the lists, as long as the machine has it.
   const native = id !== "downloads" ? virtualRoot(id) : null;
-  if (native !== null ? !state.systemFound.includes(native) : !isVirtualShown(id)) return null;
+  if (native !== null && !state.systemFound.includes(native)) return null;
   if (id === "board") {
     // `/board/<category>` narrows the board to a main category, typed with or without its id.
     const category = name === undefined ? null : (state.tree?.nodes ?? []).find((n) => isMainCategory(n) && (same(n.name, name) || same(nameWithoutIdentifier(n), name)));
@@ -81,11 +82,15 @@ function currentPath(root: string): string {
   return ["", state.virtual.toUpperCase(), ...below].join("\\");
 }
 
-export function createPathInput(path: HTMLElement, render: () => void, visit: (place: Place) => Promise<void>): { editing(): boolean; start(): void } {
+export function createPathInput(path: HTMLElement, render: () => void, visit: (place: Place) => Promise<void>, search: (term: string) => void): { editing(): boolean; start(): void } {
   let editing = false;
+  let suggest: ReturnType<typeof attachSuggestions> | null = null;
+  let favorites: string[][] = [];
 
   function stopEditing(): void {
     editing = false;
+    suggest?.destroy();
+    suggest = null;
     path.classList.remove("editing");
     render();
   }
@@ -96,7 +101,15 @@ export function createPathInput(path: HTMLElement, render: () => void, visit: (p
     path.classList.add("editing");
     const input = textInput({ class: "path-input", "aria-label": "Path" });
     input.value = currentPath(state.tree.root);
+    const dropdown = attachSuggestions(input, path, () => favorites, (target) => void openTarget(target));
+    suggest = dropdown;
+    favorites = [];
+    listFavorites().then((found) => {
+      favorites = found;
+      if (editing) dropdown.refresh();
+    }).catch((e: unknown) => console.warn("Favorites lookup failed", e));
     input.addEventListener("keydown", (ev) => {
+      if (dropdown.key(ev)) return;
       if (ev.key === "Escape") {
         ev.stopPropagation();
         clearStatus();
@@ -135,15 +148,38 @@ export function createPathInput(path: HTMLElement, render: () => void, visit: (p
       setStatus("error", "That folder does not exist in the storage");
       return;
     }
+    await go(target);
+  }
+
+  async function go(target: Place): Promise<void> {
     clearStatus();
     editing = false;
     path.classList.remove("editing");
+    suggest?.destroy();
+    suggest = null;
     try {
       await visit(target);
     } catch (e) {
       reportError("error", e);
     }
     render();
+  }
+
+  async function openTarget(target: Target): Promise<void> {
+    if (target.kind === "search") {
+      clearStatus();
+      stopEditing();
+      search(target.term);
+      return;
+    }
+    if (target.kind === "place") return go(target.place);
+    try {
+      await loadPath(target.path);
+    } catch (e) {
+      reportError("error", e);
+      return;
+    }
+    await go({ virtual: "favorites", via: keyOf(target.path), key: keyOf(target.path) });
   }
 
   return { editing: () => editing, start };
