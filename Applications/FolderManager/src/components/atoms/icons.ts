@@ -47,10 +47,20 @@ let painted: string | null | undefined;
 
 const paint = (svg: string, base: string | null) => (base ? svg.replace(DRAWN_BASE, base).replace(DRAWN_SHADE, shade(base)) : svg);
 
+// Support folders take a darker tone so they read as a darker sibling, not a greyed one.
+const SUPPORT = new Set<Kind>(["REV", "RES", "REC", "SS", "TPL"]);
+// Support folders take the colour of the normal icon's footer band: the base under a 50% #3f51b5 overlay.
+const supportOf = (base: string) => {
+  const a = parseInt(base.slice(1), 16), b = 0x3f51b5;
+  const mix = (sh: number) => Math.round((((a >> sh) & 255) + ((b >> sh) & 255)) / 2).toString(16).padStart(2, "0");
+  return `#${mix(16)}${mix(8)}${mix(0)}`;
+};
+const paintSupport = (svg: string, base: string | null) => paint(svg, supportOf(base ?? DEFAULT_TINT));
+
 const urlOf = (kind: Kind) => {
   let url = urls.get(kind);
   if (!url) {
-    url = toUrl(paint(SVGS[kind], painted ?? null));
+    url = toUrl(SUPPORT.has(kind) ? paintSupport(SVGS[kind], painted ?? null) : paint(SVGS[kind], painted ?? null));
     urls.set(kind, url);
   }
   return url;
