@@ -1,5 +1,21 @@
 // Shared motion of the Properties window and the bar dropdowns: a left-to-right wipe cascade, a box that grows, and rows that glide to new places.
-export const reducedMotion = (): boolean => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+import { readPref, savePref } from "./store/prefs";
+
+const MOTION_PREF = "fm.animations";
+// Kept in memory too, so the choice holds for this session when storage is blocked.
+let animations = readPref(MOTION_PREF) !== "off";
+// The class turns off the CSS transitions and animations, which the scripted ones below cannot reach.
+document.documentElement.classList.toggle("no-motion", !animations);
+
+export const animationsOn = (): boolean => animations;
+
+export function setAnimationsOn(on: boolean): void {
+  animations = on;
+  savePref(MOTION_PREF, on ? "on" : "off");
+  document.documentElement.classList.toggle("no-motion", !on);
+}
+
+export const reducedMotion = (): boolean => !animations || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export const GROW_MS = 180;
 const GLIDE_MS = 150;

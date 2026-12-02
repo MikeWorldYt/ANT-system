@@ -1,6 +1,6 @@
 // Entry motion of the Properties window: it opens as a bare title bar, grows to its full height, and its values wipe in one after another.
 import { growPropertiesWindow } from "../../services/ipc/api";
-import { staggerReveal } from "../../services/motion";
+import { reducedMotion, staggerReveal } from "../../services/motion";
 
 const nextFrame = (): Promise<number> => new Promise((done) => requestAnimationFrame(done));
 
@@ -9,7 +9,7 @@ export async function openWindow(): Promise<void> {
   // Two frames so the labels are painted before the window is first seen.
   await nextFrame();
   await nextFrame();
-  await growPropertiesWindow(!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  await growPropertiesWindow(!reducedMotion());
 }
 
 // A reveal class that outlives its animation would replay it whenever the tab holding the item is shown again.

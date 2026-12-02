@@ -3,6 +3,7 @@ import { changeSetting } from "../../../../hooks/ops";
 import { quickActionsShown, setQuickActionsShown } from "../../../../services/store/side-layout";
 import { extensionsShown, hiddenItemsShown, setExtensionsShown, setHiddenItemsShown } from "../../../../services/store/view-prefs";
 import { relistLevels } from "../../../../hooks/ops";
+import { animationsOn, setAnimationsOn } from "../../../../services/motion";
 import { state, type AccentId, type TextSize, type Theme } from "../../../../services/store/state";
 import { ACCENTS } from "../../../../hooks/appearance";
 import { selectControl } from "../../../atoms/select";
@@ -72,6 +73,15 @@ export const appearancePage: SettingsPage = {
       control: () =>
         switchControl("Show file name extensions", extensionsShown(), (on) => {
           setExtensionsShown(on);
+          return Promise.resolve(true);
+        }),
+    },
+    {
+      title: "Animations",
+      description: "Animate panels, lists and menus as they open",
+      control: () =>
+        switchControl("Show animations", animationsOn(), (on) => {
+          setAnimationsOn(on);
           return Promise.resolve(true);
         }),
     },

@@ -21,3 +21,5 @@ input, textarea, [contenteditable="true"] { user-select: text; }
 ::-webkit-scrollbar-button { display: none; }
 ::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 6px; background: color-mix(in srgb, var(--muted) 45%, transparent); background-clip: content-box; }
 ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--muted) 75%, transparent); background-clip: content-box; }
+/* The Animations setting turned off. */
+.no-motion *, .no-motion *::before, .no-motion *::after { animation: none !important; transition: none !important; }

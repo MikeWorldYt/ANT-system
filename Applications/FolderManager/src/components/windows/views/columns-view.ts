@@ -339,7 +339,12 @@ export function createColumnsView(): ViewMode {
       // Rebuilding the columns resets every scroll offset, so each one is kept by its folder key.
       const offsets = new Map(Array.from(root.querySelectorAll<HTMLElement>(".column[data-key]"), (c): [string, number] => [c.dataset.key ?? "", c.scrollTop]));
       const left = root.scrollLeft;
-      root.replaceChildren(...buildColumns(openKey, held).map(buildColumn));
+      const cols = buildColumns(openKey, held);
+      // A last column holding folders keeps room for the next one, so opening it does not jump the view sideways.
+      const last = cols.at(-1);
+      // While a column loads or streams, its folder's own flag says whether folders are coming.
+      const reserve = last && (last.nodes.some((n) => !n.file) || last.parent?.hasFolders === true) ? [el("div", { class: "column column-reserve", "aria-hidden": "true" })] : [];
+      root.replaceChildren(...cols.map(buildColumn), ...reserve);
       built = manageSnapshot();
       // Each newly opened column slides its folders and files in; a repaint during the slide resumes it.
       const columns = [...root.querySelectorAll<HTMLElement>(":scope > .column")];

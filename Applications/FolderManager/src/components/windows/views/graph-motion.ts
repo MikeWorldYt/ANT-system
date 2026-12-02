@@ -1,4 +1,5 @@
 // The graph is rebuilt on every change; this animates the step between two layouts so groups resize smoothly instead of jumping.
+import { reducedMotion } from "../../../services/motion";
 const FADE_MS = 160;
 const MOVE_MS = 260;
 
@@ -24,7 +25,7 @@ export function snapshot(canvas: HTMLElement): Snapshot {
 
 // Shrinking: what left fades out, then the rest closes in. Growing: the rest makes room, then what is new fades in.
 export function play(canvas: HTMLElement, before: Snapshot): number {
-  if (before.rects.size === 0 || matchMedia("(prefers-reduced-motion: reduce)").matches) return 0;
+  if (before.rects.size === 0 || reducedMotion()) return 0;
   const origin = canvas.getBoundingClientRect();
   const unit = origin.width / (canvas.offsetWidth || 1);
   const now = new Map<string, HTMLElement>();
