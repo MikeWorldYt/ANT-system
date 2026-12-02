@@ -1,5 +1,6 @@
 // Entry motion of the Properties window: it opens as a bare title bar, grows to its full height, and its values wipe in one after another.
 import { growPropertiesWindow } from "../../services/ipc/api";
+import { staggerReveal } from "../../services/motion";
 
 const nextFrame = (): Promise<number> => new Promise((done) => requestAnimationFrame(done));
 
@@ -12,13 +13,7 @@ export async function openWindow(): Promise<void> {
 }
 
 // A reveal class that outlives its animation would replay it whenever the tab holding the item is shown again.
-export function revealItems(items: HTMLElement[], from: number): void {
-  items.forEach((item, i) => {
-    item.style.setProperty("--i", String(from + i));
-    item.classList.add("prop-reveal");
-    for (const end of ["animationend", "animationcancel"]) item.addEventListener(end, () => item.classList.remove("prop-reveal"), { once: true });
-  });
-}
+export const revealItems = (items: HTMLElement[], from: number): void => staggerReveal(items, from, "prop-reveal");
 
 export const valuesOf = (root: ParentNode): HTMLElement[] => [...root.querySelectorAll<HTMLElement>(".prop-value")];
 

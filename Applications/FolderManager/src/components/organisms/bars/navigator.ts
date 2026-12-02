@@ -6,6 +6,7 @@ import { createPathInput, rootName } from "./path-input";
 import { currentPlace, folderOf, samePlace, type Place } from "../../../services/store/place";
 import { boardCategory, findNode, keyOf, select, selectedNode, setBoardCategory, state } from "../../../services/store/state";
 import { isMainCategory } from "../../../services/store/node-info";
+import { isTailNode } from "../../../services/store/sort";
 import { attachMenu } from "../menus/anchored-menu";
 import { folderIcon } from "../../atoms/icons";
 import { goToPlace, openVirtual } from "../../../hooks/virtual-nav";
@@ -188,7 +189,7 @@ export function createNavigator(shownFolder: () => TreeNode | null | undefined):
       if (!parent) return el("span", { class: sepClass(depth), "aria-hidden": "true" }, guiIcon("separator"));
       const b = el("button", { type: "button", class: `${sepClass(depth)} crumb-menu`, "aria-label": `Folders in ${parent.at(-1) ?? rootName(state.tree?.root)}` }, guiIcon("separator"));
       const folders = () => (parent.length === 0 ? (state.tree?.nodes ?? []) : (findNode(parent)?.children ?? [])).filter((n) => !n.file);
-      attachMenu(b, "Folders", () => folders().map((n) => ({ label: n.name, checked: n.name === next, lead: () => folderIcon(n), run: () => {
+      attachMenu(b, "Folders", () => folders().map((n, i, all) => ({ label: n.name, checked: n.name === next, divider: i > 0 && isTailNode(n) && !isTailNode(all[i - 1]), lead: () => folderIcon(n), run: () => {
         state.entering = keyOf(n.relParts);
         select(n.relParts);
       } })), false, true);

@@ -8,6 +8,7 @@ import { chipQuery, renderChips, splitToken, type Chip } from "../../molecules/s
 import { attachFilterGhost } from "../../molecules/filter-ghost";
 import { mainKey } from "../../molecules/filter-options";
 import { plural } from "../../../services/plural";
+import { capture, settle } from "../../../services/motion";
 import { textInput } from "../../atoms/text-input";
 import { hitIcon, installSearchDrag } from "../../../hooks/search-drag";
 
@@ -69,6 +70,8 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
   let active = 0;
   // Streaming batches rebuild the list, so a user's pick is followed by key and not by index.
   let chosen = false;
+  // Filter completions are listed in place of results, and Enter takes the first of them.
+  let suggesting = false;
   let activeKey = "";
   let latest = 0;
   let timer: number | undefined;
@@ -115,6 +118,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
       const icon = item.icon ? [item.icon] : item.parts ? [hitIcon(item.parts)] : [];
       const li = el("li", { class: "search-hit", role: "option", id: `search-hit-${i}` }, ...icon, el("span", { class: "hit-name" }, item.label), el("span", { class: "hit-path" }, item.hint));
       if (item.parts) li.dataset.key = item.parts.join("/");
+      li.dataset.rk = item.key;
       li.addEventListener("click", item.pick);
       // mousemove, not mouseenter: a rebuilt list under a still cursor must not move the highlight.
       li.addEventListener("mousemove", () => {
@@ -126,7 +130,12 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
       return dividers.includes(i) ? [el("li", { class: "search-divider", role: "separator" }), li] : [li];
     });
     const notes = items.length === 0 ? ["No matches", ...extra] : extra;
-    rows.push(...notes.map((text) => el("li", { class: "search-empty", role: "presentation" }, text)));
+    rows.push(...notes.map((text) => {
+      const note = el("li", { class: "search-empty", role: "presentation" }, text);
+      note.dataset.rk = `n:${text}`;
+      return note;
+    }));
+    const snap = list.hidden ? null : capture(list);
     const top = list.scrollTop;
     list.replaceChildren(...rows);
     live.textContent = items.length === 0 ? "No matches" : plural(items.length, "result");
@@ -138,6 +147,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     if (kept < 0) chosen = false;
     if (!wasHidden) list.scrollTop = top;
     mark(wasHidden || kept < 0);
+    settle(list, snap);
   }
 
   function pickSuggestion(picked: string, before: string, s: Suggestion): void {
@@ -168,6 +178,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     // Folder suggestions list the support folders last; the divider sets them apart from the nodes.
     const support = key === "in" ? found.findIndex((s) => isSupport(s.value.split("/"))) : -1;
     dividers = support > 0 ? [support] : [];
+    suggesting = true;
     show();
     return true;
   }
@@ -238,6 +249,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     window.clearTimeout(restTimer);
     restPending = false;
     chosen = false;
+    suggesting = false;
     const text = input.value.trim();
     if (!text && chips.length === 0) {
       close();
@@ -317,7 +329,10 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
       chosen = true;
     } else if (ev.key === "Enter" || (ev.key === "Tab" && isOpen && !ev.shiftKey)) {
       window.clearTimeout(timer);
-      if (isOpen) items[active]?.pick();
+      const hasQuery = input.value.trim() !== "" || chips.length > 0;
+      // Enter without a chosen result is a search of its own, which the Advanced Search tab answers better than the quick list.
+      if (ev.key === "Enter" && hasQuery && !suggesting && !(isOpen && chosen)) goAdvanced();
+      else if (isOpen) items[active]?.pick();
       else void run();
     } else if (ev.key === "Escape") {
       if (list.hidden) input.value = "";
@@ -351,10 +366,12 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     if (input.value === "" && chips.length === 0) setMode("folders");
     sync();
   });
-  // The icon carries what is typed into the Advanced Search tab, which searches files too.
-  icon.addEventListener("click", (ev) => {
-    if (element.classList.contains("collapsed")) return;
-    ev.stopPropagation();
+  // Keeping focus stops an empty bar from collapsing on press, which swallowed the click below.
+  icon.addEventListener("mousedown", (ev) => {
+    if (focused) ev.preventDefault();
+  });
+  // The Advanced Search tab gets what is typed, and it searches files too.
+  function goAdvanced(): void {
     const term = queryText();
     window.clearTimeout(timer);
     window.clearTimeout(restTimer);
@@ -364,6 +381,11 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     redraw();
     close();
     openAdvanced(term);
+  }
+  icon.addEventListener("click", (ev) => {
+    if (element.classList.contains("collapsed")) return;
+    ev.stopPropagation();
+    goAdvanced();
   });
   field.addEventListener("click", () => {
     if (element.classList.contains("collapsed")) input.focus();

@@ -7,6 +7,7 @@ import { VIRTUAL_ENTRIES } from "../../molecules/virtual-entry";
 import { keyOf, state, virtualRoot, type VirtualId } from "../../../services/store/state";
 import { displayNodeName, isMainCategory, nameWithoutIdentifier } from "../../../services/store/node-info";
 import type { Place } from "../../../services/store/place";
+import { capture, settle } from "../../../services/motion";
 
 export type Target = { kind: "place"; place: Place } | { kind: "favorite"; path: string[] } | { kind: "search"; term: string };
 
@@ -103,6 +104,7 @@ export function attachSuggestions(input: HTMLInputElement, anchor: HTMLElement, 
     let group = "";
     const rows = items.flatMap((s, i) => {
       const li = el("li", { class: "search-hit", role: "option", id: `path-suggest-${i}` }, s.icon, el("span", { class: "hit-name" }, s.label));
+      li.dataset.rk = s.key;
       li.addEventListener("click", () => pick(i));
       // mousemove, not mouseenter: a rebuilt list under a still cursor must not move the highlight.
       li.addEventListener("mousemove", () => {
@@ -112,9 +114,11 @@ export function attachSuggestions(input: HTMLInputElement, anchor: HTMLElement, 
         mark(false);
       });
       const lead = s.target.kind === "search" ? (i > 0 ? [el("li", { class: "search-divider", role: "separator" })] : []) : s.group !== group ? [el("li", { class: "suggest-group", role: "presentation" }, s.group)] : [];
+      if (s.group !== group && lead[0]) lead[0].dataset.rk = `g:${s.group}`;
       group = s.group;
       return [...lead, li];
     });
+    const snap = list.hidden ? null : capture(list);
     const top = list.scrollTop;
     list.replaceChildren(...rows);
     list.style.left = `${anchor.offsetLeft}px`;
@@ -129,6 +133,7 @@ export function attachSuggestions(input: HTMLInputElement, anchor: HTMLElement, 
     active = kept;
     list.scrollTop = top;
     mark(false);
+    settle(list, snap);
   }
 
   input.addEventListener("input", () => {

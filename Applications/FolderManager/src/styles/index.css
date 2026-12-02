@@ -2,6 +2,7 @@
 @import "./theme.css";
 @import "./themes.css";
 @import "./base.css";
+@import "./components/atoms/reveal.css";
 @import "./components/atoms/gui-icons.css";
 @import "./components/atoms/thumb.css";
 @import "./components/organisms/bars/navigator.css";

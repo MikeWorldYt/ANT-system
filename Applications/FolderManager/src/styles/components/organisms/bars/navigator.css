@@ -7,7 +7,8 @@
   overflow-x: auto; white-space: nowrap; scrollbar-width: none; background: var(--input-bg);
   border: 1px solid var(--border); border-radius: var(--radius-sm);
 }
-.breadcrumb.editing { padding: 0; }
+.breadcrumb.editing { position: relative; padding: 0; }
+.breadcrumb.editing .search-chip:first-child { margin-left: 8px; }
 .breadcrumb-other[hidden] { display: none; }
 .breadcrumb-other { color: var(--muted); font: inherit; text-align: left; cursor: pointer; opacity: 0.75; }
 .breadcrumb-other:hover, .breadcrumb-other:focus-visible { opacity: 1; }

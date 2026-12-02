@@ -7,6 +7,8 @@ import type { Place } from "../../../services/store/place";
 import { clearStatus, setStatus, reportError } from "./status-line";
 import { textInput } from "../../atoms/text-input";
 import { attachSuggestions, type Target } from "./path-suggest";
+import { attachBarSearch } from "./path-search";
+import { runSearch } from "../../../hooks/advanced-search";
 import type { TreeNode } from "../../../services/ipc/types";
 
 const VIRTUAL_IDS: VirtualId[] = ["favorites", "downloads", "review", "board", "documents", "pictures", "music", "videos", "desktop"];
@@ -86,11 +88,14 @@ export function createPathInput(path: HTMLElement, render: () => void, visit: (p
   let editing = false;
   let suggest: ReturnType<typeof attachSuggestions> | null = null;
   let favorites: string[][] = [];
+  let detachSearch: (() => void) | null = null;
 
   function stopEditing(): void {
     editing = false;
     suggest?.destroy();
     suggest = null;
+    detachSearch?.();
+    detachSearch = null;
     path.classList.remove("editing");
     render();
   }
@@ -100,6 +105,7 @@ export function createPathInput(path: HTMLElement, render: () => void, visit: (p
     editing = true;
     path.classList.add("editing");
     const input = textInput({ class: "path-input", "aria-label": "Path" });
+    if (state.virtual === "search") return startSearching(input);
     input.value = currentPath(state.tree.root);
     const dropdown = attachSuggestions(input, path, () => favorites, (target) => void openTarget(target));
     suggest = dropdown;
@@ -126,6 +132,23 @@ export function createPathInput(path: HTMLElement, render: () => void, visit: (p
     path.replaceChildren(input);
     input.focus();
     input.select();
+  }
+
+  // In the Advanced Search tab the bar takes filters, not paths.
+  function startSearching(input: HTMLInputElement): void {
+    path.replaceChildren(input);
+    detachSearch = attachBarSearch(path, input, (query) => {
+      if (!runSearch(query)) return;
+      clearStatus();
+      stopEditing();
+    }, () => {
+      clearStatus();
+      stopEditing();
+    });
+    input.addEventListener("blur", (ev) => {
+      if (editing && !(ev.relatedTarget instanceof Node && path.nextElementSibling?.contains(ev.relatedTarget))) stopEditing();
+    });
+    input.focus();
   }
 
   async function submit(input: HTMLInputElement): Promise<void> {

@@ -66,9 +66,8 @@ body:has(.prop-window) { overflow: hidden; }
 .prop-window { min-height: 430px; }
 @media (prefers-reduced-motion: no-preference) {
   .prop-pending .prop-reveal { opacity: 0; }
-  .prop-play .prop-reveal { animation: prop-wipe 180ms ease-out calc(var(--i) * 30ms) backwards; }
+  .prop-play .prop-reveal { animation: reveal-wipe 180ms ease-out calc(var(--i) * 30ms) backwards; }
   .prop-play .prop-flag.prop-reveal { animation-name: prop-fade; }
-  @keyframes prop-wipe { from { opacity: 0; clip-path: inset(0 100% 0 0); } to { opacity: 1; clip-path: inset(0); } }
   @keyframes prop-fade { from { opacity: 0; } }
 }
 .prop-value .tag-chips { align-items: center; gap: 3px; }

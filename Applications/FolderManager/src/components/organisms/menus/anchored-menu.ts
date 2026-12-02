@@ -1,6 +1,7 @@
 // Small dropdown menu that opens under a button and closes on pick, Escape or an outside click.
 import { el } from "../../dom";
 import type { GuiIcon } from "../../atoms/gui-icons";
+import { growBox, revealRows } from "../../../services/motion";
 import { EDGE, focusInitial, menuIcon, menuItem, openPopup, place, placeUnder, popupTrigger, rove, separator } from "../../molecules/menu";
 
 export interface MenuChoice {
@@ -67,6 +68,10 @@ export function attachMenu(anchor: HTMLElement, label: string, choices: () => Me
     closeMenu = openPopup(anchor, menu, () => (over ? place(menu, r.left, r.top) : under ? place(menu, r.left + r.width / 2 - ICON_CENTER, below) : placeUnder(menu, r)), () => (closeMenu = null));
     focusInitial(items);
     items.find((b) => b.getAttribute("aria-checked") === "true")?.scrollIntoView({ block: "nearest" });
+    if (under) {
+      growBox(menu);
+      revealRows(items);
+    }
   }
 
   anchor.setAttribute("aria-haspopup", "menu");
