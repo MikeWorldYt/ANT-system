@@ -25,7 +25,7 @@ import { focusItem } from "../../../hooks/focus-return";
 import type { ViewMode } from "./view-mode";
 import { isTemplatesHome, newTemplateItem } from "../../molecules/new-template-item";
 import { beginEntry, enterFromRight, entering } from "../../../services/motion";
-import { takeFreshTab } from "../../../hooks/tabs";
+import { tabEntering, takeFreshTab } from "../../../hooks/tabs";
 
 // Why an empty column is empty: a filter hides the review list, or the folder has no content.
 function emptyLegend(parent: TreeNode | null): string | null {
@@ -42,7 +42,8 @@ export function createColumnsView(): ViewMode {
   let held: string | null = null;
   let built: ManageSnapshot | null = null;
   let revealed: string | null = null;
-  let sliding = false;
+  let sliding = new Set<string>();
+  let shownColumns = new Set<string>();
   // A pane that opens or changes width shows the deepest column, which is the one in use.
   const resized = new ResizeObserver(() => {
     root.scrollLeft = root.scrollWidth;
@@ -313,7 +314,11 @@ export function createColumnsView(): ViewMode {
       return buildColumns(openKey === state.selectedKey ? openKey : null).at(-1)?.parent ?? null;
     },
     mount(host) {
+      // Coming back to this view slides its content in again.
+      shownColumns.clear();
       root.addEventListener("keydown", onKey);
+      // A row sliding in reaches past the column, and scrolling the selection into view would shift the column sideways.
+      root.addEventListener("scroll", (ev) => { if (ev.target instanceof HTMLElement && ev.target.classList.contains("column") && ev.target.scrollLeft !== 0) ev.target.scrollLeft = 0; }, true);
       // Space beside the columns belongs to the deepest one.
       root.addEventListener("contextmenu", (ev) => folderContextMenu(ev, buildColumns(openKey, held).at(-1)?.parent ?? null, root));
       host.append(root);
@@ -336,16 +341,19 @@ export function createColumnsView(): ViewMode {
       const left = root.scrollLeft;
       root.replaceChildren(...buildColumns(openKey, held).map(buildColumn));
       built = manageSnapshot();
-      // Only a tab's first paint of the Storage root slides in; a repaint during that slide resumes it, and later navigation stays still.
-      const rootRows = [...(root.firstElementChild?.querySelectorAll<HTMLElement>(":scope > .col-item") ?? [])];
-      const atRoot = state.selectedKey === null && state.virtual === null && state.tree !== null && rootRows.length > 0;
+      // Each newly opened column slides its folders and files in; a repaint during the slide resumes it.
+      const columns = [...root.querySelectorAll<HTMLElement>(":scope > .column")];
+      const keyOfColumn = (c: HTMLElement) => `${state.virtual}|${c.dataset.key ?? ""}`;
       const fresh = state.tree !== null && takeFreshTab();
-      if (atRoot && fresh) {
+      const opened = columns.filter((c) => (fresh || !shownColumns.has(keyOfColumn(c))) && c.querySelector(".col-item"));
+      if (state.tree !== null && opened.length > 0 && tabEntering()) {
         beginEntry();
-        sliding = true;
+        sliding = new Set(opened.map(keyOfColumn));
       }
-      sliding = sliding && atRoot && entering();
-      if (sliding) enterFromRight(rootRows);
+      if (!entering()) sliding.clear();
+      // Each deeper column starts 100 ms after the one before it.
+      columns.filter((c) => sliding.has(keyOfColumn(c))).forEach((c, depth) => enterFromRight([...c.querySelectorAll<HTMLElement>(":scope > .col-item")], depth * 100));
+      shownColumns = new Set(columns.filter((c) => c.querySelector(".col-item")).map(keyOfColumn));
       root.scrollLeft = left;
       root.querySelectorAll<HTMLElement>(".column[data-key]").forEach((c) => {
         c.scrollTop = offsets.get(c.dataset.key ?? "") ?? 0;

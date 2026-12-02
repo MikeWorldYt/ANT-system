@@ -1,6 +1,6 @@
 /* Columns view: one scrolling column per depth. */
 .columns { display: flex; height: 100%; overflow-x: auto; overflow-y: hidden; }
-.column { position: relative; flex: none; width: var(--panel-w); height: 100%; overflow-y: auto; border-right: 1px solid var(--border); padding: 12px 0; }
+.column { position: relative; flex: none; width: var(--panel-w); height: 100%; overflow-x: hidden; overflow-y: auto; border-right: 1px solid var(--border); padding: 12px 0; }
 .column.loading { padding: 6px 8px; color: var(--muted); }
 .col-sep { height: 1px; margin: 6px 8px; background: var(--border); }
 .top-link .name-text { color: var(--accent); }

@@ -59,6 +59,9 @@ const shownFolder = (): string | null | undefined => {
 };
 const newTab = (place: Place, expanded: Set<string>, view = currentView()): Tab => ({ place, expanded, trail: { history: [], at: -1 }, view, split: null, fresh: true });
 
+// A switch back to a tab already seen shows its content still; a first open or an in-tab move slides it in.
+export const tabEntering = (): boolean => !moving || movingFresh;
+
 // True once per tab: the first time its view is ready to paint.
 export function takeFreshTab(): boolean {
   const tab = tabs[active];
@@ -73,6 +76,7 @@ let active = 0;
 let recent: Tab[] = [];
 let root: string | null = null;
 let moving = false;
+let movingFresh = false;
 // Counts activations, so one left behind by a newer tab does not finish over it.
 let activation = 0;
 
@@ -160,6 +164,7 @@ async function activate(index: number): Promise<void> {
   if (!tab || !navigator) return;
   const run = ++activation;
   moving = true;
+  movingFresh = tab.fresh === true;
   recent = [...new Set([tab, ...tabs.slice(active, active + 1), ...recent])];
   active = index;
   state.expanded = tab.expanded;

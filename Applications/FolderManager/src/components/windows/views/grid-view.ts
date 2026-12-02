@@ -20,7 +20,7 @@ import { entryType, openEntry, placeEntries, rootEntries, virtualEntries, type V
 import { markNodeItem, onItemClick, openOnDouble } from "../../molecules/node-item";
 import type { TreeNode } from "../../../services/ipc/types";
 import { openFolder } from "../../../hooks/path-actions";
-import { openTab, takeFreshTab } from "../../../hooks/tabs";
+import { openTab, tabEntering, takeFreshTab } from "../../../hooks/tabs";
 import { isTemplatesHome, newTemplateItem } from "../../molecules/new-template-item";
 import type { ViewMode } from "./view-mode";
 import { requestFolderSizes } from "../../../hooks/folder-sizes";
@@ -48,7 +48,7 @@ function createFolderView(id: string, label: string, rootClass: string, detail?:
   let folder: string | null = null;
   let shownFolder: string | null = null;
   let revealed: string | null = null;
-  let sliding = false;
+  let sliding: string | null = null;
   const gridWindow = createGridWindow(root);
   // Every tile in the order drawn, built or not, so the arrows walk past the rows a big folder keeps unbuilt.
   let order: { key?: string; entry?: VirtualId }[] = [];
@@ -261,6 +261,8 @@ ${item.title}`;
       return folderNode();
     },
     mount(host) {
+      // Coming back to this view slides its content in again.
+      shownFolder = null;
       root.addEventListener("keydown", onKey);
       root.addEventListener("contextmenu", (ev) => folderContextMenu(ev, folderNode(), root));
       root.addEventListener("scroll", updateJump, { passive: true });
@@ -295,7 +297,8 @@ ${item.title}`;
       const legendLine = legend && creator.length === 0 ? [el("p", { class: "grid-legend" }, legend)] : [];
       // Rebuilding empties the list for a moment, which would drop the scroll back to the top.
       const place = `${state.virtual}|${folder}`;
-      const keepScroll = shownFolder === place ? root.scrollTop : 0;
+      const moved = shownFolder !== place;
+      const keepScroll = moved ? 0 : root.scrollTop;
       shownFolder = place;
       tabbableAt = tabbable ? nodes.indexOf(tabbable) : -1;
       // A big folder or native list builds only the rows in view; the Storage root, with its entries, is always small.
@@ -325,17 +328,15 @@ ${item.title}`;
         order = placed.map((t) => ({ key: t.dataset.key, entry: t.dataset.entry as VirtualId | undefined }));
         root.replaceChildren(...header, ...creator, ...placed, ...legendLine);
         root.scrollTop = keepScroll;
-        // Only a tab's first paint of the Storage root slides in; a repaint during that slide resumes it, and later navigation stays still.
-        const atRoot = folder === null && !listing && state.virtual === null && state.tree !== null && placed.length > 0;
-        // A tab that opens on a folder spends its first paint there, so coming back to the root later does not slide.
-        const fresh = state.tree !== null && takeFreshTab();
-        if (atRoot && fresh) {
-          beginEntry();
-          sliding = true;
-        }
-        sliding = sliding && atRoot && entering();
-        if (sliding) enterFromRight(placed);
       }
+      // Each newly opened place slides in, folders and files alike; a repaint during the slide resumes it.
+      const fresh = state.tree !== null && takeFreshTab();
+      if (state.tree !== null && (fresh || moved) && tabEntering()) {
+        beginEntry();
+        sliding = place;
+      }
+      if (sliding !== place || !entering()) sliding = null;
+      if (sliding !== null) enterFromRight([...root.querySelectorAll<HTMLElement>(".grid-item")]);
       built = manageSnapshot();
       showMark();
       // Only a new selection is brought into view; any other render leaves the scroll where the user put it.

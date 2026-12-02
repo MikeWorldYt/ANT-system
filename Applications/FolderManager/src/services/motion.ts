@@ -165,9 +165,12 @@ const ENTER_TOTAL_MS = ENTER_STAGGER_ITEMS * ENTER_STEP_MS + ENTER_MS;
 // Null while the startup splash still covers the window, so the entry starts when it lifts.
 let entryStart: number | null = null;
 let waiting: Animation[] = [];
+// The latest start offset given to this entry, so it counts as running until its last group lands.
+let entryOffset = 0;
 
 // Marks the moment the root entry begins; under the splash it begins when the splash lifts.
 export function beginEntry(): void {
+  entryOffset = 0;
   const splash = document.getElementById("splash");
   if (!splash || splash.classList.contains("leaving")) {
     entryStart = performance.now();
@@ -186,12 +189,13 @@ export function beginEntry(): void {
 }
 
 // Slides the items in from the right, one after another; a repaint during the entry resumes it where it was.
-export function enterFromRight(items: HTMLElement[]): void {
+export function enterFromRight(items: HTMLElement[], offset = 0): void {
   if (reducedMotion()) return;
+  entryOffset = Math.max(entryOffset, offset);
   const elapsed = entryStart === null ? 0 : performance.now() - entryStart;
-  if (elapsed >= ENTER_TOTAL_MS) return;
+  if (elapsed >= ENTER_TOTAL_MS + offset) return;
   items.forEach((item, i) => {
-    const anim = item.animate({ opacity: [0, 1], transform: [`translateX(${ENTER_SHIFT})`, "none"] }, { duration: ENTER_MS, delay: Math.min(i, ENTER_STAGGER_ITEMS) * ENTER_STEP_MS, easing: "ease-out", fill: "backwards" });
+    const anim = item.animate({ opacity: [0, 1], transform: [`translateX(${ENTER_SHIFT})`, "none"] }, { duration: ENTER_MS, delay: offset + Math.min(i, ENTER_STAGGER_ITEMS) * ENTER_STEP_MS, easing: "ease-out", fill: "backwards" });
     anim.currentTime = elapsed;
     if (entryStart === null) {
       anim.pause();
@@ -200,4 +204,4 @@ export function enterFromRight(items: HTMLElement[]): void {
   });
 }
 
-export const entering = (): boolean => entryStart === null || performance.now() - entryStart < ENTER_TOTAL_MS;
+export const entering = (): boolean => entryStart === null || performance.now() - entryStart < ENTER_TOTAL_MS + entryOffset;
