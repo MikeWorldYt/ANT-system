@@ -14,7 +14,7 @@ export const infoDialog = (options: InfoOptions): Promise<string> => openDialog(
 // Cancel holds the focus, so Enter never confirms by accident.
 async function confirmed(options: Omit<InfoOptions, "buttons" | "focus">, confirm: HTMLButtonElement): Promise<boolean> {
   const cancel = cancelButton();
-  return (await infoDialog({ ...options, buttons: [confirm, cancel], focus: () => cancel.focus() })) === "ok";
+  return (await infoDialog({ ...options, buttons: [cancel, confirm], focus: () => cancel.focus() })) === "ok";
 }
 
 // The first choice is the safest one and gets focus; Escape resolves to "later".

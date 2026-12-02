@@ -148,6 +148,10 @@ export function idList(group: IdGroup, icons: Map<string, TreeNode>, onChange: (
     end();
   }
 
+  // A Shift or Ctrl click picks rows, so it must not also extend a text selection across the dialog.
+  list.addEventListener("mousedown", (ev) => {
+    if (ev.button === 0 && !inControl(ev.target) && rowOf(ev.target)) ev.preventDefault();
+  });
   list.addEventListener("pointerdown", (ev) => {
     end();
     const li = ev.button === 0 && !inControl(ev.target) ? rowOf(ev.target) : null;

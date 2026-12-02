@@ -1,14 +1,24 @@
 /* Rows of the format validations table: path button, per-row pickers and the renamed-name fade. */
-.dialog-table td:not(:first-child) .invalid-pick { width: auto; margin-left: 6px; padding: 2px 4px; }
-.invalid-path { display: inline; padding: 2px 4px; color: var(--text); background: none; border: 0; border-radius: var(--radius-sm); font: inherit; text-align: left; cursor: pointer; }
+.dialog-table td:not(:first-child) .invalid-pick { width: auto; margin-left: 6px; padding: 2px 4px; font-size: var(--fs-label); }
+.invalid-path { display: inline; padding: 2px 4px; color: var(--text); background: none; border: 0; border-radius: var(--radius-sm); font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 .invalid-path:hover { color: var(--accent); }
+.invalid-trail { color: var(--muted); font-size: var(--fs-label); }
 .project-list { max-height: 50vh; overflow-y: auto; margin: 10px 0; }
 .project-row { padding: 8px 0; border-top: 1px solid var(--disabled-text); }
 .project-head { display: flex; align-items: center; gap: 8px; }
 .project-summary { margin-left: auto; color: var(--muted); font-size: var(--fs-label); }
 .project-files { margin: 4px 0 0 26px; padding: 0; list-style: none; color: var(--muted); font-size: var(--fs-label); }
-.invalid-row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 20px; }
-.invalid-apply { padding: 4px 14px; }
+/* One segmented control per row; the radios stay in the tab order and keep arrow-key moves, only their dot is hidden. */
+.dialog-table td.invalid-action { text-align: left; white-space: nowrap; }
+.invalid-choices { display: inline-flex; gap: 2px; padding: 2px; vertical-align: middle; background: var(--field-bg); border-radius: var(--radius-sm); }
+.invalid-choice { position: relative; padding: 3px 10px; color: var(--muted); font-size: var(--fs-label); border-radius: var(--radius-xs); cursor: pointer; user-select: none; }
+.dialog-table .invalid-choice input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
+.invalid-choice:hover:not(:has(:checked, :disabled)) { color: var(--text); background: var(--state-hover); }
+.invalid-choice:has(:checked) { color: var(--text); background: var(--highlight); box-shadow: inset 0 0 0 1px var(--button); }
+.invalid-choice:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.invalid-choice:has(:disabled) { opacity: 0.35; cursor: not-allowed; }
+.invalid-row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+.invalid-apply { padding: 3px 12px; font-size: var(--fs-label); }
 /* Kept apart from Apply and quiet until hovered, so a delete is never a slip of the pointer. */
 .invalid-delete { display: inline-flex; padding: 4px; color: var(--text); opacity: 0.6; background: none; border: 1px solid transparent; border-radius: var(--radius-sm); cursor: pointer; }
 .invalid-delete:hover { opacity: 1; color: var(--delete-hover); border-color: var(--delete-hover); }
@@ -24,6 +34,8 @@
 .invalid-name-new { color: #30a46c; animation: name-new var(--name-cycle) infinite ease-in-out; }
 @keyframes name-new { 0%, 40% { opacity: 1; } 65%, 75% { opacity: 0; } 100% { opacity: 1; } }
 @keyframes name-old { 0%, 40% { opacity: 0; } 65%, 75% { opacity: 1; } 100% { opacity: 0; } }
+/* Without motion both names would overlap, so only the new one stays. */
+.no-motion .invalid-name-old { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .invalid-name-old { display: none; }
   .invalid-name-new { animation: none; }

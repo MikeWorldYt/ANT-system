@@ -10,10 +10,10 @@ export async function hideScopeDialog(on: boolean, what: string): Promise<boolea
   const only = radio({ name: "hide-scope", value: "only" });
   const all = radio({ name: "hide-scope", value: "all", checked: "" });
   const choice = (input: HTMLInputElement, text: string) => el("label", { class: "dialog-choice" }, input, text);
-  const choices = el("div", { class: "dialog-choices", role: "radiogroup", "aria-label": "Scope of the change" }, choice(only, "Apply changes to this folder only"), choice(all, "Apply changes to this folder, subfolders and files"));
+  const choices = el("div", { class: "dialog-choices", role: "radiogroup", "aria-label": "Scope of the change" }, choice(only, "This folder only"), choice(all, "This folder, its subfolders and files"));
   const value = await infoDialog({
-    title: "Confirm attribute changes",
-    body: [dialogText(`You chose to ${on ? "hide" : "show"} ${what}. Do you want to apply this change to:`), choices],
+    title: `${on ? "Hide" : "Show"} ${what}?`,
+    body: [dialogText("Apply the change to:"), choices],
     buttons: [dialogButton("OK", "ok", "primary"), cancelButton()],
     focus: () => all.focus(),
   });
