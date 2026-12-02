@@ -1,9 +1,19 @@
 // Runs one Advanced Search apart from its tab: each folder or file is added as soon as its path is loaded, and the tab shows them when it is on screen.
 import { searchDisk, searchFiles, searchNodes } from "../services/ipc/api";
-import { isShown, type SearchJob } from "../services/store/advanced-search";
+import { isShown, setSearchTerm, type SearchJob } from "../services/store/advanced-search";
 import { loadPath } from "../services/store/virtual";
 import { findNode, keyOf, notify, state } from "../services/store/state";
 import { reportError } from "../components/organisms/bars/status-line";
+
+// Starts a search for the typed query in the tab on screen; false when it holds nothing to look for.
+export function runSearch(query: string): boolean {
+  const job = setSearchTerm(query);
+  if (!job.term) return false;
+  startSearch(job);
+  state.virtualKeys = [];
+  notify();
+  return true;
+}
 
 export function startSearch(job: SearchJob): void {
   job.started = true;

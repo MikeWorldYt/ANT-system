@@ -1,7 +1,7 @@
 /* Advanced Search: a centered box before the first search, then a bar above the views that list its results. */
 .adv-search { flex: none; display: flex; justify-content: center; padding: 8px 16px 0; }
 .adv-search[hidden] { display: none; }
-.adv-search.start { flex: 1; align-items: center; background: var(--tree-bg); border-radius: var(--radius-md); }
+.adv-search.start { flex: 1; flex-direction: column; align-items: center; justify-content: safe center; gap: 16px; overflow-y: auto; background: var(--tree-bg); border-radius: var(--radius-md); }
 .adv-form { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 640px; }
 .adv-box { position: relative; flex: 1; min-width: 0; }
 .filter-ghost { position: absolute; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; white-space: pre; }
@@ -15,3 +15,13 @@
 .adv-submit { padding-inline: 16px; border-radius: 999px; }
 .adv-status { color: var(--muted); font-size: var(--fs-caption); white-space: nowrap; }
 .adv-status:empty { display: none; }
+.filter-help { width: 100%; max-width: 640px; color: var(--muted); font-size: var(--fs-caption); }
+.filter-help[hidden] { display: none; }
+.filter-help-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.filter-help-card { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-xs); }
+.filter-help-key { color: var(--title); font-size: var(--fs-label); }
+.filter-help-examples { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; }
+.filter-help-example { padding: 0 6px; font: inherit; font-size: var(--fs-label); color: var(--text); background: var(--highlight); border: 0; border-radius: var(--radius-xs); cursor: pointer; }
+.filter-help-example:hover { background: var(--field-bg); }
+.filter-help-example:focus-visible { outline: 2px solid var(--button); outline-offset: 1px; }
+.filter-help-tips { margin: 10px 0 0; text-align: center; }

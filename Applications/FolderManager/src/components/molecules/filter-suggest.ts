@@ -14,7 +14,7 @@ const DB_VALUE_KEYS = ["status", "owner", "tag"];
 const DELAY_MS = 200;
 const TRAILING_COMMA = /,\s*$/;
 
-export function attachFilterSuggest(field: HTMLElement, input: HTMLInputElement, list: HTMLUListElement): { pending(): boolean; query(): string; set(text: string): void } {
+export function attachFilterSuggest(field: HTMLElement, input: HTMLInputElement, list: HTMLUListElement): { pending(): boolean; query(): string; set(text: string): void; insert(key: string, value: string): void } {
   const chips: Chip[] = [];
   let found: Suggestion[] = [];
   let pick: (s: Suggestion) => void = () => undefined;
@@ -176,6 +176,14 @@ export function attachFilterSuggest(field: HTMLElement, input: HTMLInputElement,
     // A filter still waiting for its value blocks the search.
     pending: () => splitToken(input.value)?.partial === "" && !closingList(),
     query: () => [...chips.map(chipQuery), (closingList()?.before ?? input.value).trim()].filter(Boolean).join(" "),
+    // Closes a ready-made filter into a chip, as if it had been typed and confirmed.
+    insert(key, value) {
+      const k = mainKey(key);
+      chips.push({ key: k, value, label: DATE_KEYS.includes(k) ? dateLabel(value) : value, typed: true });
+      close();
+      redraw();
+      input.focus();
+    },
     // A saved query turns its quoted filters back into chips, leaving the plain words in the input.
     set(text) {
       chips.length = 0;
