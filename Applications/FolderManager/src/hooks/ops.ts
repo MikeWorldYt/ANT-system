@@ -256,7 +256,7 @@ export async function refresh(full = true): Promise<boolean> {
     await reload(undefined, full);
     clearStatus();
   });
-  if (ok) void checkRootFolders(resolveInvalid, deleteInvalid);
+  if (ok) void checkRootFolders(resolveInvalid, deleteInvalid, full);
   return ok;
 }
 
@@ -666,6 +666,11 @@ export const resolveInvalid = (relParts: string[], resolution: Resolution) =>
     `Fixing "${relParts[relParts.length - 1]}"…`,
   );
 
+function deleteFolderLine(name: string, { files, dirs }: { files: number; dirs: number }): string {
+  const inside = [files > 0 ? plural(files, "file") : "", dirs > 0 ? plural(dirs, "folder") : ""].filter(Boolean).join(" and ");
+  return inside ? `"${name}" goes to the Recycle Bin with the ${inside} inside` : `"${name}" goes to the Recycle Bin`;
+}
+
 // The invalid folder may not be in the loaded tree, so the backend inspects it and the dialog asks like a tree delete does.
 export async function deleteInvalid(relParts: string[]): Promise<boolean> {
   const name = relParts[relParts.length - 1] ?? "";
@@ -674,8 +679,7 @@ export async function deleteInvalid(relParts: string[]): Promise<boolean> {
     const preview = await api.inspectDelete(relParts);
     const nonEmpty = preview.files + preview.dirs > 0;
     if (state.settings.confirmDelete && !preview.ghost) {
-      const what = nonEmpty ? `contains ${preview.files} files and ${preview.dirs} folders. They go` : "goes";
-      if (!(await warningConfirmDialog("Delete folder", [`"${name}" ${what} to the Recycle Bin`], "Delete", "danger"))) return;
+      if (!(await warningConfirmDialog("Delete folder", [deleteFolderLine(name, preview)], "Delete", "danger"))) return;
     }
     beginOperationStatus(`Deleting "${name}"…`);
     await applyMutation(await api.deleteNode(relParts, preview.ghost, nonEmpty));
@@ -727,8 +731,7 @@ export const remove =(node: TreeNode) =>
     const preview = await api.inspectDelete(node.relParts);
     const nonEmpty = preview.files + preview.dirs > 0;
     if (state.settings.confirmDelete && !preview.ghost) {
-      const what = nonEmpty ? `contains ${preview.files} files and ${preview.dirs} folders. They go` : "goes";
-      if (!(await warningConfirmDialog("Delete folder", [`"${node.name}" ${what} to the Recycle Bin`], "Delete", "danger"))) return;
+      if (!(await warningConfirmDialog("Delete folder", [deleteFolderLine(node.name, preview)], "Delete", "danger"))) return;
     }
     beginOperationStatus(`Deleting "${node.name}"…`);
     const sibling = nearestSibling(node);
