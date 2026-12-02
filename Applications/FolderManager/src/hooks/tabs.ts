@@ -53,7 +53,10 @@ const PREF = "fm.tabs";
 let navigator: TabNavigator | null = null;
 let views: Pick<ViewSwitcher, "current" | "switchTo"> | null = null;
 const currentView = () => views?.current().id ?? "";
-const shownFolder = (): string | null | undefined => {
+// Folder views show only a folder's contents, so a selection equal to that folder is where the view stands, not a picked item.
+export const standingInSelection = (): boolean =>
+  ["cards", "grid", "list", "details"].includes(currentView()) && state.selectedKeys.length <= 1 && state.selectedKey !== null && state.selectedKey === shownFolder();
+export const shownFolder = (): string | null | undefined => {
   const open = views?.current().openFolder?.();
   return open === undefined ? undefined : open && keyOf(open.relParts);
 };

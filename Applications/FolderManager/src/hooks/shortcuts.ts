@@ -7,7 +7,7 @@ import { pasteHere } from "./paste-target";
 import { selectAll } from "./select-all";
 import { putOnClipboard } from "./folder-share";
 import { openSplit } from "./split";
-import { duplicateTab } from "./tabs";
+import { duplicateTab, standingInSelection } from "./tabs";
 
 export interface ShortcutTargets {
   focusSearch(): void;
@@ -106,7 +106,10 @@ function bindings(go: ShortcutTargets): Binding[] {
       alt: false,
       plain: true,
       inFields: false,
-      run: deleteActed,
+      // The key deletes picked items, never the folder a view stands in.
+      run: () => {
+        if (!standingInSelection()) deleteActed();
+      },
     },
     { code: "KeyO", mod: true, alt: false, plain: false, inFields: false, run: go.openSelected },
     { code: "Enter", mod: true, alt: false, plain: false, inFields: false, run: go.openSelected },
