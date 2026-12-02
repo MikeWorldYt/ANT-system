@@ -1,5 +1,6 @@
 // Context menu shared by every view; item enablement comes only from node.actions.
 import { el } from "../../dom";
+import { popIn, popOut } from "../../../services/motion";
 import { guiIcon } from "../../atoms/gui-icons";
 import { kindIcon } from "../../atoms/icons";
 import { menuKeys } from "../tooltip/tooltip";
@@ -301,6 +302,8 @@ function openMenu({ node, nodes, x, y, folderOnly }: MenuRequest, restoreFocus: 
 
 export function openMenuWith(build: (close: (restore?: boolean) => void) => MenuParts, label: string, x: number, y: number, restoreFocus: () => void): void {
   dismissOpen?.();
+  // The item a right-click marked keeps its outline only while its own menu is open.
+  const marked = [...document.querySelectorAll(".menu-target")];
   const { items, subs, content } = build(close);
   for (const item of [...items, ...subs.flatMap((s) => s.choices)]) {
     const keys = subs.some((s) => s.trigger === item) ? [] : menuKeys(item.textContent?.trim() ?? "");
@@ -313,7 +316,8 @@ export function openMenuWith(build: (close: (restore?: boolean) => void) => Menu
   menu.addEventListener("mouseleave", closeSubs);
 
   function close(restore = true): void {
-    menu.remove();
+    popOut(menu);
+    marked.forEach((t) => t.classList.remove("menu-target"));
     stopWatching();
     dismissOpen = null;
     if (restore) restoreFocus();
@@ -339,6 +343,7 @@ export function openMenuWith(build: (close: (restore?: boolean) => void) => Menu
 
   document.body.append(menu);
   place(menu, x, y);
+  popIn(menu, x, y);
   const stopWatching = autoDismiss((t) => menu.contains(t), close, true);
   dismissOpen = () => close(false);
   items[0]?.focus();

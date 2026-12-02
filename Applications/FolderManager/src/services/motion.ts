@@ -221,3 +221,22 @@ export function enterFromRight(items: HTMLElement[], offset = 0): void {
 }
 
 export const entering = (): boolean => entryStart === null || performance.now() - entryStart < ENTER_TOTAL_MS + entryOffset;
+
+const POP_MS = 140;
+
+// A menu grows out of the point it was opened from, wherever placement moved it.
+export function popIn(menu: HTMLElement, x: number, y: number): void {
+  if (reducedMotion()) return;
+  const r = menu.getBoundingClientRect();
+  menu.style.transformOrigin = `${x - r.left}px ${y - r.top}px`;
+  menu.animate({ opacity: [0, 1], transform: ["scale(0.85)", "none"] }, { duration: POP_MS, easing: "ease-out" });
+  // Its rows then fade in one after another, top to bottom.
+  menu.querySelectorAll<HTMLElement>(".ctx-item").forEach((item, i) => item.animate({ opacity: [0, 1], transform: ["translateY(-3px)", "none"] }, { duration: 160, delay: 40 + Math.min(i, 14) * 18, easing: "ease-out", fill: "backwards" }));
+}
+
+// Shrinks back toward the same point, then leaves the page.
+export function popOut(menu: HTMLElement): void {
+  if (reducedMotion()) return menu.remove();
+  menu.style.pointerEvents = "none";
+  menu.animate({ opacity: [1, 0], transform: ["none", "scale(0.85)"] }, { duration: POP_MS * 0.7, easing: "ease-in", fill: "forwards" }).finished.then(() => menu.remove(), () => menu.remove());
+}
