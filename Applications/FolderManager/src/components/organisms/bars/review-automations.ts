@@ -11,6 +11,7 @@ import { buildDictionaryAi, openDictionaryWindow, readDictionary, saveDictionary
 import { reportError, setStatus } from "./status-line";
 import { readPref, savePref } from "../../../services/store/prefs";
 import { state } from "../../../services/store/state";
+import { toggleBox } from "../../../services/motion";
 import type { Picks } from "../../../services/ipc/types";
 
 const HINTS: Record<keyof Picks, string> = {
@@ -132,6 +133,9 @@ export function createReviewAutomations(): { element: HTMLElement; render(): voi
     autoBox,
   );
 
+  // Hidden before the first render, so only a later change animates.
+  element.hidden = autoBox.hidden = batchBox.hidden = true;
+
   async function switchAuto(kinds: (keyof Picks)[]): Promise<void> {
     const review = scope?.review;
     if (!review) return;
@@ -155,14 +159,15 @@ export function createReviewAutomations(): { element: HTMLElement; render(): voi
     scope = reviewScope();
     if (batch && scope?.review && scope.review.relParts.join("/") !== batch.review.relParts.join("/")) closeBatch();
     if (!scope && batch) scope = { folders: [batch.folder], files: [], label: "", review: batch.review };
-    element.hidden = scope === null;
+    toggleBox(element, scope !== null);
     const inBatch = batch !== null;
     const running = scope?.review ? autoKinds(scope.review) : [];
-    autoBox.hidden = running.length === 0;
+    toggleBox(autoBox, running.length > 0);
     autoList.replaceChildren(...AUTOMATIONS.filter((a) => running.includes(a.kind)).map((a) => el("li", {}, a.label)));
     stop.disabled = state.busy;
     editAuto.hidden = inBatch;
-    batchBox.hidden = leave.hidden = !inBatch;
+    toggleBox(batchBox, inBatch);
+    leave.hidden = !inBatch;
     const chosen = ticked();
     runAuto.disabled = state.busy || chosen.length === 0;
     runAuto.hidden = isDownloads(scope?.review);

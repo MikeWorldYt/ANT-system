@@ -9,9 +9,11 @@ import { readPref, savePref } from "../../../services/store/prefs";
 import { importantLabel, isMainCategory, isReviewRoot, nameWithoutIdentifier } from "../../../services/store/node-info";
 import { quickActionsShown, railLayout, type RailId } from "../../../services/store/side-layout";
 import { selectedNode, state, toggleHidingLinks } from "../../../services/store/state";
+import { toggleBox } from "../../../services/motion";
 import { shownEntry } from "../../molecules/virtual-entry";
 import { canEdit, createDetailsPanel } from "./details-panel";
 import { createPreviewPanel } from "./preview-panel";
+import { slideSwap } from "./side-slide";
 import { createReviewAutomations } from "./review-automations";
 import { toggleBoard } from "../../../hooks/virtual-nav";
 import { aiConnectDialog } from "../dialogs/ai-connect-dialog/ai-connect-dialog";
@@ -165,8 +167,7 @@ export function createSidePanel({ openSelected, openSettings }: SidePanelActions
 
   function show(asCollapsed: boolean): void {
     collapsed = asCollapsed;
-    panel.hidden = collapsed;
-    rail.hidden = !collapsed;
+    slideSwap(collapsed ? panel : rail, collapsed ? rail : panel);
   }
 
   function setCollapsed(on: boolean): void {
@@ -205,13 +206,11 @@ export function createSidePanel({ openSelected, openSettings }: SidePanelActions
     const review = n !== null && isReviewRoot(n);
     const filtered = state.virtual === "review";
     // Outcomes and review folders belong to the app: they show no details, and a review folder shows its automations instead.
-    details.element.hidden = review || n?.nodeType?.base === "OUT" || n?.nodeType?.base === "REV";
-    categoriesSection.hidden = !filtered;
+    toggleBox(details.element, !(review || n?.nodeType?.base === "OUT" || n?.nodeType?.base === "REV"));
+    toggleBox(categoriesSection, filtered);
     if (filtered) syncCategories();
     hideLinks.classList.toggle("is-active", state.hidingLinks);
-    // The review root and its links have no delete: their folders are the app's or the owners'.
-    footTools.hidden = n === null || review || n.linked;
-    quick.hidden = n === null || !quickActionsShown();
+    toggleBox(quick, n !== null && quickActionsShown());
     open.setLabel(n?.file ? "Open" : "Open folder location");
     favorite.setLabel(favoriteLabel(n));
     const marked = allImportant();
@@ -231,7 +230,8 @@ export function createSidePanel({ openSelected, openSettings }: SidePanelActions
     ];
     // An action the node does not offer is removed, not greyed out.
     for (const [buttons, on] of available) for (const b of buttons) b.hidden = !on;
-    footTools.hidden ||= !(canActOn("delete") || canActOn("hide"));
+    // The review root and its links have no delete: their folders are the app's or the owners'.
+    toggleBox(footTools, n !== null && !review && !n.linked && (canActOn("delete") || canActOn("hide")));
     tidySeparators();
   }
 
@@ -256,6 +256,8 @@ export function createSidePanel({ openSelected, openSettings }: SidePanelActions
   layoutRail();
   panel.hidden = collapsed;
   rail.hidden = !collapsed;
+  // Hidden before the first render, so only a later change animates.
+  quick.hidden = categoriesSection.hidden = footTools.hidden = true;
   return {
     elements: [panel, rail],
     render,

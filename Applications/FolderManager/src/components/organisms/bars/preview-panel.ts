@@ -2,6 +2,7 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { el } from "../../dom";
 import { actedNodes } from "../../../services/store/state";
+import { fadeIn, toggleBox } from "../../../services/motion";
 import { previewImage } from "../../../services/ipc/api";
 import { reportError } from "./status-line";
 import { SELF_DRAWN } from "../../../services/file-images";
@@ -42,12 +43,14 @@ export function createPreviewPanel(): PreviewPanel {
   const frame = el("div", { class: "side-preview" });
   const element = el("section", { class: "side-section", "aria-labelledby": "side-preview" }, el("h3", { id: "side-preview", class: "side-label" }, "Preview"), frame);
   let shownKey: string | null = null;
+  // Hidden before the first render, so only a later change animates.
+  element.hidden = true;
 
   function render(): void {
     const nodes = actedNodes();
     const n = nodes.length === 1 ? nodes[0] : undefined;
     const kind = kindOf(n);
-    element.hidden = kind === null;
+    toggleBox(element, kind !== null);
     const key = kind && n ? n.relParts.join("/") : null;
     if (key === shownKey) return;
     shownKey = key;
@@ -58,6 +61,7 @@ export function createPreviewPanel(): PreviewPanel {
     if (kind === "image") {
       // A shell thumbnail sized for the panel, not the full picture.
       const img = el("img", { alt: n.name, draggable: "false" });
+      img.addEventListener("load", () => fadeIn(img), { once: true });
       frame.replaceChildren(img);
       if (SELF_DRAWN.test(n.name)) {
         img.src = convertFileSrc(key, "fmmedia");

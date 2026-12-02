@@ -3,6 +3,7 @@ import { el } from "../../dom";
 import { createTreeView } from "../../windows/views/tree-view";
 import { createStorageFooter } from "./storage-footer";
 import { readPref, savePref } from "../../../services/store/prefs";
+import { slideBox } from "./side-slide";
 
 const PREF = "fm.navPane";
 const WIDTH_PREF = "fm.navPaneWidth";
@@ -47,9 +48,10 @@ export function createNavPane(): NavPane {
 
   function show(on: boolean): void {
     const hadFocus = element.contains(document.activeElement) || handle === document.activeElement;
-    element.hidden = handle.hidden = !on;
+    handle.hidden = !on;
     savePref(PREF, on ? "shown" : "hidden");
     if (on) element.style.width = `${(width = savedWidth())}px`;
+    slideBox(element, on);
     render();
     if (on) tree.focus();
     else if (hadFocus) document.querySelector<HTMLElement>(".tree-host.focused, .tree-host")?.focus();

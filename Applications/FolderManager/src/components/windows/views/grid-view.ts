@@ -20,13 +20,14 @@ import { entryType, openEntry, placeEntries, rootEntries, virtualEntries, type V
 import { markNodeItem, onItemClick, openOnDouble } from "../../molecules/node-item";
 import type { TreeNode } from "../../../services/ipc/types";
 import { openFolder } from "../../../hooks/path-actions";
-import { openTab } from "../../../hooks/tabs";
+import { openTab, takeFreshTab } from "../../../hooks/tabs";
 import { isTemplatesHome, newTemplateItem } from "../../molecules/new-template-item";
 import type { ViewMode } from "./view-mode";
 import { requestFolderSizes } from "../../../hooks/folder-sizes";
 import { focusItem } from "../../../hooks/focus-return";
 import { detailCells, detailsHeader, entryCells, detailTemplate, fileKind } from "./details-cells";
 import { createGridWindow, WINDOW_FROM } from "./grid-window";
+import { beginEntry, enterFromRight, entering } from "../../../services/motion";
 
 // One line under each root tile in the grid says what it is for, so a new Storage explains itself.
 const ENTRY_HINTS: Record<string, string> = { favorites: "Pinned folders", downloads: "Your downloads", review: "Files to sort", documents: "System documents", pictures: "System pictures", music: "System music", videos: "System videos", desktop: "System desktop" };
@@ -47,6 +48,7 @@ function createFolderView(id: string, label: string, rootClass: string, detail?:
   let folder: string | null = null;
   let shownFolder: string | null = null;
   let revealed: string | null = null;
+  let sliding = false;
   const gridWindow = createGridWindow(root);
   // Every tile in the order drawn, built or not, so the arrows walk past the rows a big folder keeps unbuilt.
   let order: { key?: string; entry?: VirtualId }[] = [];
@@ -323,6 +325,16 @@ ${item.title}`;
         order = placed.map((t) => ({ key: t.dataset.key, entry: t.dataset.entry as VirtualId | undefined }));
         root.replaceChildren(...header, ...creator, ...placed, ...legendLine);
         root.scrollTop = keepScroll;
+        // Only a tab's first paint of the Storage root slides in; a repaint during that slide resumes it, and later navigation stays still.
+        const atRoot = folder === null && !listing && state.virtual === null && state.tree !== null && placed.length > 0;
+        // A tab that opens on a folder spends its first paint there, so coming back to the root later does not slide.
+        const fresh = state.tree !== null && takeFreshTab();
+        if (atRoot && fresh) {
+          beginEntry();
+          sliding = true;
+        }
+        sliding = sliding && atRoot && entering();
+        if (sliding) enterFromRight(placed);
       }
       built = manageSnapshot();
       showMark();

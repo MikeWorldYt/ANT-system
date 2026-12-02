@@ -1,10 +1,13 @@
 // Shared motion of the Properties window and the bar dropdowns: a left-to-right wipe cascade, a box that grows, and rows that glide to new places.
 export const reducedMotion = (): boolean => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-const GROW_MS = 180;
+export const GROW_MS = 180;
 const GLIDE_MS = 150;
 // Only the rows a user can see at once cascade; the rest of a long list appears together.
-const CASCADE_ROWS = 12;
+export const CASCADE_ROWS = 12;
+// The wipe's length and the delay between rows, as reveal.css sets them.
+export const WIPE_MS = 150;
+export const STEP_MS = 25;
 const WIPE = "reveal-wipe";
 
 interface Frame {
@@ -61,6 +64,55 @@ export function growBox(box: HTMLElement, from: Frame = SLIVER): void {
   anim.addEventListener("cancel", done);
 }
 
+// Leaving is quicker than arriving.
+const SHRINK_MS = 100;
+const GONE: Frame = { height: "0px", paddingTop: "0px", paddingBottom: "0px" };
+const leaving = new WeakMap<HTMLElement, Animation>();
+
+// Shrinks the box to nothing and then calls `done`, which must hide or remove it; a box that takes no room skips the animation.
+export function shrinkBox(box: HTMLElement, done: () => void): Animation | null {
+  if (reducedMotion() || box.offsetHeight === 0) {
+    done();
+    return null;
+  }
+  box.getAnimations().forEach((a) => a.cancel());
+  const from = frameOf(box);
+  box.style.overflowY = "hidden";
+  // Held at zero until `done` runs, so the box never flashes back to full height.
+  const anim = box.animate([{ ...from }, { ...GONE }], { duration: SHRINK_MS, easing: "ease-out", fill: "forwards" });
+  anim.addEventListener("finish", () => {
+    box.style.overflowY = "";
+    done();
+  });
+  anim.addEventListener("cancel", () => {
+    box.style.overflowY = "";
+  });
+  return anim;
+}
+
+// Shows or hides a section with a height transition; asking for the state it already has changes nothing.
+export function toggleBox(box: HTMLElement, show: boolean): void {
+  const pending = leaving.get(box);
+  if (show !== (box.hidden || pending !== undefined)) return;
+  if (show) {
+    pending?.cancel();
+    leaving.delete(box);
+    const wasHidden = box.hidden;
+    box.hidden = false;
+    if (wasHidden) growBox(box);
+    return;
+  }
+  const anim = shrinkBox(box, () => {
+    leaving.delete(box);
+    box.hidden = true;
+  });
+  if (anim) leaving.set(box, anim);
+}
+
+export function fadeIn(item: HTMLElement): void {
+  if (!reducedMotion()) item.animate({ opacity: [0, 1] }, { duration: GROW_MS, easing: "ease-out" });
+}
+
 export function revealRows(rows: HTMLElement[]): void {
   if (!reducedMotion()) staggerReveal(rows.slice(0, CASCADE_ROWS), 0, "dd-reveal");
 }
@@ -102,3 +154,50 @@ export function settle(box: HTMLElement, snap: Snap | null): void {
   revealRows(fresh);
   growBox(box, snap?.from);
 }
+
+const ENTER_MS = 200;
+const ENTER_STEP_MS = 28;
+const ENTER_SHIFT = "40px";
+// Past the first screenful the stagger stops growing, so a long list does not wait to appear.
+const ENTER_STAGGER_ITEMS = 20;
+const ENTER_TOTAL_MS = ENTER_STAGGER_ITEMS * ENTER_STEP_MS + ENTER_MS;
+
+// Null while the startup splash still covers the window, so the entry starts when it lifts.
+let entryStart: number | null = null;
+let waiting: Animation[] = [];
+
+// Marks the moment the root entry begins; under the splash it begins when the splash lifts.
+export function beginEntry(): void {
+  const splash = document.getElementById("splash");
+  if (!splash || splash.classList.contains("leaving")) {
+    entryStart = performance.now();
+    return;
+  }
+  entryStart = null;
+  const lift = new MutationObserver(() => {
+    if (splash.isConnected && !splash.classList.contains("leaving")) return;
+    lift.disconnect();
+    entryStart = performance.now();
+    waiting.forEach((a) => a.play());
+    waiting = [];
+  });
+  lift.observe(splash, { attributes: true });
+  lift.observe(document.body, { childList: true });
+}
+
+// Slides the items in from the right, one after another; a repaint during the entry resumes it where it was.
+export function enterFromRight(items: HTMLElement[]): void {
+  if (reducedMotion()) return;
+  const elapsed = entryStart === null ? 0 : performance.now() - entryStart;
+  if (elapsed >= ENTER_TOTAL_MS) return;
+  items.forEach((item, i) => {
+    const anim = item.animate({ opacity: [0, 1], transform: [`translateX(${ENTER_SHIFT})`, "none"] }, { duration: ENTER_MS, delay: Math.min(i, ENTER_STAGGER_ITEMS) * ENTER_STEP_MS, easing: "ease-out", fill: "backwards" });
+    anim.currentTime = elapsed;
+    if (entryStart === null) {
+      anim.pause();
+      waiting.push(anim);
+    }
+  });
+}
+
+export const entering = (): boolean => entryStart === null || performance.now() - entryStart < ENTER_TOTAL_MS;

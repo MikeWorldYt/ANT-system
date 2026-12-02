@@ -36,6 +36,8 @@ interface Tab {
   search?: SearchJob | null;
   // The folder the view shows, which differs from the selection; undefined when the view has no single folder.
   shown?: string | null;
+  // Set until the tab's view has painted the Storage root once, which is when the root slides in.
+  fresh?: boolean;
 }
 
 export interface TabView {
@@ -55,7 +57,15 @@ const shownFolder = (): string | null | undefined => {
   const open = views?.current().openFolder?.();
   return open === undefined ? undefined : open && keyOf(open.relParts);
 };
-const newTab = (place: Place, expanded: Set<string>, view = currentView()): Tab => ({ place, expanded, trail: { history: [], at: -1 }, view, split: null });
+const newTab = (place: Place, expanded: Set<string>, view = currentView()): Tab => ({ place, expanded, trail: { history: [], at: -1 }, view, split: null, fresh: true });
+
+// True once per tab: the first time its view is ready to paint.
+export function takeFreshTab(): boolean {
+  const tab = tabs[active];
+  const fresh = tab?.fresh === true;
+  if (tab) tab.fresh = false;
+  return fresh;
+}
 
 let tabs: Tab[] = [newTab(currentPlace(), state.expanded)];
 let active = 0;

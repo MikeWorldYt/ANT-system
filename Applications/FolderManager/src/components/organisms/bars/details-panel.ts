@@ -13,6 +13,7 @@ import { setStatus } from "./status-line";
 import { extensionArea } from "../../../extensions/panel";
 import { detailFields, onDetailsChange, runDetailsAction } from "../../../extensions/details";
 import { keyOf, selectedNode } from "../../../services/store/state";
+import { growBox, revealRows, shrinkBox, toggleBox } from "../../../services/motion";
 import { shownEntry } from "../../molecules/virtual-entry";
 import { statusPicker, type StatusPicker } from "../../molecules/status-picker";
 import { tagInput, tagList, type TagInput } from "../../molecules/tag-input";
@@ -29,6 +30,7 @@ const termId = (label: string) => `details-term-${label.toLowerCase()}`;
 const fieldId = (label: string) => `details-field-${label.toLowerCase()}`;
 const labelled = (label: string) => ({ id: fieldId(label), "aria-labelledby": termId(label) });
 const detailField = (...children: HTMLElement[]) => el("div", { class: "detail-field" }, ...children);
+const termOf = (row: HTMLElement) => row.querySelector(":scope > dt")?.textContent ?? "";
 export interface DetailsSection {
   element: HTMLElement;
   welcome: HTMLElement;
@@ -42,10 +44,14 @@ export function createDetailsPanel(onEditEnd: () => void): DetailsSection {
   const head = el("div", { class: "details-head" }, el("h3", { id: "details-title", class: "side-label" }, "Details"), edit);
   const empty = el("p", { class: "details-empty" }, "Select a folder to see its details.");
   const welcome = welcomeCard();
+  // Set before the first render so only a later change animates.
+  welcome.hidden = tourSeen();
   const element = el("section", { class: "side-section", "aria-labelledby": "details-title" }, head, list, empty, extensionArea());
   let editing: string | null = null;
   // Built once per editing key, so store notifications do not discard what was typed.
   let form: { key: string; inputs: Record<string, Node> } | null = null;
+  let shownKey: string | null = null;
+  let shownRows: HTMLElement[] = [];
 
   const stop = () => {
     editing = null;
@@ -161,7 +167,7 @@ export function createDetailsPanel(onEditEnd: () => void): DetailsSection {
     const idle = n === null && entry === null;
     list.toggleAttribute("data-editing", editing !== null);
     // The card stays until the tour is taken or skipped, whatever is selected meanwhile.
-    welcome.hidden = tourSeen();
+    toggleBox(welcome, !tourSeen());
     empty.hidden = !idle || !welcome.hidden;
     list.hidden = n === null && entry === null;
     const ended = editing === null && form !== null;
@@ -184,10 +190,30 @@ export function createDetailsPanel(onEditEnd: () => void): DetailsSection {
         rows.push(detailField(term, value));
       }
     }
+    // Another item re-reveals its values; the same item only grows or shrinks the rows that came or went.
+    const key = n ? keyOf(n.relParts) : entry ? `entry:${entry.id}` : null;
+    const sameItem = key !== null && key === shownKey;
+    const names = new Set(rows.map(termOf));
+    const gone = sameItem ? shownRows.filter((r) => !names.has(termOf(r))) : [];
+    const children: HTMLElement[] = [...rows];
+    // A removed row stays below the kept row it followed until it has shrunk.
+    for (const r of gone) {
+      const above = shownRows.slice(0, shownRows.indexOf(r)).reverse().find((x) => names.has(termOf(x)));
+      r.inert = true;
+      children.splice(above ? children.findIndex((c) => termOf(c) === termOf(above)) + 1 : 0, 0, r);
+    }
+    const had = new Set(shownRows.map(termOf));
     // Moving a field into the fresh rows blurs it, so focus goes back to it.
     const focused = document.activeElement;
-    list.replaceChildren(...rows);
+    list.replaceChildren(...children);
     if (focused instanceof HTMLElement && focused !== document.activeElement && list.contains(focused)) focused.focus();
+    if (key !== null && !sameItem) revealRows([...list.querySelectorAll("dd")]);
+    else if (sameItem) {
+      for (const r of rows) if (!had.has(termOf(r))) growBox(r);
+      for (const r of gone) shrinkBox(r, () => r.remove());
+    }
+    shownKey = key;
+    shownRows = rows;
     if (ended) onEditEnd();
   }
 

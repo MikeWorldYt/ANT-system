@@ -24,6 +24,8 @@ import { openFolder } from "../../../hooks/path-actions";
 import { focusItem } from "../../../hooks/focus-return";
 import type { ViewMode } from "./view-mode";
 import { isTemplatesHome, newTemplateItem } from "../../molecules/new-template-item";
+import { beginEntry, enterFromRight, entering } from "../../../services/motion";
+import { takeFreshTab } from "../../../hooks/tabs";
 
 // Why an empty column is empty: a filter hides the review list, or the folder has no content.
 function emptyLegend(parent: TreeNode | null): string | null {
@@ -40,6 +42,7 @@ export function createColumnsView(): ViewMode {
   let held: string | null = null;
   let built: ManageSnapshot | null = null;
   let revealed: string | null = null;
+  let sliding = false;
   // A pane that opens or changes width shows the deepest column, which is the one in use.
   const resized = new ResizeObserver(() => {
     root.scrollLeft = root.scrollWidth;
@@ -333,6 +336,16 @@ export function createColumnsView(): ViewMode {
       const left = root.scrollLeft;
       root.replaceChildren(...buildColumns(openKey, held).map(buildColumn));
       built = manageSnapshot();
+      // Only a tab's first paint of the Storage root slides in; a repaint during that slide resumes it, and later navigation stays still.
+      const rootRows = [...(root.firstElementChild?.querySelectorAll<HTMLElement>(":scope > .col-item") ?? [])];
+      const atRoot = state.selectedKey === null && state.virtual === null && state.tree !== null && rootRows.length > 0;
+      const fresh = state.tree !== null && takeFreshTab();
+      if (atRoot && fresh) {
+        beginEntry();
+        sliding = true;
+      }
+      sliding = sliding && atRoot && entering();
+      if (sliding) enterFromRight(rootRows);
       root.scrollLeft = left;
       root.querySelectorAll<HTMLElement>(".column[data-key]").forEach((c) => {
         c.scrollTop = offsets.get(c.dataset.key ?? "") ?? 0;
