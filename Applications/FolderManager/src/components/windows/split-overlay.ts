@@ -2,6 +2,7 @@
 import { guiIcon } from "../atoms/gui-icons";
 import { kindIcon } from "../atoms/icons";
 import { el } from "../dom";
+import { cascadeIn } from "../../services/motion";
 import { closeHalf, currentSplit, fillOther, paneLocation } from "../../hooks/split";
 import { joinTab, labelOf, tabViews } from "../../hooks/tabs";
 import { state } from "../../services/store/state";
@@ -97,7 +98,11 @@ export function createSplitOverlay(panes: HTMLElement, left: HTMLElement, right:
     const split = currentSplit();
     layer.hidden = split === null;
     panes.classList.toggle("split", split !== null);
-    if (!split) return;
+    if (!split) {
+      // A closed split forgets its pickers, so the next one counts as freshly shown.
+      halves.forEach((h) => (h.picker.hidden = true));
+      return;
+    }
     for (const h of halves) {
       const empty = split.empty && h.onRight === !split.right;
       const wasEmpty = !h.picker.hidden;
@@ -106,7 +111,10 @@ export function createSplitOverlay(panes: HTMLElement, left: HTMLElement, right:
       h.name.hidden = empty;
       if (empty) {
         h.fill();
-        if (!wasEmpty) h.list.querySelector<HTMLElement>("button")?.focus();
+        if (!wasEmpty) {
+          cascadeIn([...h.list.querySelectorAll<HTMLElement>("button")]);
+          h.list.querySelector<HTMLElement>("button")?.focus();
+        }
       } else {
         const { key, virtual } = paneLocation(h.onRight);
         const label = labelOf({ virtual, via: null, key }, h.onRight === split.right ? state.shownNow : undefined);

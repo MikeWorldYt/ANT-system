@@ -1,5 +1,6 @@
 // Strip of open tabs above the navigation bar.
 import { el } from "../../dom";
+import { growTab, shrinkTab, widenTab } from "../../../services/motion";
 import { iconButton } from "../../atoms/icon-button";
 import { closeHalf, focusPane, openSplit } from "../../../hooks/split";
 import { closingItem, menuIcon } from "../../molecules/menu";
@@ -45,7 +46,7 @@ function tabItem(tab: TabView, index: number, closable: boolean, drag: (ev: Poin
     item.append(half(false), el("span", { class: "tab-dots-bar" }), right, half(true));
   } else if (closable) {
     const close = el("button", { type: "button", class: "tab-close", "aria-label": `Close ${tab.label}`, title: "Close tab" }, "×");
-    close.addEventListener("click", () => closeTab(index));
+    close.addEventListener("click", () => void shrinkTab(item).then(() => closeTab(index)));
     item.append(close);
   }
   item.addEventListener("pointerdown", (ev) => {
@@ -53,7 +54,7 @@ function tabItem(tab: TabView, index: number, closable: boolean, drag: (ev: Poin
   });
   item.addEventListener("contextmenu", (ev) => tabMenu(ev, index, tab.split !== null));
   item.addEventListener("auxclick", (ev) => {
-    if (ev.button === 1) closeTab(index);
+    if (ev.button === 1) void shrinkTab(item).then(() => closeTab(index));
   });
   return item;
 }
@@ -116,12 +117,24 @@ export function createTabBar(): { element: HTMLElement; render(): void } {
   }
 
   // Rebuilding only on a real change keeps keyboard focus on the tab while the store notifies.
+  let count = 0;
   function render(): void {
     const tabs = tabViews();
     const next = JSON.stringify(tabs);
     if (next === shown) return;
     shown = next;
+    const before = list.querySelector<HTMLElement>(".tab.active");
+    const wasSplit = before?.querySelector(".tab-half") !== null && before !== null;
+    const oldWidth = before?.offsetWidth ?? 0;
     list.replaceChildren(...tabs.map((t, i) => tabItem(t, i, tabs.length > 1, drag)));
+    // A tab that just split widens from its old size and fades its new right half in.
+    const after = list.querySelector<HTMLElement>(".tab.active");
+    if (after && before && !wasSplit && after.querySelector(".tab-half")) widenTab(after, oldWidth);
+    // A tab just opened grows into place; the first paint and closes stay still.
+    const added = count > 0 && tabs.length > count;
+    count = tabs.length;
+    const fresh = added ? list.querySelector<HTMLElement>(".tab.active") : null;
+    if (fresh) growTab(fresh);
     list.querySelector(".tab.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
     fades();
   }

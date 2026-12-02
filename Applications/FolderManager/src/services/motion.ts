@@ -231,7 +231,7 @@ export function popIn(menu: HTMLElement, x: number, y: number): void {
   menu.style.transformOrigin = `${x - r.left}px ${y - r.top}px`;
   menu.animate({ opacity: [0, 1], transform: ["scale(0.85)", "none"] }, { duration: POP_MS, easing: "ease-out" });
   // Its rows then fade in one after another, top to bottom.
-  menu.querySelectorAll<HTMLElement>(".ctx-item").forEach((item, i) => item.animate({ opacity: [0, 1], transform: ["translateY(-3px)", "none"] }, { duration: 160, delay: 40 + Math.min(i, 14) * 18, easing: "ease-out", fill: "backwards" }));
+  menu.querySelectorAll<HTMLElement>(".ctx-item, .view-segment > button").forEach((item, i) => item.animate({ opacity: [0, 1], transform: ["translateY(-3px)", "none"] }, { duration: 160, delay: 40 + Math.min(i, 14) * 18, easing: "ease-out", fill: "backwards" }));
 }
 
 // Shrinks back toward the same point, then leaves the page.
@@ -239,4 +239,39 @@ export function popOut(menu: HTMLElement): void {
   if (reducedMotion()) return menu.remove();
   menu.style.pointerEvents = "none";
   menu.animate({ opacity: [1, 0], transform: ["none", "scale(0.85)"] }, { duration: POP_MS * 0.7, easing: "ease-in", fill: "forwards" }).finished.then(() => menu.remove(), () => menu.remove());
+}
+
+// A new tab widens from nothing, left to right, and only then shows its title.
+export function growTab(tab: HTMLElement): void {
+  if (reducedMotion()) return;
+  const width = tab.offsetWidth;
+  tab.animate({ width: ["0px", `${width}px`], minWidth: ["0px", "0px"], opacity: [0, 1] }, { duration: 180, easing: "ease-out" });
+  tab.style.overflow = "hidden";
+  const content = [...tab.children].map((c) => c.animate({ opacity: [0, 1] }, { duration: 140, delay: 160, easing: "ease-out", fill: "backwards" }));
+  void Promise.allSettled(content.map((a) => a.finished)).then(() => tab.style.removeProperty("overflow"));
+}
+
+// The reverse of growTab: the title fades out first, then the tab narrows away.
+export async function shrinkTab(tab: HTMLElement): Promise<void> {
+  if (reducedMotion() || tab.dataset.closing) return;
+  tab.dataset.closing = "true";
+  tab.style.pointerEvents = "none";
+  await Promise.allSettled([...tab.children].map((c) => c.animate({ opacity: [1, 0] }, { duration: 120, easing: "ease-in", fill: "forwards" }).finished));
+  tab.style.overflow = "hidden";
+  await tab.animate({ width: [`${tab.offsetWidth}px`, "0px"], minWidth: ["0px", "0px"], opacity: [1, 0] }, { duration: 160, easing: "ease-in", fill: "forwards" }).finished.catch(() => undefined);
+}
+
+// A tab that splits grows from its single width; the parts after its first half fade in as it does.
+export function widenTab(tab: HTMLElement, from: number): void {
+  if (reducedMotion()) return;
+  tab.style.overflow = "hidden";
+  const grow = tab.animate({ width: [`${from}px`, `${tab.offsetWidth}px`], minWidth: ["0px", "0px"] }, { duration: 200, easing: "ease-out" });
+  const added = [...tab.children].slice(2).map((c) => c.animate({ opacity: [0, 1] }, { duration: 160, delay: 120, easing: "ease-out", fill: "backwards" }));
+  void Promise.allSettled([grow.finished, ...added.map((a) => a.finished)]).then(() => tab.style.removeProperty("overflow"));
+}
+
+// Rows fade in one after another, top to bottom.
+export function cascadeIn(items: HTMLElement[]): void {
+  if (reducedMotion()) return;
+  items.forEach((item, i) => item.animate({ opacity: [0, 1], transform: ["translateY(-4px)", "none"] }, { duration: 180, delay: Math.min(i, 14) * 30, easing: "ease-out", fill: "backwards" }));
 }

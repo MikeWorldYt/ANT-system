@@ -23,3 +23,8 @@ input, textarea, [contenteditable="true"] { user-select: text; }
 ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--muted) 75%, transparent); background-clip: content-box; }
 /* The Animations setting turned off. */
 .no-motion *, .no-motion *::before, .no-motion *::after { animation: none !important; transition: none !important; }
+/* The settings gear turns a little on hover, like a gear being picked up. */
+@media (prefers-reduced-motion: no-preference) {
+  :is(button[aria-label="Settings"], button[data-tip="Settings"]) .gui-icon { transition: transform 300ms ease-out; }
+  :is(button[aria-label="Settings"], button[data-tip="Settings"]):is(:hover, :focus-visible) .gui-icon { transform: rotate(90deg); }
+}

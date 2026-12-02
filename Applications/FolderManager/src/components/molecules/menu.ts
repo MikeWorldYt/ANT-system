@@ -1,5 +1,6 @@
 // Building blocks shared by the anchored dropdown, the status picker, the view popup and the node context menu.
 import { el } from "../dom";
+import { popIn, popOut } from "../../services/motion";
 import { guiIcon, type GuiIcon } from "../atoms/gui-icons";
 
 export const EDGE = 4;
@@ -129,12 +130,20 @@ export function submenu(label: string, choices: HTMLButtonElement[], enabled: bo
 export function openPopup(anchor: HTMLElement, popup: HTMLElement, position: () => void, onClose: () => void): (restore?: boolean) => void {
   (anchor.closest("dialog") ?? document.body).append(popup);
   position();
+  // Breadcrumb lists unfold with their own motion; every other popup grows from its button's near edge.
+  const animated = !popup.classList.contains("ctx-compact");
+  if (animated) {
+    const a = anchor.getBoundingClientRect();
+    const below = popup.getBoundingClientRect().top >= a.top + a.height / 2;
+    popIn(popup, a.left + a.width / 2, below ? a.bottom : a.top);
+  }
   let open = true;
   const close = (restore = true): void => {
     if (!open) return;
     open = false;
     onClose();
-    popup.remove();
+    if (animated) popOut(popup);
+    else popup.remove();
     stopWatching();
     anchor.setAttribute("aria-expanded", "false");
     if (restore) anchor.focus();
