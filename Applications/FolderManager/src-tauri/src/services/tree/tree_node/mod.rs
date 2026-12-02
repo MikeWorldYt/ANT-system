@@ -25,7 +25,7 @@ use crate::services::tree::depth;
 use crate::services::tree::review_links;
 use crate::services::tree::tree_store::{get_node, is_locked_type};
 use actions::{compute_actions, file_actions, link_actions, mark_moves};
-use entries::{is_untracked_review, level_entries, Entry};
+use entries::{is_untracked_review, level_entries, lists_folders, Entry};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -52,6 +52,8 @@ pub struct TreeNode {
     pub link_path: Option<String>,
     pub flags: Vec<String>,
     pub has_children: bool,
+    // At least one folder the level below would list, so the navigation pane shows a chevron only where there is something to open.
+    pub has_folders: bool,
     pub is_git: bool,
     pub fixed_prefix: String,
     pub editable_name: String,
@@ -191,6 +193,7 @@ fn file_node(root: &Path, parent: &[String], name: String, concealed: bool, stam
         link_path: None,
         flags: Vec::new(),
         has_children: false,
+        has_folders: false,
         is_git: false,
         fixed_prefix: String::new(),
         editable_name: name.clone(),
@@ -240,6 +243,7 @@ fn make_node(root: &Path, data: &Mapping, parent: &[String], entry: Entry, limit
     let reserved = is_reserved(&rel_parts);
     // Every real folder opens, even when empty or past the depth limit, where its children are read from disk on demand.
     let has_children = !ghost && !linked;
+    let has_folders = has_children && lists_folders(&abs_path, data, &rel_parts, limit);
     let is_git = !ghost && !linked && GIT_MARKERS.iter().any(|m| abs_path.join(m).exists());
 
     let info_broken = info.as_ref().is_some_and(|i| i.error.is_some());
@@ -270,6 +274,7 @@ fn make_node(root: &Path, data: &Mapping, parent: &[String], entry: Entry, limit
         link_path: entry.link.as_deref().map(|owner| review_links::rev_path(root, owner)),
         flags: node_flags(depth, yaml_entry),
         has_children,
+        has_folders,
         is_git,
         fixed_prefix,
         editable_name,

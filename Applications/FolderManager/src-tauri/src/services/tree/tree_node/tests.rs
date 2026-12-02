@@ -434,3 +434,20 @@ fn a_cancelled_stream_sends_nothing_and_has_no_moves() {
     assert!(stream_children(dir.path(), &data, &[], || true, |c| Ok(sent += c.len())).unwrap().is_none());
     assert_eq!(sent, 0);
 }
+
+#[test]
+fn a_folder_offers_a_chevron_only_when_it_holds_a_listed_subfolder() {
+    let dir = storage(
+        "has-folders",
+        &["100.A/01.Files/.ant", "100.A/02.Empty", "100.A/03.Sub/Inner", "100.A/04.Hid/05.X", "100.A/06.Ghost"],
+        "100.A:\n  type: NODE-L1\n  04.Hid:\n    type: NODE-L2\n    05.X: {type: NODE-L3, flags: hidden}\n  06.Ghost:\n    type: NODE-L2\n    07.Planned: {type: NODE-L3}\n",
+    );
+    std::fs::write(dir.path().join("100.A/01.Files/notes.txt"), "x").unwrap();
+    let data = crate::test_support::yaml(dir.path());
+    let kids = build_children(dir.path(), &data, &rel(&["100.A"])).unwrap();
+    let shown: Vec<(&str, bool, bool)> = kids.iter().map(|n| (n.name.as_str(), n.has_children, n.has_folders)).collect();
+    assert_eq!(
+        shown,
+        [("01.Files", true, false), ("02.Empty", true, false), ("03.Sub", true, true), ("04.Hid", true, false), ("06.Ghost", true, true)]
+    );
+}

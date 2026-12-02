@@ -13,7 +13,7 @@ use crate::domain::names::{is_system_root_name, numeric_id, support_kind};
 use crate::domain::tree_types::{child_entries, flags_in, META_KEYS};
 use crate::infra::fs_safe::{dir_entries, io_err, join_rel};
 use crate::infra::link_list;
-use crate::infra::scan::list_subdirs;
+use crate::infra::scan::{is_real_dir, list_subdirs};
 use crate::services::tree::review_links;
 use crate::services::tree::tree_store::get_node;
 
@@ -102,6 +102,28 @@ pub(super) fn level_entries(root: &Path, data: &Mapping, parent: &[String], limi
         .collect();
     entries.sort_by_cached_key(|e| (tail_rank(&e.name), natural_key(&e.name)));
     Ok(entries)
+}
+
+// level_entries' folder rules stopped at the first folder a level would list, so a chevron costs one partial directory read.
+pub(super) fn lists_folders(dir: &Path, data: &Mapping, rel: &[String], limit: usize) -> bool {
+    let yaml: Vec<(&str, bool)> = get_node(data, rel)
+        .map(|m| child_entries(m).map(|(k, c)| (k, flags_in(c).iter().any(|f| f == HIDDEN_FLAG))).collect())
+        .unwrap_or_default();
+    // The review root also lists links that live outside its own folder, so it always opens.
+    if matches!(rel, [top] if top.eq_ignore_ascii_case(REVIEW_FOLDER)) || yaml.iter().any(|(k, hidden)| !hidden && !is_hidden_dir(k)) {
+        return true;
+    }
+    // An unreadable folder offers nothing here; opening it reports why.
+    let Ok(read) = fs::read_dir(dir) else { return false };
+    read.flatten().any(|entry| {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        entry.file_type().is_ok_and(|t| t.is_dir())
+            && !is_hidden_dir(&name)
+            && !META_KEYS.contains(&name.as_str())
+            && !yaml.iter().any(|(k, hidden)| *hidden && *k == name)
+            && (!is_linked_folder(&name) || is_untracked_review(&name, rel.len(), limit))
+            && is_real_dir(&entry.path())
+    })
 }
 
 // Compares the first run of digits as a number, so PJ.999 comes before PJ.1000.

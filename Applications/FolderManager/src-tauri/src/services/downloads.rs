@@ -111,6 +111,7 @@ fn node(root: &str, parent: &[String], name: String, abs: PathBuf, file: bool, s
         flags: Vec::new(),
         // Folders are listed when opened, so each one is offered as expandable without reading it.
         has_children: !file,
+        has_folders: !file,
         is_git: false,
         fixed_prefix: String::new(),
         editable_name: name.clone(),

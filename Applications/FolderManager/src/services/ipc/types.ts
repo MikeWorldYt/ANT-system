@@ -57,6 +57,7 @@ export interface TreeNode {
   linkPath: string | null;
   flags: string[];
   hasChildren: boolean;
+  hasFolders: boolean;
   isGit: boolean;
   fixedPrefix: string;
   editableName: string;

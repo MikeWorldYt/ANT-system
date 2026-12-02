@@ -181,6 +181,7 @@ function node(draft: Draft, parent: string[]): TreeNode {
     // As the backend does, a node made on level 3, the edge of the default index, takes files.
     flags: draft.data || (level === 3 && !draft.project && !draft.support && !draft.file && !draft.plain) ? ["data"] : [],
     hasChildren: children.length > 0,
+    hasFolders: children.some((c) => !c.file),
     isGit: false,
     fixedPrefix: prefix,
     editableName: draft.name.slice(prefix.length),
