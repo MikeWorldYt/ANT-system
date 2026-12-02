@@ -100,7 +100,12 @@ const tipped = (node: EventTarget | null): HTMLElement | null => (node instanceo
 
 export function installTooltips(): void {
   document.body.append(tip);
-  document.addEventListener("mouseover", (ev) => enter(tipped(ev.target)));
+  // Content drawn under a still cursor (startup, repaints) fires mouseover too, so a tip waits for the pointer to really move.
+  document.addEventListener("mouseover", (ev) => {
+    const t = tipped(ev.target);
+    if (t === null) enter(null);
+  });
+  document.addEventListener("mousemove", (ev) => enter(tipped(ev.target)), { passive: true });
   document.addEventListener("focusin", (ev) => {
     const t = tipped(ev.target);
     if (t?.matches(":focus-visible")) enter(t);
