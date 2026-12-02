@@ -12,6 +12,7 @@ import { textInput } from "../../atoms/text-input";
 import { hitIcon, installSearchDrag } from "../../../hooks/search-drag";
 
 interface Item {
+  key: string;
   label: string;
   hint: string;
   parts?: string[];
@@ -66,6 +67,9 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
   let dividers: number[] = [];
   let lastSuggest: { key: string; prefix: string; found: Suggestion[] } | null = null;
   let active = 0;
+  // Streaming batches rebuild the list, so a user's pick is followed by key and not by index.
+  let chosen = false;
+  let activeKey = "";
   let latest = 0;
   let timer: number | undefined;
   let restTimer: number | undefined;
@@ -88,13 +92,22 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     live.textContent = "";
   }
 
-  function mark(): void {
+  function mark(scroll = true): void {
     const options = list.querySelectorAll("li[role=option]");
     options.forEach((li, i) => li.setAttribute("aria-selected", String(i === active)));
     const current = options[active];
+    activeKey = items[active]?.key ?? "";
     if (current) input.setAttribute("aria-activedescendant", current.id);
     else input.removeAttribute("aria-activedescendant");
-    current?.scrollIntoView({ block: "nearest" });
+    if (scroll) current?.scrollIntoView({ block: "nearest" });
+  }
+
+  // Stops a running search for good: late hits are dropped and the list stays shut until the user comes back.
+  function pause(): void {
+    latest++;
+    window.clearTimeout(timer);
+    restPending = false;
+    close();
   }
 
   function show(extra: string[] = []): void {
@@ -103,16 +116,28 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
       const li = el("li", { class: "search-hit", role: "option", id: `search-hit-${i}` }, ...icon, el("span", { class: "hit-name" }, item.label), el("span", { class: "hit-path" }, item.hint));
       if (item.parts) li.dataset.key = item.parts.join("/");
       li.addEventListener("click", item.pick);
+      // mousemove, not mouseenter: a rebuilt list under a still cursor must not move the highlight.
+      li.addEventListener("mousemove", () => {
+        if (active === i) return;
+        active = i;
+        chosen = true;
+        mark(false);
+      });
       return dividers.includes(i) ? [el("li", { class: "search-divider", role: "separator" }), li] : [li];
     });
     const notes = items.length === 0 ? ["No matches", ...extra] : extra;
     rows.push(...notes.map((text) => el("li", { class: "search-empty", role: "presentation" }, text)));
+    const top = list.scrollTop;
     list.replaceChildren(...rows);
     live.textContent = items.length === 0 ? "No matches" : plural(items.length, "result");
+    const wasHidden = list.hidden === true;
     list.hidden = false;
     input.setAttribute("aria-expanded", "true");
-    active = 0;
-    mark();
+    const kept = chosen ? items.findIndex((item) => item.key === activeKey) : -1;
+    active = kept >= 0 ? kept : 0;
+    if (kept < 0) chosen = false;
+    if (!wasHidden) list.scrollTop = top;
+    mark(wasHidden || kept < 0);
   }
 
   function pickSuggestion(picked: string, before: string, s: Suggestion): void {
@@ -139,7 +164,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     if (mine !== latest) return true;
     lastSuggest = { key, prefix: partial, found };
     if (found.length === 0) return false;
-    items = found.map((s) => ({ label: s.label, hint: s.hint, pick: () => pickSuggestion(key, before, s) }));
+    items = found.map((s) => ({ key: `${s.value}|${s.label}`, label: s.label, hint: s.hint, pick: () => pickSuggestion(key, before, s) }));
     // Folder suggestions list the support folders last; the divider sets them apart from the nodes.
     const support = key === "in" ? found.findIndex((s) => isSupport(s.value.split("/"))) : -1;
     dividers = support > 0 ? [support] : [];
@@ -159,7 +184,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     const picks = [...plain, ...support];
     items = picks.map((at) => {
       const parts = hits[at] ?? [];
-      return { label: parts[parts.length - 1] ?? "", hint: parts.slice(0, -1).join(" › "), parts, pick: () => void open(at) };
+      return { key: parts.join("/"), label: parts[parts.length - 1] ?? "", hint: parts.slice(0, -1).join(" › "), parts, pick: () => void open(at) };
     });
     const notes: string[] = [];
     if (dbCount > LIMIT) notes.push(`${dbCount - LIMIT} more, narrow the search`);
@@ -173,6 +198,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     const found = await searchFiles(queryText());
     if (mine !== latest) return;
     items = found.slice(0, LIMIT).map((hit: FileHit) => ({
+      key: [...hit.folder, hit.name].join("/"),
       label: hit.name,
       hint: hit.folder.join(" › "),
       icon: hitIcon(hit.folder),
@@ -211,6 +237,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     const mine = ++latest;
     window.clearTimeout(restTimer);
     restPending = false;
+    chosen = false;
     const text = input.value.trim();
     if (!text && chips.length === 0) {
       close();
@@ -238,7 +265,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
   async function open(i: number): Promise<void> {
     const parts = hits[i];
     if (!parts) return;
-    close();
+    pause();
     try {
       await reveal(parts);
     } catch (e) {
@@ -250,7 +277,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
 
   // The views list folders only, so a file is shown by selecting the folder that holds it.
   async function openFile(hit: FileHit): Promise<void> {
-    close();
+    pause();
     try {
       await reveal(hit.folder);
     } catch (e) {
@@ -281,9 +308,14 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     // Ctrl combos must reach the global shortcuts, so Ctrl+F and Ctrl+K work from inside the box.
     if (!ev.ctrlKey && !ev.metaKey) ev.stopPropagation();
     const isOpen = !list.hidden && items.length > 0;
-    if (ev.key === "ArrowDown" && isOpen) active = (active + 1) % items.length;
-    else if (ev.key === "ArrowUp" && isOpen) active = (active - 1 + items.length) % items.length;
-    else if (ev.key === "Enter" || (ev.key === "Tab" && isOpen && !ev.shiftKey)) {
+    if (ev.key === "ArrowDown" && list.hidden && (input.value.trim() || chips.length > 0)) void run();
+    else if (ev.key === "ArrowDown" && isOpen) {
+      active = (active + 1) % items.length;
+      chosen = true;
+    } else if (ev.key === "ArrowUp" && isOpen) {
+      active = (active - 1 + items.length) % items.length;
+      chosen = true;
+    } else if (ev.key === "Enter" || (ev.key === "Tab" && isOpen && !ev.shiftKey)) {
       window.clearTimeout(timer);
       if (isOpen) items[active]?.pick();
       else void run();
@@ -296,7 +328,11 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
       void run();
     } else return;
     ev.preventDefault();
-    if (ev.key.startsWith("Arrow")) mark();
+    if (ev.key.startsWith("Arrow") && chosen) mark();
+  });
+  // The box stays focused after a pick, so a click is how the user comes back to the paused search.
+  input.addEventListener("click", () => {
+    if (list.hidden && (input.value.trim() || chips.length > 0)) void run();
   });
   input.addEventListener("focus", () => {
     focused = true;
