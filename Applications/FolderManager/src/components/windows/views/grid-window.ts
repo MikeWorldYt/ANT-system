@@ -8,7 +8,7 @@ const BUFFER_ROWS = 6;
 // Built before the layout is known, enough to fill any view and measure the rows.
 const FIRST_GUESS = 120;
 
-interface Metrics {
+export interface Metrics {
   perRow: number;
   rowHeight: number;
   gap: number;
@@ -16,7 +16,7 @@ interface Metrics {
   base: number;
 }
 
-interface Layout {
+export interface Layout {
   total: number;
   build: (index: number) => HTMLElement;
   head: Element[];
@@ -31,16 +31,21 @@ export interface GridWindow {
   perRow(): number;
   // Scrolls the item's row into view and builds it, so it can be focused or marked.
   reveal(index: number, block: "nearest" | "center"): void;
+  metrics(): Metrics | null;
+  // Frees a window whose root is dropped, as the columns view rebuilds its columns on each render.
+  stop(): void;
 }
 
 const topIn = (root: HTMLElement, item: Element): number => item.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop;
 
-export function createGridWindow(root: HTMLElement): GridWindow {
+// `seed` carries the measures of a window this one replaces, so its first paint needs no guess.
+export function createGridWindow(root: HTMLElement, seed: Metrics | null = null): GridWindow {
   let layout: Layout | null = null;
-  let metrics: Metrics | null = null;
+  let metrics: Metrics | null = seed;
   let start = 0;
   let end = 0;
   let frame: number | undefined;
+  let size = "";
 
   function spacer(height: number): HTMLElement {
     const box = el("div", { class: "grid-spacer", "aria-hidden": "true" });
@@ -80,13 +85,17 @@ export function createGridWindow(root: HTMLElement): GridWindow {
     const items: HTMLElement[] = [];
     for (let i = slice.start; i < slice.end; i++) items.push(layout.build(i));
     const gap = metrics?.gap ?? 0;
+    const focused = root.contains(document.activeElement) && document.activeElement !== root;
     // A spacer and the gap after or before it together stand for the rows it replaces.
     root.replaceChildren(...layout.head, ...(slice.before > 0 ? [spacer(slice.before - gap)] : []), ...items, ...(slice.after > 0 ? [spacer(slice.after - gap)] : []), ...layout.tail);
     root.scrollTop = scrollTop;
+    // A focused row scrolled out goes with the rebuilt rows, so a focusable list takes the focus and keeps its keys.
+    if (focused && !root.contains(document.activeElement)) root.focus({ preventScroll: true });
     [start, end] = [slice.start, slice.end];
     const fresh = measure(items, slice.before);
     const changed = fresh !== null && (metrics === null || fresh.perRow !== metrics.perRow || Math.abs(fresh.rowHeight - metrics.rowHeight) > 1 || Math.abs(fresh.base - metrics.base) > 1);
     metrics = fresh;
+    size = `${root.clientWidth}x${root.clientHeight}`;
     if (changed && settle) draw(scrollTop, false);
   }
 
@@ -100,12 +109,14 @@ export function createGridWindow(root: HTMLElement): GridWindow {
   }
 
   root.addEventListener("scroll", onScroll, { passive: true });
-  // A new width can change how many tiles fit a row.
-  new ResizeObserver(() => {
-    if (!layout) return;
+  // A new width can change how many tiles fit a row; the first report after a paint is the size it was drawn at.
+  const resized = new ResizeObserver(() => {
+    const next = `${root.clientWidth}x${root.clientHeight}`;
+    if (!layout || next === size) return;
     metrics = null;
     draw(root.scrollTop);
-  }).observe(root);
+  });
+  resized.observe(root);
 
   return {
     paint(next, scrollTop) {
@@ -127,6 +138,14 @@ export function createGridWindow(root: HTMLElement): GridWindow {
       if (block === "nearest" && inView) return;
       const target = block === "center" ? rowTop - (view - metrics.rowHeight) / 2 : rowTop < root.scrollTop ? rowTop : rowTop + metrics.rowHeight - view;
       draw(Math.max(0, target));
+    },
+    metrics: () => metrics,
+    stop() {
+      layout = null;
+      root.removeEventListener("scroll", onScroll);
+      resized.disconnect();
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      frame = undefined;
     },
   };
 }

@@ -24,9 +24,27 @@ import type { TreeNode } from "../../../services/ipc/types";
 import { openFolder } from "../../../hooks/path-actions";
 import { focusItem } from "../../../hooks/focus-return";
 import type { ViewMode } from "./view-mode";
+import { createGridWindow, type GridWindow, type Layout } from "./grid-window";
 import { isTemplatesHome, newTemplateItem } from "../../molecules/new-template-item";
 import { beginEntry, enterFromRight, entering } from "../../../services/motion";
 import { tabEntering, takeFreshTab } from "../../../hooks/tabs";
+
+// From this many rows a column builds only the ones in view; the root column, with its entries, is always small.
+const WINDOW_ROWS = 200;
+
+interface Line {
+  key: string | null;
+  build: () => HTMLElement;
+}
+
+// A big column waiting to be painted once mounted, with the lines of its path row and its roving row.
+interface Painting {
+  key: string;
+  column: HTMLElement;
+  layout: Layout;
+  path: number;
+  tab: number;
+}
 
 // Why an empty column is empty: a filter hides the review list, or the folder has no content.
 function emptyLegend(parent: TreeNode | null): string | null {
@@ -45,6 +63,8 @@ export function createColumnsView(): ViewMode {
   let revealed: string | null = null;
   let sliding = new Set<string>();
   let shownColumns = new Set<string>();
+  let windows = new Map<string, { column: HTMLElement; win: GridWindow }>();
+  let painting: Painting[] = [];
   // A pane that opens or changes width shows the deepest column, which is the one in use.
   const resized = new ResizeObserver(() => {
     root.scrollLeft = root.scrollWidth;
@@ -99,6 +119,9 @@ export function createColumnsView(): ViewMode {
     return item;
   }
 
+  // Only a virtual list is told apart by the open entry; folder columns keep their key, so moving between entries does not slide them again.
+  const keyOfColumn = (c: HTMLElement) => (c.dataset.key === undefined ? `list|${state.virtual}` : c.dataset.key);
+
   // The tail group starts just past its separator.
   const sepCut = (rows: HTMLElement[]): number => {
     const sep = rows.findIndex((r, i) => r.classList.contains("col-sep") && i > 0);
@@ -137,22 +160,37 @@ export function createColumnsView(): ViewMode {
     if (reading) column.setAttribute("aria-busy", "true");
     const legend = reading ? (painted ? "Loading…" : null) : nodes.length === 0 ? (listing?.id === "review" && reviewFilter().hidden.length > 0 ? "No active filters" : (listing?.empty ?? emptyLegend(parentNode))) : null;
     const siblings = nodes.map((n) => keyOf(n.relParts));
-    const rows = nodes.flatMap((n, i) => {
+    const creator = !listing && isTemplatesHome(parentNode) ? newTemplateItem(parentNode, "col-item", "option") : null;
+    const windowed = index > 0 && !creator && nodes.length >= WINDOW_ROWS;
+    const lines = nodes.flatMap((n, i): Line[] => {
       const prev = nodes[i - 1];
       // Review links are grouped by category, so a change of category gets a line between the groups.
       const groupStart = prev && (listing?.id === "review" ? reviewGroup(prev) !== reviewGroup(n) : prev.linked && n.linked && linkCategory(prev) !== linkCategory(n));
       const tailStart = prev && !n.file && !isTailNode(prev) && isTailNode(n);
-      const item = buildItem(n, n === onPath, keyOf(n.relParts) === tabbableKey, siblings);
-      return groupStart || tailStart ? [el("div", { class: "col-sep", role: "separator" }), item] : [item];
+      const key = keyOf(n.relParts);
+      const build = (): HTMLElement => {
+        const item = buildItem(n, n === onPath, key === tabbableKey, siblings);
+        // Only some rows of a big column are built, so each tells where it stands in the whole.
+        if (windowed) {
+          item.setAttribute("aria-setsize", String(nodes.length));
+          item.setAttribute("aria-posinset", String(i + 1));
+        }
+        return item;
+      };
+      const item = { key, build };
+      return groupStart || tailStart ? [{ key: null, build: () => el("div", { class: "col-sep", role: "separator" }) }, item] : [item];
     });
-    const creator = !listing && isTemplatesHome(parentNode) ? newTemplateItem(parentNode, "col-item", "option") : null;
-    column.append(
-      ...(listing ? [] : [columnSortToggle(column.dataset.key ?? "")]),
-      ...(managed ? [manageHeader("col-item")] : []),
-      ...(creator ? [creator] : []),
-      ...(index === 0 ? placeEntries(virtualEntries("col-item", "option", { tabbable: state.selectedKey === null, marker: "chevron" }), rows, sepCut(rows)) : rows),
-      ...(legend && !creator ? [el("p", { class: "column-legend" }, legend)] : []),
-    );
+    const head = [...(listing ? [] : [columnSortToggle(column.dataset.key ?? "")]), ...(managed ? [manageHeader("col-item")] : []), ...(creator ? [creator] : [])];
+    const tail = legend && !creator ? [el("p", { class: "column-legend" }, legend)] : [];
+    if (windowed) {
+      // Focusable from code, so the keys still work while the roving row is scrolled out and unbuilt.
+      column.tabIndex = -1;
+      const at = (key: string | null): number => (key === null ? -1 : lines.findIndex((l) => l.key === key));
+      painting.push({ key: keyOfColumn(column), column, layout: { total: lines.length, build: (i) => (lines[i] as Line).build(), head, tail }, path: at(col.pathKey), tab: at(tabbableKey) });
+      return column;
+    }
+    const rows = lines.map((l) => l.build());
+    column.append(...head, ...(index === 0 ? placeEntries(virtualEntries("col-item", "option", { tabbable: state.selectedKey === null, marker: "chevron" }), rows, sepCut(rows)) : rows), ...tail);
     return column;
   }
 
@@ -346,12 +384,29 @@ export function createColumnsView(): ViewMode {
       const last = cols.at(-1);
       // While a column loads or streams, its folder's own flag says whether folders are coming.
       const reserve = last && (last.nodes.some((n) => !n.file) || last.parent?.hasFolders === true) ? [el("div", { class: "column column-reserve", "aria-hidden": "true" })] : [];
+      const tops = new Map(Array.from(windows, ([k, w]): [string, number] => [k, w.column.scrollTop]));
+      painting = [];
       root.replaceChildren(...cols.map(buildColumn), ...reserve);
+      windows.forEach((w) => w.win.stop());
+      // A big column is measured once mounted; the window it replaces hands on its measures, so no first guess is built.
+      windows = new Map(
+        painting.map((p): [string, { column: HTMLElement; win: GridWindow }] => {
+          const win = createGridWindow(p.column, windows.get(p.key)?.win.metrics() ?? null);
+          win.paint(p.layout, tops.get(p.key) ?? offsets.get(p.key) ?? 0);
+          return [p.key, { column: p.column, win }];
+        }),
+      );
+      root.scrollLeft = left;
+      root.querySelectorAll<HTMLElement>(".column[data-key]").forEach((c) => {
+        if (!windows.has(c.dataset.key ?? "")) c.scrollTop = offsets.get(c.dataset.key ?? "") ?? 0;
+      });
+      // Only a move of the path or a new column scrolls; any other render must not fight the user's scrolling.
+      const reveal = `${state.selectedKey}|${openKey}|${root.childElementCount}`;
+      // The path row of a big column is built before the slide starts and the scroll below looks for it.
+      if (reveal !== revealed) painting.forEach((p) => windows.get(p.key)?.win.reveal(p.path, "nearest"));
       built = manageSnapshot();
       // Each newly opened column slides its folders and files in; a repaint during the slide resumes it.
       const columns = [...root.querySelectorAll<HTMLElement>(":scope > .column")];
-      // Only a virtual list is told apart by the open entry; folder columns keep their key, so moving between entries does not slide them again.
-      const keyOfColumn = (c: HTMLElement) => (c.dataset.key === undefined ? `list|${state.virtual}` : c.dataset.key);
       const fresh = state.tree !== null && takeFreshTab();
       const opened = columns.filter((c) => (fresh || !shownColumns.has(keyOfColumn(c))) && c.querySelector(".col-item"));
       if (state.tree !== null && opened.length > 0 && tabEntering()) {
@@ -362,12 +417,6 @@ export function createColumnsView(): ViewMode {
       // Each deeper column starts 100 ms after the one before it.
       columns.filter((c) => sliding.has(keyOfColumn(c))).forEach((c, depth) => enterFromRight([...c.querySelectorAll<HTMLElement>(":scope > .col-item")], depth * 100));
       shownColumns = new Set(columns.filter((c) => c.querySelector(".col-item")).map(keyOfColumn));
-      root.scrollLeft = left;
-      root.querySelectorAll<HTMLElement>(".column[data-key]").forEach((c) => {
-        c.scrollTop = offsets.get(c.dataset.key ?? "") ?? 0;
-      });
-      // Only a move of the path or a new column scrolls; any other render must not fight the user's scrolling.
-      const reveal = `${state.selectedKey}|${openKey}|${root.childElementCount}`;
       if (reveal !== revealed) {
         revealed = reveal;
         root.querySelectorAll<HTMLElement>(".col-item.on-path, .col-item.selected").forEach((e) => {
@@ -376,14 +425,18 @@ export function createColumnsView(): ViewMode {
         });
         root.lastElementChild?.scrollIntoView({ block: "nearest", inline: "nearest" });
       }
-      if (hadFocus) root.querySelector<HTMLElement>('.col-item[tabindex="0"]')?.focus({ preventScroll: true });
+      if (hadFocus) (root.querySelector<HTMLElement>('.col-item[tabindex="0"]') ?? painting.find((p) => p.tab >= 0)?.column)?.focus({ preventScroll: true });
       loadSelectedChildren();
     },
     focus() {
+      const holder = painting.find((p) => p.tab >= 0);
+      if (holder && !root.querySelector('.col-item[tabindex="0"]')) windows.get(holder.key)?.win.reveal(holder.tab, "nearest");
       focusItem(root.querySelector<HTMLElement>('.col-item[tabindex="0"]'));
     },
     destroy() {
       revealed = null;
+      windows.forEach((w) => w.win.stop());
+      windows.clear();
       resized.disconnect();
       root.remove();
     },
