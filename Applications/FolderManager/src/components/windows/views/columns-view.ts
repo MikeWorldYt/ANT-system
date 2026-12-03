@@ -3,6 +3,7 @@ import { folderContextMenu, isMenuKey, nodeContextMenu, nodeMenuFromKey } from "
 import { el } from "../../dom";
 import { guiIcon } from "../../atoms/gui-icons";
 import { folderIcon } from "../../atoms/icons";
+import { fileThumb } from "../../atoms/thumb";
 import { statusMark } from "../../atoms/status-mark";
 import { columnSortToggle } from "../../atoms/column-sort";
 import { favoriteMark, hideBox, importantMark, nameCell } from "../../molecules/name-cell";
@@ -68,7 +69,8 @@ export function createColumnsView(): ViewMode {
 
   function buildItem(n: TreeNode, onPath: boolean, tabbable: boolean, siblings: string[]): HTMLElement {
     const open = isOpen(n);
-    const icon = folderIcon(n, open);
+    // Files show their picture as in List, with the type icon until it arrives or when there is none.
+    const icon = n.file ? (fileThumb(n, () => folderIcon(n), { draggable: "false" }) as HTMLElement) : folderIcon(n, open);
     const lead = n.hasChildren ? nodeToggle(`${open ? "Close" : "Open"} ${n.name}`, open, icon) : icon;
     // A worknode shows its status before its name; other rows keep the status after the star.
     const item = el("div", { class: "col-item", role: "option", tabindex: tabbable ? "0" : "-1" }, ...hideBox(n), lead, ...(isWorknode(n) && n.status ? [statusMark(n.status)] : []), nameCell(n, false, true));
