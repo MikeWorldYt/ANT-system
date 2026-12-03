@@ -6,6 +6,9 @@ use crate::domain::tree_types::type_base;
 // A category's resources start as one shared folder; deeper levels name theirs after the node.
 const CATEGORY_RESOURCES: &str = "RES.Resources";
 
+// Templates live only in the root ANT.TEMPLATES; a node's TPL folder is a leftover of older storages, kept until removed.
+pub const LEGACY_KINDS: &[&str] = &["TPL"];
+
 pub fn allowed_kinds(name: &str, node_type: &str, level: usize, limit: usize) -> Vec<&'static str> {
     let numbered = if level == 1 { is_main_category(name) } else { has_node_id(name) };
     if type_base(node_type) != "NODE" || !numbered || level > limit {
@@ -15,7 +18,7 @@ pub fn allowed_kinds(name: &str, node_type: &str, level: usize, limit: usize) ->
     // The tree stops at the depth limit, so a deepest node keeps only its review folder, on disk.
     // Only a main category gets screenshots and recordings by default; deeper nodes get them when the user adds them.
     if level < limit {
-        kinds.extend(["RES", "TPL", "SS", "REC"]);
+        kinds.extend(["RES", "SS", "REC"]);
     }
     kinds
 }
@@ -36,10 +39,10 @@ mod tests {
 
     #[test]
     fn kinds_follow_the_level_and_the_node_type() {
-        assert_eq!(allowed_kinds("100.WORK", "NODE-L1", 1, 3), ["REV", "RES", "TPL", "SS", "REC"]);
-        assert_eq!(allowed_kinds("01.Math", "NODE-L2", 2, 3), ["REV", "RES", "TPL", "SS", "REC"]);
+        assert_eq!(allowed_kinds("100.WORK", "NODE-L1", 1, 3), ["REV", "RES", "SS", "REC"]);
+        assert_eq!(allowed_kinds("01.Math", "NODE-L2", 2, 3), ["REV", "RES", "SS", "REC"]);
         assert_eq!(allowed_kinds("01.Algebra", "NODE-L3", 3, 3), ["REV"]);
-        assert_eq!(allowed_kinds("01.Algebra", "NODE-L3", 3, 4), ["REV", "RES", "TPL", "SS", "REC"]);
+        assert_eq!(allowed_kinds("01.Algebra", "NODE-L3", 3, 4), ["REV", "RES", "SS", "REC"]);
     }
 
     #[test]

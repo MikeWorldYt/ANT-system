@@ -12,10 +12,10 @@ fn each_level_lists_only_the_kinds_it_may_hold() {
     let category = at(&["100.ACADEMIC"]).unwrap();
     assert_eq!(
         summary(&category),
-        [("REV", "REV.ACADEMIC", false), ("RES", "RES.Resources", false), ("TPL", "TPL.ACADEMIC", false), ("SS", "SS.ACADEMIC", false), ("REC", "REC.ACADEMIC", false)]
+        [("REV", "REV.ACADEMIC", false), ("RES", "RES.Resources", false), ("SS", "SS.ACADEMIC", false), ("REC", "REC.ACADEMIC", false)]
     );
     let math = at(&["100.ACADEMIC", "01.Math"]).unwrap();
-    assert_eq!(summary(&math), [("REV", "98.Math", true), ("RES", "90.Math", true), ("TPL", "TPL.Math", false), ("SS", "SS.Math", false), ("REC", "REC.Math", false)]);
+    assert_eq!(summary(&math), [("REV", "98.Math", true), ("RES", "90.Math", true), ("SS", "SS.Math", false), ("REC", "REC.Math", false)]);
     assert_eq!(summary(&at(&["100.ACADEMIC", "01.Math", "01.Algebra"]).unwrap()), [("REV", "REV.Algebra", false)]);
 }
 
@@ -32,11 +32,12 @@ fn worknodes_support_folders_and_ghosts_have_no_rows() {
 fn adding_makes_the_folder_and_its_tree_entry() {
     let dir = academic("support-add");
     let math = rel(&["100.ACADEMIC", "01.Math"]);
-    let m = add_support(dir.path(), &math, "TPL").unwrap();
-    assert!(dir.path().join("100.ACADEMIC/01.Math/TPL.Math").is_dir());
-    assert_eq!(yaml_type(dir.path(), &["100.ACADEMIC", "01.Math", "TPL.Math"]), "TPL-L2");
+    let m = add_support(dir.path(), &math, "SS").unwrap();
+    assert!(dir.path().join("100.ACADEMIC/01.Math/SS.Math").is_dir());
+    assert_eq!(yaml_type(dir.path(), &["100.ACADEMIC", "01.Math", "SS.Math"]), "SS-L2");
     assert!(m.warnings.is_empty(), "{:?}", m.warnings);
-    assert!(matches!(add_support(dir.path(), &math, "TPL"), Err(FmError::AlreadyExists { .. })));
+    assert!(matches!(add_support(dir.path(), &math, "SS"), Err(FmError::AlreadyExists { .. })));
+    assert!(matches!(add_support(dir.path(), &math, "TPL"), Err(FmError::InvalidPath { .. })), "templates live only at the root");
     assert!(matches!(add_support(dir.path(), &math, "RES"), Err(FmError::AlreadyExists { .. })), "a legacy 90. folder already is the resources");
     add_support(dir.path(), &rel(&["100.ACADEMIC"]), "SS").unwrap();
     assert!(dir.path().join("100.ACADEMIC/SS.ACADEMIC").is_dir());

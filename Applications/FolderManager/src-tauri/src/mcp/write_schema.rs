@@ -62,7 +62,7 @@ pub(super) fn create_template() -> (Value, Value) {
 }
 
 pub(super) fn add_support() ->(Value, Value) {
-    on_node(json!({ "kind": { "type": "string", "enum": ["REV", "RES", "REC", "SS", "TPL"], "description": "The support folder to create; the node must be allowed it and not hold one already" } }), &["kind"])
+    on_node(json!({ "kind": { "type": "string", "enum": ["REV", "RES", "REC", "SS"], "description": "The support folder to create; the node must be allowed it and not hold one already" } }), &["kind"])
 }
 
 pub(super) fn close_worknode() -> (Value, Value) {
