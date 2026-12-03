@@ -1,4 +1,5 @@
 // Windows file images come from the shell, so icons and thumbnails match Explorer for every file type.
+use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::mem::size_of;
 use std::path::Path;
@@ -54,10 +55,43 @@ fn stuck_at() -> MutexGuard<'static, Option<Instant>> {
     STUCK_AT.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+// Icon-only images depend on the file type alone, except for these, which carry an icon of their own per file.
+const OWN_ICON_TYPES: &[&str] = &["exe", "lnk", "ico", "url", "msi", "cur", "ani", "appref-ms"];
+// A storage holds few types, yet odd names can make up many extensions; past this the cache starts over.
+const MAX_TYPE_ICONS: usize = 512;
+static TYPE_ICONS: Mutex<BTreeMap<(String, i32), String>> = Mutex::new(BTreeMap::new());
+
+fn type_icons() -> MutexGuard<'static, BTreeMap<(String, i32), String>> {
+    TYPE_ICONS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+// Folders are left out, as their names can look like extensions and their icons can be custom.
+fn type_key(path: &Path, pixels: i32) -> Option<(String, i32)> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    (!ext.is_empty() && !OWN_ICON_TYPES.contains(&ext.as_str()) && path.is_file()).then_some((ext, pixels))
+}
+
+// A folder of a thousand files of one type costs the shell a single call.
+fn icon(path: &Path, pixels: i32) -> R<Option<String>> {
+    let Some(key) = type_key(path, pixels) else { return in_apartment(path, pixels, SIIGBF_ICONONLY) };
+    if let Some(url) = type_icons().get(&key) {
+        return Ok(Some(url.clone()));
+    }
+    let url = in_apartment(path, pixels, SIIGBF_ICONONLY)?;
+    if let Some(url) = &url {
+        let mut icons = type_icons();
+        if icons.len() >= MAX_TYPE_ICONS {
+            icons.clear();
+        }
+        icons.insert(key, url.clone());
+    }
+    Ok(url)
+}
+
 // Type icons never hang, so only thumbnails are waited for on a thread of their own; one that does not answer falls back to the icon.
 fn sized(path: &Path, pixels: i32, flags: SIIGBF) -> R<Option<String>> {
     if flags == SIIGBF_ICONONLY {
-        return in_apartment(path, pixels, flags);
+        return icon(path, pixels);
     }
     let paused = stuck_at().is_some_and(|at| at.elapsed() < PAUSE_AFTER_STUCK);
     if !paused {
@@ -75,7 +109,7 @@ fn sized(path: &Path, pixels: i32, flags: SIIGBF) -> R<Option<String>> {
             }
         }
     }
-    if flags == SIIGBF_THUMBNAILONLY { Ok(None) } else { in_apartment(path, pixels, SIIGBF_ICONONLY) }
+    if flags == SIIGBF_THUMBNAILONLY { Ok(None) } else { icon(path, pixels) }
 }
 
 fn in_apartment(path: &Path, pixels: i32, flags: SIIGBF) -> R<Option<String>> {
