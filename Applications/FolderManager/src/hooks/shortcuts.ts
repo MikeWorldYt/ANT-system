@@ -22,6 +22,7 @@ export interface ShortcutTargets {
   newTab(): void;
   closeTab(): void;
   nextTab(): void;
+  pickView(index: number): void;
 }
 
 interface Binding extends KeyCombo {
@@ -91,7 +92,7 @@ function bindings(go: ShortcutTargets): Binding[] {
     if (n) fn(n);
   };
   const runs: Record<string, () => void> = {
-    ...go,
+    ...(({ pickView: _, ...rest }) => rest)(go),
     newNode: withSelected((n) => n.actions.addNext && void addNext(n, "node")),
     newWorknode: withSelected((n) => n.actions.addNext && n.relParts.length > 1 && void addNext(n, "worknode")),
     toggleFavorite: favoriteActed,
@@ -124,12 +125,34 @@ function bindings(go: ShortcutTargets): Binding[] {
   ];
 }
 
+// The webview's own keys are no part of the app; only its inspector (F12, Ctrl+Shift+I) and Ctrl +/- zoom stay.
+const BROWSER_KEYS = new Set(["mod:KeyG", "mod+shift:KeyG", ":F3", "shift:F3", "mod:KeyP", "mod+shift:KeyP", ":F2", ":F7", "mod:Digit0", "mod:Numpad0", "alt:ArrowLeft", "alt:ArrowRight", ":BrowserBack", ":BrowserForward", "mod+shift:KeyS", "mod:KeyH", "mod:KeyJ", "mod:KeyU", "mod:KeyR", "mod+shift:KeyR", ":F5", "shift:F5", "mod:F5", "mod+shift:KeyJ", "mod+shift:KeyC"]);
+const keyName = (ev: KeyboardEvent): string => `${ev.ctrlKey || ev.metaKey ? "mod" : ""}${(ev.ctrlKey || ev.metaKey) && ev.shiftKey ? "+" : ""}${ev.shiftKey ? "shift" : ""}${ev.altKey ? "alt" : ""}:${ev.code}`;
+
 export function installShortcuts(go: ShortcutTargets): void {
+  // Ctrl and the wheel would zoom the whole page; views that zoom themselves take the wheel first.
+  document.addEventListener("wheel", (ev) => {
+    if (ev.ctrlKey && !ev.defaultPrevented) ev.preventDefault();
+  }, { passive: false });
+  // The mouse's back and forward buttons would move the webview's history.
+  document.addEventListener("mouseup", (ev) => {
+    if (ev.button === 3 || ev.button === 4) ev.preventDefault();
+  });
   document.addEventListener("keydown", (ev) => {
-    if (ev.defaultPrevented || ev.shiftKey || overlayOpen()) return;
+    if (ev.defaultPrevented || overlayOpen()) return;
     const mod = ev.ctrlKey || ev.metaKey;
-    const hit = bindings(go).find((b) => b.code === ev.code && b.mod === mod && b.alt === ev.altKey);
-    if (!hit) return;
+    // As in Explorer, Ctrl+Shift and a digit picks a view in the order the view menu lists them; held modifiers let digits follow one another.
+    const digit = /^Digit([1-9])$/.exec(ev.code);
+    if (mod && ev.shiftKey && !ev.altKey && digit) {
+      ev.preventDefault();
+      go.pickView(Number(digit[1]) - 1);
+      return;
+    }
+    const hit = ev.shiftKey ? undefined : bindings(go).find((b) => b.code === ev.code && b.mod === mod && b.alt === ev.altKey);
+    if (!hit) {
+      if (BROWSER_KEYS.has(keyName(ev))) ev.preventDefault();
+      return;
+    }
     if (hit.plain && !onViews(ev.target)) return;
     if (!hit.inFields && isField(ev.target)) return;
     // Text the user selected, such as an error in the status line, copies as text instead of the selected folders.

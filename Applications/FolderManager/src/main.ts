@@ -45,6 +45,7 @@ installShortcuts({
   newTab: () => openTab(),
   closeTab: () => closeTab(),
   nextTab,
+  pickView: toolbar.pickView,
 });
 
 // Tree and Graph cannot draw a batch: Tree gives way to List, Graph to the default view when the batch can use it, and either comes back after.
