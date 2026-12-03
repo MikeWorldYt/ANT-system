@@ -348,7 +348,8 @@ export function createColumnsView(): ViewMode {
       built = manageSnapshot();
       // Each newly opened column slides its folders and files in; a repaint during the slide resumes it.
       const columns = [...root.querySelectorAll<HTMLElement>(":scope > .column")];
-      const keyOfColumn = (c: HTMLElement) => `${state.virtual}|${c.dataset.key ?? ""}`;
+      // Only a virtual list is told apart by the open entry; folder columns keep their key, so moving between entries does not slide them again.
+      const keyOfColumn = (c: HTMLElement) => (c.dataset.key === undefined ? `list|${state.virtual}` : c.dataset.key);
       const fresh = state.tree !== null && takeFreshTab();
       const opened = columns.filter((c) => (fresh || !shownColumns.has(keyOfColumn(c))) && c.querySelector(".col-item"));
       if (state.tree !== null && opened.length > 0 && tabEntering()) {
