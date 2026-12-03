@@ -53,6 +53,7 @@
 @import "./components/atoms/select.css";
 @import "./components/molecules/input-row.css";
 @import "./components/atoms/switch.css";
+@import "./components/atoms/range.css";
 @import "./components/molecules/choice-group.css";
 @import "./components/windows/settings.css";
 @import "./components/windows/board-view.css";

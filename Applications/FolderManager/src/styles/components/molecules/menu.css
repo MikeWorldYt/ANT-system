@@ -4,6 +4,7 @@
   overflow-y: auto; padding: 4px 0; background: var(--input-bg); border: 1px solid var(--border);
   box-shadow: var(--elev-2);
 }
+.see-through .ctx-menu { background: color-mix(in srgb, var(--input-bg) var(--overlay-a), transparent); backdrop-filter: blur(12px); }
 .ctx-node, .ctx-node .ctx-flyout { border-radius: var(--radius-sm); }
 /* Room on the left of the node menu for an icon, kept free on rows without one so the labels line up. */
 .ctx-node > .ctx-item, .ctx-node > .ctx-sub > .ctx-item { padding-left: 34px; }

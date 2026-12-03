@@ -4,7 +4,9 @@ use std::collections::{HashMap, HashSet};
 use std::process::Command;
 
 use serde::Deserialize;
-use tauri::AppHandle;
+use tauri::utils::config::WindowEffectsConfig;
+use tauri::window::{Effect, EffectsBuilder};
+use tauri::{AppHandle, WebviewWindow};
 
 use crate::commands::{run_locked, run_unlocked};
 use crate::domain::validation::valid_backup_folder;
@@ -30,6 +32,7 @@ const TAB_VIEW_VALUES: [&str; 2] = ["last", "default"];
 const THEME_VALUES: [&str; 3] = ["system", "light", "dark"];
 const ACCENT_VALUES: [&str; 5] = ["green", "blue", "purple", "coral", "gold"];
 const TEXT_SIZE_VALUES: [&str; 3] = ["small", "medium", "large"];
+const WINDOW_EFFECT_VALUES: [&str; 3] = ["none", "blur", "acrylic"];
 const BACKUP_FREQUENCIES: [&str; 3] = ["day", "week", "month"];
 const SHORTCUT_ACTIONS: [&str; 11] =
     ["focusSearch", "searchFiles", "editPath", "newNode", "newWorknode", "openSettings", "goUp", "toggleSidePanel", "moveDown", "toggleFavorite", "editDetails"];
@@ -69,6 +72,11 @@ fn hex_color(value: &str) -> bool {
     value.len() == 7 && value.starts_with('#') && value[1..].bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
+// A whole percent in its plain form, so the UI reads back exactly what it wrote.
+fn percent(value: &str, min: u8) -> bool {
+    value.parse::<u8>().is_ok_and(|n| (min..=100).contains(&n) && n.to_string() == value)
+}
+
 fn shortcuts_valid(value: &str) -> bool {
     let Ok(combos) = serde_yaml::from_str::<HashMap<String, Combo>>(value) else { return false };
     let mut seen = HashSet::new();
@@ -91,6 +99,10 @@ pub(crate) fn check(key: &str, value: &str) -> R<()> {
         "theme" => THEME_VALUES.contains(&value),
         "accent" | "iconColor" => ACCENT_VALUES.contains(&value) || hex_color(value),
         "textSize" => TEXT_SIZE_VALUES.contains(&value),
+        "windowEffect" => WINDOW_EFFECT_VALUES.contains(&value),
+        "transparency" => percent(value, 0),
+        // Panels must stay more opaque than the workspace, so they never drop to its level.
+        "panelOpacity" => percent(value, 10),
         "shortcuts" => shortcuts_valid(value),
         "backupFrequency" => BACKUP_FREQUENCIES.contains(&value),
         "backupFolder" => valid_backup_folder(value),
@@ -137,6 +149,22 @@ pub async fn set_setting(app: AppHandle, key: String, value: String) -> R<()> {
         Err(FmError::Internal { message: failures.join("; ") })
     })
     .await
+}
+
+fn window_effects(effect: &str) -> R<Option<WindowEffectsConfig>> {
+    let kind = match effect {
+        "none" => return Ok(None),
+        "blur" => Effect::Blur,
+        "acrylic" => Effect::Acrylic,
+        _ => return Err(FmError::Internal { message: format!("Unknown window effect {effect}") }),
+    };
+    Ok(Some(EffectsBuilder::new().effect(kind).build()))
+}
+
+#[tauri::command]
+pub fn set_window_effect(window: WebviewWindow, effect: String) -> R<()> {
+    let effects = window_effects(&effect)?;
+    window.set_effects(effects).map_err(|e| FmError::Internal { message: format!("Could not change the window effect: {e}") })
 }
 
 #[tauri::command]
@@ -200,6 +228,12 @@ mod tests {
             assert!(check("accent", bad).is_err() && check("iconColor", bad).is_err(), "{bad}");
         }
         assert!(check("textSize", "large").is_ok() && check("textSize", "huge").is_err());
+        assert!(check("transparency", "0").is_ok() && check("transparency", "100").is_ok());
+        assert!(check("windowEffect", "acrylic").is_ok() && check("windowEffect", "none").is_ok() && check("windowEffect", "mica").is_err() && check("windowBlur", "false").is_err());
+        for bad in ["101", "-1", "05", "50%", "4.5", ""] {
+            assert!(check("transparency", bad).is_err() && check("panelOpacity", bad).is_err(), "{bad}");
+        }
+        assert!(check("panelOpacity", "10").is_ok() && check("panelOpacity", "9").is_err());
         assert!(check("shortcuts", "{}").is_ok());
         assert!(check("shortcuts", r#"{"goUp": {"code": "ArrowUp", "mod": false, "alt": true}}"#).is_ok());
         assert!(check("shortcuts", r#"{"goUp": {"code": "ArrowUp"}}"#).is_err());
@@ -207,6 +241,13 @@ mod tests {
         assert!(check("shortcuts", r#"{"goUp": {"code": "Delete"}}"#).is_err());
         let twice = r#"{"goUp": {"code": "KeyJ", "mod": true}, "editPath": {"code": "KeyJ", "mod": true}}"#;
         assert!(check("shortcuts", twice).is_err());
+    }
+
+    #[test]
+    fn window_effects_map_to_native_effects_and_reject_unknown_values() {
+        assert!(window_effects("none").is_ok_and(|e| e.is_none()));
+        assert!(window_effects("blur").is_ok_and(|e| e.is_some()) && window_effects("acrylic").is_ok_and(|e| e.is_some()));
+        assert!(window_effects("mica").is_err() && window_effects("").is_err());
     }
 
     #[test]

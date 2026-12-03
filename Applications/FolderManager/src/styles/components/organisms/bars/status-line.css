@@ -1,5 +1,8 @@
 /* Footer status line, colored by level. */
-.status-line { display: flex; gap: 12px; min-height: 28px; padding: 6px 12px; font-size: var(--fs-label); color: var(--muted); border-top: 1px solid var(--border); }
+.status-line { display: flex; gap: 12px; min-height: 28px; padding: 6px 12px; font-size: var(--fs-label); color: var(--muted); border-top: 1px solid var(--border); background: var(--bg); }
+/* See-through, panels leave their fill to the window, which paints it once so frame and panels read as one surface. */
+.see-through :is(.status-line, .nav-bar, .nav-pane, .details-panel) { background: none; }
+.see-through .tab.active { --tab-fill: transparent; --tab-base: transparent; }
 .status-text[data-level="info"] { color: var(--text); }
 .status-text[data-level="warning"] { color: var(--st-review); }
 .status-text[data-level="error"] { color: var(--delete-hover); }

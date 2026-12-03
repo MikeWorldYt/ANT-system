@@ -1,7 +1,10 @@
-// Puts the theme, accent color and text size from the settings onto the page.
-import { state, type AccentId, type TextSize } from "../services/store/state";
+// Puts the theme, accent color, text size and window transparency from the settings onto the page.
+import { state, type AccentId, type TextSize, type WindowEffect } from "../services/store/state";
 import { isHexColor } from "../services/store/hex-color";
 import { setIconColor } from "../components/atoms/icons";
+import { reportError } from "../components/organisms/bars/status-line";
+import { setWindowEffect } from "../services/ipc/api";
+import { syncFrameMask } from "./frame-mask";
 
 export const ACCENTS: { value: AccentId; label: string; color: string }[] = [
   { value: "green", label: "Green", color: "#00b386" },
@@ -36,7 +39,7 @@ function readableAccent(color: string, light: boolean): string {
   const hit = readableCache.get(key);
   if (hit) return hit;
   const css = getComputedStyle(document.documentElement);
-  const surfaces = ["--bg", "--tree-bg", "--input-bg", "--field-bg"].map((v) => toRgb(css.getPropertyValue(v)));
+  const surfaces = ["--bg-solid", "--tree-solid", "--input-bg", "--field-bg"].map((v) => toRgb(css.getPropertyValue(v)));
   const target: Rgb = light ? [0, 0, 0] : [255, 255, 255];
   let c = toRgb(color);
   for (let step = 0; step < 20 && surfaces.some((s) => contrast(c, s) < 4.5); step++) c = c.map((v, i) => v + (target[i] - v) * 0.08) as Rgb;
@@ -55,9 +58,34 @@ lightQuery.addEventListener("change", () => {
 // The whole interface is scaled, because most sizes in the stylesheet are fixed points.
 const TEXT_ZOOM: Record<TextSize, string> = { small: "1", medium: "1.1", large: "1.25" };
 
+// The OS effect is a native call, so it is sent only when the wanted effect changes; the window starts without one.
+let appliedEffect: WindowEffect = "none";
+function syncWindowEffect(effect: WindowEffect): void {
+  if (effect === appliedEffect) return;
+  appliedEffect = effect;
+  setWindowEffect(effect).catch((e) => reportError("warning", e, "Window effect"));
+}
+
+// The frame fill is cut out under the workspaces, so each surface paints straight over the desktop: workspaces show t, frame and panels t * (1 - panel opacity).
+function applyTransparency(root: HTMLElement, transparency: number, panelOpacity: number, effect: WindowEffect): void {
+  const t = transparency / 100;
+  const open = 1 - panelOpacity / 100;
+  const pct = (alpha: number) => `${Math.round(alpha * 1000) / 10}%`;
+  root.style.setProperty("--surface-a", pct(1 - t));
+  root.style.setProperty("--panel-a", pct(1 - t * open));
+  // Menus and dialogs lie over the app's own text, so they keep enough cover to stay readable.
+  const overlay = Math.max(0.8, 1 - t * open);
+  root.style.setProperty("--overlay-a", pct(overlay));
+  // Dialogs keep the 78% they show at 0% transparency as their share of the overlay cover.
+  root.style.setProperty("--dialog-a", pct(overlay * 0.78));
+  root.classList.toggle("see-through", t > 0);
+  syncFrameMask(t > 0);
+  syncWindowEffect(t > 0 ? effect : "none");
+}
+
 export function applyAppearance(): void {
   const root = document.documentElement;
-  const { theme, accent, iconColor, textSize } = state.settings;
+  const { theme, accent, iconColor, textSize, transparency, panelOpacity, windowEffect } = state.settings;
   const color = accentColor(accent) ?? "#00b386";
   root.dataset.theme = theme;
   const readable = readableAccent(color, theme === "light" || (theme === "system" && lightQuery.matches));
@@ -66,4 +94,5 @@ export function applyAppearance(): void {
   // Purple is the color the icons were drawn in, so it keeps their original shading.
   setIconColor(iconColor === "purple" ? null : (accentColor(iconColor) ?? null));
   root.style.zoom = TEXT_ZOOM[textSize];
+  applyTransparency(root, transparency, panelOpacity, windowEffect);
 }

@@ -2,11 +2,14 @@
 * { box-sizing: border-box; }
 html, body, #app { height: 100%; margin: 0; }
 body {
-  background: var(--bg);
+  background: var(--window-bg);
   color: var(--text);
   font: var(--fs-body) "Segoe UI", system-ui, sans-serif;
 }
 #app { display: flex; flex-direction: column; }
+/* See-through, the frame fill moves to a layer masked around the workspaces (frame-mask.ts), so they show the desktop past it. */
+.see-through body { background: none; }
+.see-through body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: var(--window-bg); mask: var(--frame-mask, none) 0 0 / 100% 100% no-repeat luminance; }
 /* A desktop app: clicks and drags never select the chrome's text; only what can be edited or copied stays selectable. */
 body { user-select: none; }
 input, textarea, [contenteditable="true"] { user-select: text; }

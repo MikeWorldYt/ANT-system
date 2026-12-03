@@ -44,7 +44,7 @@ dialog:not(.picker-dialog) .dialog-buttons .btn { min-width: 84px; padding: 6px 
 @keyframes dialog-drop { from { opacity: 0; transform: translateY(-16px); } }
 @keyframes dialog-fade { from { opacity: 0; } }
 /* Windows let the app show through, like the graph's file boxes; the page behind a modal blurs so the window stays the focus. */
-dialog.confirm, dialog.settings-window[open] { background: color-mix(in srgb, var(--input-bg) 78%, transparent); backdrop-filter: blur(12px); }
+dialog.confirm, dialog.settings-window[open] { background: color-mix(in srgb, var(--input-bg) var(--dialog-a), transparent); backdrop-filter: blur(12px); }
 dialog.confirm::backdrop, dialog.settings-window::backdrop { backdrop-filter: blur(1px); }
 /* Text stays selectable for copying or translating; buttons do not. */
 dialog button { user-select: none; }

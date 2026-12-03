@@ -204,6 +204,7 @@ pub fn run() {
             settings::get_settings,
             settings::set_setting,
             settings::open_link,
+            settings::set_window_effect,
             commands::check_update,
             commands::start_update,
             commands::search_nodes,

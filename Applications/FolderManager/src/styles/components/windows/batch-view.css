@@ -50,6 +50,8 @@
 /* The replay of a finished run, laid over the pane until the files are filed and the graph has shown their trip. */
 .tree-host.replaying { position: relative; }
 .batch-replay { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; background: var(--tree-bg); }
+/* See-through, the list it covers would read through it, so it is blurred away. */
+.see-through .batch-replay { backdrop-filter: blur(12px); }
 .batch-replay > .replay-grid { flex: 1; min-height: 0; }
 .batch-replay[hidden] { display: none; }
 .batch-replay.through { background: transparent; pointer-events: none; }

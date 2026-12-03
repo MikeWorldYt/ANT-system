@@ -2,6 +2,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { inSystem, isFmError } from "./types";
 import { hiddenItemsShown } from "../store/view-prefs";
+import type { WindowEffect } from "../store/state";
 import type {
   AiClient,
   ApplyOutcome,
@@ -176,6 +177,7 @@ export const setUserFlag = (relParts: string[], on: boolean, flag: "data" | "aut
 export const answerCopy = (relParts: string[], answer: CopyAnswer) => call<void>("answer_copy", { relParts, answer });
 export const getSettings = () => call<Record<string, string>>("get_settings");
 export const setSetting = (key: string, value: string) => call<void>("set_setting", { key, value });
+export const setWindowEffect = (effect: WindowEffect) => call<void>("set_window_effect", { effect });
 export const openLink = (link: "issues" | "mail" | "changelog" | "docs") => call<void>("open_link", { link });
 export interface BackupEntry {
   name: string;

@@ -82,6 +82,7 @@ export type Theme = "system" | "light" | "dark";
 export type AccentId = "green" | "blue" | "purple" | "coral" | "gold";
 export type AccentValue = AccentId | HexColor;
 export type TextSize = "small" | "medium" | "large";
+export type WindowEffect = "none" | "blur" | "acrylic";
 export type TabView = "last" | "default";
 export type StartView = "continue" | "columns" | "grid" | "list" | "details" | "cards" | "graph";
 
@@ -111,6 +112,11 @@ export interface Settings {
   accent: AccentValue;
   iconColor: AccentValue;
   textSize: TextSize;
+  // Percent of the workspace the desktop shows through; 0 keeps the window opaque.
+  transparency: number;
+  windowEffect: WindowEffect;
+  // Percent of the remaining see-through that panels cover, so they always read more opaque than the workspace.
+  panelOpacity: number;
   backupFrequency: BackupFrequency;
   backupKeep: number;
   // Empty means the default folder inside the Storage.
@@ -159,7 +165,7 @@ export const state: State = {
   hiddenChoices: [],
   editing: null,
   sorts: readSorts(),
-  settings: { pinFavorites: true, hideDone: false, hideDirectoryIdentifiers: false, confirmDelete: true, batchDropToGroup: true, autoUpdate: true, installUpdates: true, betaUpdates: false, debugLogging: false, backupAuto: false, watchExternal: true, autoOpenColumns: false, showFavorites: true, showDownloads: true, showReview: true, showSystemFolders: false, mcpWrites: false, mcpTrusted: [], adminIdentifiers: false, theme: "dark", accent: "green", iconColor: "purple", textSize: "small", backupFrequency: "day", backupKeep: 5, backupFolder: "", onLaunch: "continue", startView: "continue", tabView: "last", shortcuts: {} },
+  settings: { pinFavorites: true, hideDone: false, hideDirectoryIdentifiers: false, confirmDelete: true, batchDropToGroup: true, autoUpdate: true, installUpdates: true, betaUpdates: false, debugLogging: false, backupAuto: false, watchExternal: true, autoOpenColumns: false, showFavorites: true, showDownloads: true, showReview: true, showSystemFolders: false, mcpWrites: false, mcpTrusted: [], adminIdentifiers: false, theme: "dark", accent: "green", iconColor: "purple", textSize: "small", transparency: 8, windowEffect: "blur", panelOpacity: 33, backupFrequency: "day", backupKeep: 5, backupFolder: "", onLaunch: "continue", startView: "continue", tabView: "last", shortcuts: {} },
   virtual: null,
   marked: null,
   virtualKeys: [],
@@ -289,6 +295,11 @@ export function visibleRows(nodes: TreeNode[] = state.tree?.nodes ?? []): TreeNo
 export const serializeSetting = (value: Settings[keyof Settings]): string =>
   typeof value === "object" ? JSON.stringify(value) : String(value);
 
+function readPercent(raw: string | undefined, min: number, fallback: number): number {
+  const n = Number(raw);
+  return raw && Number.isInteger(n) && n >= min && n <= 100 ? n : fallback;
+}
+
 function readShortcuts(raw: string | undefined): Record<string, KeyCombo> {
   if (!raw) return {};
   try {
@@ -339,6 +350,10 @@ export function applySettings(saved: Record<string, string>): void {
   state.settings.accent = isHexColor(saved.accent) || ["blue", "purple", "coral", "gold"].includes(saved.accent ?? "") ? (saved.accent as AccentValue) : "green";
   state.settings.iconColor = isHexColor(saved.iconColor) || ["green", "blue", "coral", "gold"].includes(saved.iconColor ?? "") ? (saved.iconColor as AccentValue) : "purple";
   state.settings.textSize = saved.textSize === "medium" || saved.textSize === "large" ? saved.textSize : "small";
+  state.settings.transparency = readPercent(saved.transparency, 0, 8);
+  // Older versions stored the effect as an on/off windowBlur switch.
+  state.settings.windowEffect = saved.windowEffect === "none" || saved.windowEffect === "acrylic" ? saved.windowEffect : saved.windowEffect === undefined && saved.windowBlur === "false" ? "none" : "blur";
+  state.settings.panelOpacity = readPercent(saved.panelOpacity, 10, 33);
   state.settings.backupFrequency = saved.backupFrequency === "week" || saved.backupFrequency === "month" ? saved.backupFrequency : "day";
   state.settings.backupKeep = Number(saved.backupKeep) > 0 ? Number(saved.backupKeep) : 5;
   state.settings.backupFolder = saved.backupFolder ?? "";
