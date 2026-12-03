@@ -134,24 +134,26 @@ struct FolderSize {
     size: u64,
 }
 
-// Each folder's total is emitted as soon as it is walked, so the rows fill in one by one while the call runs; a folder that cannot be resolved or read just never answers.
+// Each folder's total is emitted as soon as it is walked, so the rows fill in one by one while the call runs; a folder that cannot be resolved or read just never answers, and a newer call stops this one.
 #[tauri::command]
 pub async fn folder_sizes(app: AppHandle, targets: Vec<Vec<String>>) -> R<()> {
+    let ticket = crate::services::folder_size::supersede();
     off_thread(move || {
-        for rel_parts in targets {
-            let path = match super::downloads::system_path(&app, &rel_parts) {
-                Some(path) => path,
-                None => app.state::<Storage>().root().and_then(|root| resolve(&root, &rel_parts)),
-            };
-            let Ok(path) = path else { continue };
-            if !path.is_dir() {
-                continue;
-            }
-            let size = crate::services::folder_size::total(&path);
-            if let Err(e) = app.emit("fm://folder-size", FolderSize { rel_parts, size }) {
+        let jobs: Vec<(Vec<String>, std::path::PathBuf)> = targets
+            .into_iter()
+            .filter_map(|rel_parts| {
+                let path = match super::downloads::system_path(&app, &rel_parts) {
+                    Some(path) => path,
+                    None => app.state::<Storage>().root().and_then(|root| resolve(&root, &rel_parts)),
+                };
+                path.ok().filter(|p| p.is_dir()).map(|p| (rel_parts, p))
+            })
+            .collect();
+        crate::services::folder_size::run(&jobs, ticket, |rel_parts, size| {
+            if let Err(e) = app.emit("fm://folder-size", FolderSize { rel_parts: rel_parts.clone(), size }) {
                 eprintln!("Could not report a folder size: {e}");
             }
-        }
+        });
     })
     .await
 }

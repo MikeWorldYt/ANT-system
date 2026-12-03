@@ -30,9 +30,9 @@ import { plural } from "../services/plural";
 import { localStamp } from "../services/stamp";
 import type { BoardCard, Copied, EditableType, HiddenChoice, IdTarget, LevelPatch, Mutation, NewKind, Picks, Resolution, TreeNode, TreeSnapshot, WkbStatus } from "../services/ipc/types";
 
-async function reload(snapshot?: TreeSnapshot, full = true): Promise<void> {
+async function reload(snapshot?: TreeSnapshot, full = true, touched?: string[][]): Promise<void> {
   markRefreshed();
-  invalidateSizes();
+  invalidateSizes(touched);
   const tree = snapshot ?? (await api.refresh(full));
   setTree(tree);
   if (tree.warnings.length > 0) setStatus("warning", tree.warnings.join(". "));
@@ -121,7 +121,7 @@ export async function applyMutation(raw: Mutation, fallback: string[] | null = n
   if (m.tree === null) await patch(m.levels);
   // The backend may flag a tree change and leave the node list empty; the tree then has to be read again.
   else if (m.tree.nodes.length === 0 && m.tree.yamlChanged) await reload();
-  else await reload(m.tree);
+  else await reload(m.tree, true, m.levels.length > 0 ? m.levels.map((l) => l.parent) : undefined);
   if (m.warnings.length > 0) setStatus("warning", m.warnings.join(". "));
   else clearStatus();
 }

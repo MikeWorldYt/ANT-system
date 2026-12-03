@@ -23,7 +23,20 @@ export function forgetAsked(keys: string[]): void {
   keys.forEach((k) => asked.delete(k));
 }
 
-export function invalidateSizes(): void {
-  fresh.clear();
-  asked.clear();
+export const stillAsked = (keys: string[]): string[] => keys.filter((k) => asked.has(k));
+
+// Without `touched` every total is dropped; with it only those folders and their ancestors, since a change adds up the whole path.
+export function invalidateSizes(touched?: string[][]): void {
+  if (!touched) {
+    fresh.clear();
+    asked.clear();
+    return;
+  }
+  for (const parts of touched) {
+    for (let i = 1; i <= parts.length; i++) {
+      const key = parts.slice(0, i).join("/");
+      fresh.delete(key);
+      asked.delete(key);
+    }
+  }
 }
