@@ -111,7 +111,8 @@ async function run(fn: () => Promise<void>, progress?: string): Promise<boolean>
 const orRoot = (parent: string[]) => (parent.length > 0 ? parent : null);
 
 // A move or copy passes follow=false, so the view stays on the folder the user was in.
-export async function applyMutation(m: Mutation, fallback: string[] | null = null, follow = true): Promise<void> {
+export async function applyMutation(raw: Mutation, fallback: string[] | null = null, follow = true): Promise<void> {
+  const m = api.visibleMutation(raw);
   const target = follow ? (m.select ?? fallback) : null;
   if (target) {
     for (let i = 1; i < target.length; i++) state.expanded.add(keyOf(target.slice(0, i)));
@@ -123,6 +124,33 @@ export async function applyMutation(m: Mutation, fallback: string[] | null = nul
   else await reload(m.tree);
   if (m.warnings.length > 0) setStatus("warning", m.warnings.join(". "));
   else clearStatus();
+}
+
+// Only the last snapshot already holds every earlier change; an older one is stale, so an empty flagged tree makes applyMutation read it again.
+function mergeMutations(ms: Mutation[]): Mutation {
+  const last = ms[ms.length - 1];
+  const stale = last.tree === null && ms.some((m) => m.tree !== null);
+  return {
+    tree: stale ? { root: "", nodes: [], yamlChanged: true, copies: [], warnings: [] } : last.tree,
+    levels: ms.flatMap((m) => m.levels),
+    select: last.select,
+    warnings: ms.flatMap((m) => m.warnings),
+  };
+}
+
+// One backend call per item but a single tree update; a failure stops the loop and still applies what succeeded before it.
+async function applyEach<T>(items: T[], call: (item: T) => Promise<Mutation>, fallback: string[] | null = null, follow = true): Promise<void> {
+  const done: Mutation[] = [];
+  let failed = false;
+  let error: unknown;
+  try {
+    for (const item of items) done.push(await call(item));
+  } catch (e) {
+    failed = true;
+    error = e;
+  }
+  if (done.length > 0) await applyMutation(mergeMutations(done), fallback, follow);
+  if (failed) throw error;
 }
 
 const mutate = (call: () => Promise<Mutation>, fallback?: string[] | null) => run(async () => applyMutation(await call(), fallback));
@@ -392,10 +420,7 @@ export async function hideMany(nodes: TreeNode[]): Promise<boolean> {
   if (recursive === null) return false;
   return run(async () => {
     const parent = nodes[0]?.relParts.slice(0, -1) ?? [];
-    for (const node of nodes) {
-      const m = await api.setNodeHidden(node.relParts, true, recursive);
-      await applyMutation({ ...m, select: orRoot(parent) }, orRoot(parent));
-    }
+    await applyEach(nodes, async (node) => ({ ...(await api.setNodeHidden(node.relParts, true, recursive)), select: orRoot(parent) }), orRoot(parent));
   });
 }
 
@@ -481,9 +506,7 @@ export const setFavorite = (node: TreeNode, on: boolean) =>
   mutate(() => api.setFavorite(node.relParts, on), node.relParts);
 
 export const setFavorites = (nodes: TreeNode[], on: boolean) =>
-  run(async () => {
-    for (const node of nodes.filter((n) => n.favorite !== on)) await applyMutation(await api.setFavorite(node.relParts, on), node.relParts, false);
-  });
+  run(() => applyEach(nodes.filter((n) => n.favorite !== on), (node) => api.setFavorite(node.relParts, on), null, false));
 
 // Each worknode goes through the single-item path, so finishing one still asks for its output.
 export async function setManyDetails(nodes: TreeNode[], status: WkbStatus | null, owner: string | null): Promise<void> {
@@ -493,7 +516,8 @@ export async function setManyDetails(nodes: TreeNode[], status: WkbStatus | null
 // Several marked worknodes are flagged in one go; a lone one is also selected, like a favorite.
 export const setImportant = (nodes: TreeNode[], on: boolean) =>
   run(async () => {
-    for (const node of nodes.filter((n) => n.important !== on)) await applyMutation(await api.setImportant(node.relParts, on), node.relParts, nodes.length === 1);
+    const marked = nodes.filter((n) => n.important !== on);
+    await applyEach(marked, (node) => api.setImportant(node.relParts, on), marked[0]?.relParts ?? null, nodes.length === 1);
   });
 
 // Placing cards never moves the selection, so the board keeps the card the user is on.
@@ -633,26 +657,24 @@ export const moveFiles = (sources: string[][], target: string[], copy: boolean) 
 
 // A folder moved out of the storage on purpose loses its record, instead of staying listed as missing.
 export const forgetMoved = (sources: string[][]) =>
-  run(async () => {
-    for (const parts of sources) {
-      if (!findNode(parts)?.ghost) continue;
-      await applyMutation(await api.deleteNode(parts, true, false), null, false);
-    }
-  });
+  // The tree is no longer updated between deletes, so a ghost inside another one is left to its ancestor's delete.
+  run(() => applyEach(outermost(sources.filter((parts) => findNode(parts)?.ghost)), (parts) => api.deleteNode(parts, true, false), null, false));
 
 // Folders move one at a time, each on its own mutation; a failed one is reported without stopping the rest.
 export const moveFolders = (sources: string[][], destination: string[], copy: boolean) =>
   run(
     async () => {
       if (!copy) selectionAfterMoving(sources);
+      const done: Mutation[] = [];
       const failures: string[] = [];
       for (const source of sources) {
         try {
-          await applyMutation(await api.moveFolder(source, destination, copy), null, false);
+          done.push(await api.moveFolder(source, destination, copy));
         } catch (e) {
           failures.push(api.describeError(e));
         }
       }
+      if (done.length > 0) await applyMutation(mergeMutations(done), null, false);
       if (failures.length > 0) setStatus("error", failures.join(". "));
     },
     `${copy ? "Copying" : "Moving"} ${sources.length === 1 ? `"${sources[0][sources[0].length - 1]}"` : `${sources.length} folders`} to "${destination[destination.length - 1]}"…`,

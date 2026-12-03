@@ -178,7 +178,25 @@ export function subscribe(fn: () => void): () => void {
   return () => listeners.delete(fn);
 }
 
+// Every repaint redraws all views, so the changes of one frame share a single one; a hidden window gets no frames.
+let cancelPending: (() => void) | null = null;
+
 export function notify(): void {
+  if (cancelPending) return;
+  if (document.hidden) {
+    const timer = window.setTimeout(flushNotify, 0);
+    cancelPending = () => window.clearTimeout(timer);
+  } else {
+    const frame = window.requestAnimationFrame(flushNotify);
+    cancelPending = () => window.cancelAnimationFrame(frame);
+  }
+}
+
+// For code that reads the drawn views right after a change.
+export function flushNotify(): void {
+  if (!cancelPending) return;
+  cancelPending();
+  cancelPending = null;
   listeners.forEach((fn) => fn());
 }
 
@@ -218,7 +236,13 @@ export function selectedNode(): TreeNode | null {
   return state.selectedKey === null ? null : findNode(state.selectedKey.split("/"));
 }
 
-export const isSelected = (key: string): boolean => state.selectedKeys.includes(key);
+// The keys are always replaced, never mutated, so the set is rebuilt only when the array changes.
+let selectedSet: { keys: string[]; set: Set<string> } | null = null;
+
+export function isSelected(key: string): boolean {
+  if (selectedSet?.keys !== state.selectedKeys) selectedSet = { keys: state.selectedKeys, set: new Set(state.selectedKeys) };
+  return selectedSet.set.has(key);
+}
 
 export function selectedNodes(): TreeNode[] {
   return state.selectedKeys.flatMap((key) => findNode(key.split("/")) ?? []);
@@ -333,8 +357,14 @@ export interface SavedPlace {
   via: string | null;
 }
 
+const SAVE_PLACE_MS = 300;
+let writtenPlace = readPref(LAST_PREF);
+let latestPlace = writtenPlace;
+let placeTimer: number | undefined;
+
 function readSaved(): (SavedPlace & { root?: string }) | null {
-  const raw = readPref(LAST_PREF);
+  // A place still waiting to be written is newer than the stored one.
+  const raw = placeTimer === undefined ? readPref(LAST_PREF) : latestPlace;
   if (!raw) return null;
   try {
     return JSON.parse(raw) as SavedPlace & { root?: string };
@@ -346,10 +376,23 @@ function readSaved(): (SavedPlace & { root?: string }) | null {
 
 // The board selects nothing, so the place it was opened from is kept beside it.
 export function rememberSelection(): void {
-  if (!state.tree) return;
+  // While busy the tree and selection can be half settled, as between loading a Storage and restoring its place; the notify that ends it saves.
+  if (!state.tree || state.busy) return;
   const before = state.virtual === "board" ? readSaved() : null;
   const key = state.virtual === "board" ? (before?.root === state.tree.root ? (before.key ?? null) : null) : state.selectedKey;
-  savePref(LAST_PREF, JSON.stringify({ root: state.tree.root, key, shown: state.virtual === "board" ? before?.shown : state.shownNow, virtual: state.virtual, via: state.virtual === "board" ? null : state.via }));
+  const place = JSON.stringify({ root: state.tree.root, key, shown: state.virtual === "board" ? before?.shown : state.shownNow, virtual: state.virtual, via: state.virtual === "board" ? null : state.via });
+  if (place === latestPlace) return;
+  latestPlace = place;
+  window.clearTimeout(placeTimer);
+  placeTimer = window.setTimeout(flushSelection, SAVE_PLACE_MS);
+}
+
+export function flushSelection(): void {
+  window.clearTimeout(placeTimer);
+  placeTimer = undefined;
+  if (latestPlace === null || latestPlace === writtenPlace) return;
+  savePref(LAST_PREF, latestPlace);
+  writtenPlace = latestPlace;
 }
 
 // Where the user stood when the app closed, if it belongs to the Storage now open.
@@ -458,7 +501,7 @@ export function clickSelect(parts: string[], siblings: string[], mods: { ctrl: b
     const b = siblings.indexOf(key);
     state.selectedKeys = siblings.slice(Math.min(a, b), Math.max(a, b) + 1);
   } else if (mods.ctrl) {
-    if (state.selectedKeys.includes(key)) {
+    if (isSelected(key)) {
       state.selectedKeys = state.selectedKeys.filter((k) => k !== key);
     } else {
       state.selectedKeys = [...state.selectedKeys, key];

@@ -32,6 +32,10 @@ const sortValue: Record<SortBy, (n: TreeNode) => string | number> = {
   size: (n) => n.stamps.size ?? folderSizeOf(n.relParts.join("/")) ?? -1,
 };
 
+// localeCompare with options builds a collator on every call, which dominates sorting long lists.
+const byNumber = new Intl.Collator(undefined, { numeric: true });
+const byNumberLoose = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
 const isPortfolio = (n: TreeNode): boolean => n.nodeType?.base === "OUT";
 
 // Portfolios head every list, even above favorites; pinned favorites go above the rest, and the tail folders still close it.
@@ -54,7 +58,7 @@ export function sortedForColumns(nodes: TreeNode[], { by, dir }: ColumnSort, pin
   const key = sortValue[by];
   const ordered = [...head].sort((a, b) => {
     const [x, y] = [key(a), key(b)];
-    return typeof x === "string" && typeof y === "string" ? x.localeCompare(y, undefined, { numeric: true }) : x < y ? -1 : x > y ? 1 : 0;
+    return typeof x === "string" && typeof y === "string" ? byNumber.compare(x, y) : x < y ? -1 : x > y ? 1 : 0;
   });
   if (dir === "desc") ordered.reverse();
   const listed = foldersFirst(favoritesFirst([...ordered, ...nodes.filter(isTailNode)], pin));
@@ -65,7 +69,7 @@ export function sortedForColumns(nodes: TreeNode[], { by, dir }: ColumnSort, pin
 export function sortedCards(nodes: TreeNode[], { by, dir }: ColumnSort): TreeNode[] {
   const text = (n: TreeNode) => (by === "name" ? n.editableName || n.name : n.name);
   const ordered = [...nodes].sort((a, b) =>
-    by === "status" || by === "modified" || by === "created" || by === "size" ? Number(sortValue[by](a)) - Number(sortValue[by](b)) : text(a).localeCompare(text(b), undefined, { numeric: true, sensitivity: "base" }),
+    by === "status" || by === "modified" || by === "created" || by === "size" ? Number(sortValue[by](a)) - Number(sortValue[by](b)) : byNumberLoose.compare(text(a), text(b)),
   );
   return dir === "desc" ? ordered.reverse() : ordered;
 }

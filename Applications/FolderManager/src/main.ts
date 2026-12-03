@@ -3,7 +3,7 @@ import "./styles/index.css";
 import { createMainWindow } from "./components/windows/main-window";
 import { openSettings } from "./components/windows/settings";
 import { onDownloadsChanged, onDownloadsDictionary, onFileDrag, onReviewIndex, onStorageChanged, onUiRequest, onWindowFocus } from "./services/ipc/events";
-import { rememberSelection, state, subscribe } from "./services/store/state";
+import { flushNotify, flushSelection, rememberSelection, state, subscribe } from "./services/store/state";
 import { clearStatus, currentOperationStatus, setStatus, reportError } from "./components/organisms/bars/status-line";
 import { init, refresh, relistLevels } from "./hooks/ops";
 import { relistSystem } from "./hooks/relist";
@@ -88,6 +88,9 @@ subscribe(() => {
   rememberSelection();
   applyAppearance();
 });
+// Input handlers read the drawn views, so a repaint still waiting for its frame lands before they run.
+for (const type of ["keydown", "pointerdown", "click", "dblclick", "contextmenu"]) window.addEventListener(type, flushNotify, true);
+window.addEventListener("pagehide", flushSelection);
 
 
 let indexing = false;
@@ -110,7 +113,10 @@ trackFieldFocus(() => views.current().focus());
 // The webview's own focus events need no backend round trip, so arrows work at once; the backend's one repeats it after the relist.
 window.addEventListener("focus", restoreFocus);
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") restoreFocus();
+  if (document.visibilityState === "visible") return restoreFocus();
+  // A hidden window gets no animation frames and may be closed without another chance to save.
+  flushNotify();
+  flushSelection();
 });
 const FOCUS_GAP_MS = 5_000;
 let lastFocusAt = 0;
@@ -147,6 +153,7 @@ installDebugLog();
 installTooltips();
 
 void init().then((ready) => {
+  flushNotify();
   hideSplash();
   if (state.settings.debugLogging) void startDebugLog();
   startBackups();

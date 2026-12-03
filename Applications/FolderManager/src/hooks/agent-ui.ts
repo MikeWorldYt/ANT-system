@@ -1,7 +1,7 @@
 // Runs the interface actions an MCP agent sends through the UI bridge; nothing here moves unless an agent calls a ui_* tool.
 import { answerUiRequest, describeError } from "../services/ipc/api";
 import type { UiCall, UiRequest } from "../services/ipc/types";
-import { notify, state } from "../services/store/state";
+import { flushNotify, notify, state } from "../services/store/state";
 import { el } from "../components/dom";
 import { reportError } from "../components/organisms/bars/status-line";
 import { timedConfirmDialog } from "../components/organisms/dialogs/info-dialog/info-dialog";
@@ -70,6 +70,7 @@ export async function answerAgent(views: ViewSwitcher, { id, call }: UiRequest):
       if (value.remember && !state.settings.mcpTrusted.includes(call.title)) state.settings.mcpTrusted = [...state.settings.mcpTrusted, call.title];
     } else {
       await run(views, call);
+      flushNotify();
       value = uiState(views);
     }
   } catch (e) {

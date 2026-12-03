@@ -6,7 +6,7 @@ import { refresh } from "../../../hooks/ops";
 import { setDemoHandler } from "../../../services/ipc/api";
 import { createDemoStorage, type DemoStorage } from "../../../services/demo/demo-storage";
 import { fakeExplorer, type FakeExplorer } from "./fake-explorer";
-import { findNode, keyOf, notify, select, state } from "../../../services/store/state";
+import { findNode, flushNotify, keyOf, notify, select, state } from "../../../services/store/state";
 import type { TreeNode } from "../../../services/ipc/types";
 import nodeReviewGif from "../../../assets/tour/node-review.gif";
 import allowFilesGif from "../../../assets/tour/allow-files.gif";
@@ -640,6 +640,7 @@ export async function startTour(): Promise<void> {
     index = i;
     saveDevStep(i);
     step.enter?.();
+    flushNotify();
     watching = Boolean(step.done);
     title.textContent = step.title;
     richText(text, step.text);
