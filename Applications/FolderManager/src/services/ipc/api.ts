@@ -57,6 +57,9 @@ export const getStorage = () => call<StorageInfo>("get_storage");
 const visibleOnly = (nodes: TreeNode[]): TreeNode[] =>
   nodes.filter((n) => !n.concealed).map((n) => (n.children ? { ...n, children: visibleOnly(n.children) } : n));
 const filterSnapshot = (tree: TreeSnapshot): TreeSnapshot => (hiddenItemsShown() ? tree : { ...tree, nodes: visibleOnly(tree.nodes) });
+// Mutations hand back trees and levels read on disk, so they pass the same Hidden items filter.
+export const visibleMutation = (m: Mutation): Mutation =>
+  hiddenItemsShown() ? m : { ...m, tree: m.tree && filterSnapshot(m.tree), levels: m.levels.map((l) => ({ ...l, children: visibleOnly(l.children) })) };
 export const loadTree = async () => filterSnapshot(await call<TreeSnapshot>("load_tree"));
 export const refresh = async (full: boolean) => filterSnapshot(await call<TreeSnapshot>("refresh", { full }));
 export const runIntake = () => call<IntakeReport>("run_intake");
