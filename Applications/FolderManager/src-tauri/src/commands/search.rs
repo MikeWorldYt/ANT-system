@@ -7,6 +7,7 @@ use crate::app::storage_session::Storage;
 use crate::domain::search::{parse_query, suggest_key};
 use crate::domain::error::R;
 use crate::services::index::disk_search::{self, FileHit};
+use crate::services::listing::{self, Ticket};
 use crate::infra::storage::db::{Store, Suggestion};
 
 #[tauri::command]
@@ -31,10 +32,11 @@ pub async fn list_worknodes(app: AppHandle) -> R<Vec<Vec<String>>> {
 
 // Runs off the storage lock: a broad walk must not hold up edits.
 #[tauri::command]
-pub async fn search_disk(app: AppHandle, query: String, on_hit: Channel<Vec<String>>) -> R<()> {
+pub async fn search_disk(app: AppHandle, request: u32, query: String, on_hit: Channel<Vec<String>>) -> R<()> {
+    let ticket = Ticket::take(request);
     off_thread(move || {
         let root = app.state::<Storage>().root()?;
-        disk_search::search_disk_each(&root, &parse_query(&query), |parts| {
+        disk_search::search_disk_each(&root, &parse_query(&query), || ticket.cancelled(), |parts| {
             // A closed window stops listening; the walk simply finishes unheard.
             if let Err(e) = on_hit.send(parts.to_vec()) {
                 eprintln!("Could not send a disk search hit: {e}");
@@ -46,12 +48,19 @@ pub async fn search_disk(app: AppHandle, query: String, on_hit: Channel<Vec<Stri
 
 // Same walk as search_disk, matching file names inside the folders.
 #[tauri::command]
-pub async fn search_files(app: AppHandle, query: String) -> R<Vec<FileHit>> {
+pub async fn search_files(app: AppHandle, request: u32, query: String) -> R<Vec<FileHit>> {
+    let ticket = Ticket::take(request);
     off_thread(move || {
         let root = app.state::<Storage>().root()?;
-        disk_search::search_files(&root, &parse_query(&query))
+        disk_search::search_files_until(&root, &parse_query(&query), || ticket.cancelled())
     })
     .await?
+}
+
+// Shares the listing registry, so a search id must come from the same counter as the listing ids.
+#[tauri::command]
+pub async fn cancel_search(request: u32) {
+    listing::cancel(request);
 }
 
 #[tauri::command]

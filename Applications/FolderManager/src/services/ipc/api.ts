@@ -294,16 +294,29 @@ export const listWorknodes = () => call<string[][]>("list_worknodes");
 export const canUndoProjectSort = () => call<boolean>("can_undo_project_sort");
 export const undoProjectSort = () => call<Mutation>("undo_project_sort");
 export const setBoard = (cards: BoardCard[]) => call<Mutation>("set_board", { cards });
-export function searchDisk(query: string, onHit: (parts: string[]) => void): Promise<void> {
+// Search ids come from the listing counter, since the backend keeps both kinds of cancel flag in one registry.
+async function cancellable<T>(signal: AbortSignal | undefined, run: (request: number) => Promise<T>, empty: T): Promise<T> {
+  if (signal?.aborted) return empty;
+  const request = (listingRequest = (listingRequest + 1) % 0x100000000);
+  const stop = () => call<void>("cancel_search", { request }).catch((e: unknown) => console.warn("Could not stop a search", e));
+  signal?.addEventListener("abort", stop, { once: true });
+  try {
+    return await run(request);
+  } finally {
+    signal?.removeEventListener("abort", stop);
+  }
+}
+export function searchDisk(query: string, onHit: (parts: string[]) => void, signal?: AbortSignal): Promise<void> {
   const channel = new Channel<string[]>();
   channel.onmessage = onHit;
-  return call<void>("search_disk", { query, onHit: channel });
+  return cancellable(signal, (request) => call<void>("search_disk", { request, query, onHit: channel }), undefined);
 }
 export interface FileHit {
   folder: string[];
   name: string;
 }
-export const searchFiles = (query: string) => call<FileHit[]>("search_files", { query });
+export const searchFiles = (query: string, signal?: AbortSignal) =>
+  cancellable(signal, (request) => call<FileHit[]>("search_files", { request, query }), []);
 export interface Suggestion {
   value: string;
   label: string;

@@ -23,12 +23,12 @@ pub struct FileHit {
 
 pub fn search_disk(root: &Path, query: &Query) -> R<Vec<Vec<String>>> {
     let mut found = Vec::new();
-    search_disk_each(root, query, |parts| found.push(parts.to_vec()))?;
+    search_disk_each(root, query, || false, |parts| found.push(parts.to_vec()))?;
     Ok(found)
 }
 
-// Hands each match over as soon as the walk reaches it, so a caller can show it before the walk ends.
-pub fn search_disk_each(root: &Path, query: &Query, mut on_hit: impl FnMut(&[String])) -> R<()> {
+// Hands each match over as soon as the walk reaches it, so a caller can show it before the walk ends; `cancelled` is checked per folder so a stale search stops.
+pub fn search_disk_each(root: &Path, query: &Query, cancelled: impl Fn() -> bool, mut on_hit: impl FnMut(&[String])) -> R<()> {
     let data = tree_store::load(root)?;
     let mut count = 0;
     visit(root, &mut Vec::new(), &data, query, &mut |folder, parts| {
@@ -37,13 +37,17 @@ pub fn search_disk_each(root: &Path, query: &Query, mut on_hit: impl FnMut(&[Str
             on_hit(parts);
             count += 1;
         }
-        count >= CAP
+        count >= CAP || cancelled()
     })?;
     Ok(())
 }
 
 // A file search needs words, an extension or a file filter: scope and info filters alone only narrow which folders are read.
 pub fn search_files(root: &Path, query: &Query) -> R<Vec<FileHit>> {
+    search_files_until(root, query, || false)
+}
+
+pub fn search_files_until(root: &Path, query: &Query, cancelled: impl Fn() -> bool) -> R<Vec<FileHit>> {
     let mut found = Vec::new();
     if query.extra.folders_only() || (query.text.is_empty() && query.exts.is_empty() && !query.extra.picks_files()) {
         return Ok(found);
@@ -57,7 +61,7 @@ pub fn search_files(root: &Path, query: &Query) -> R<Vec<FileHit>> {
                 Err(e) => failure = Some(e),
             }
         }
-        failure.is_some() || found.len() >= CAP
+        failure.is_some() || found.len() >= CAP || cancelled()
     })?;
     match failure {
         Some(e) => Err(e),
@@ -98,7 +102,7 @@ fn list_files(dir: &Path) -> R<Vec<String>> {
     for entry in entries {
         let entry = entry.map_err(|e| io_err("list folder", dir, &e))?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        if !name.starts_with('.') && entry.path().is_file() {
+        if !name.starts_with('.') && entry.file_type().is_ok_and(|t| t.is_file()) {
             names.push(name);
         }
     }
@@ -141,7 +145,8 @@ fn scope_matches(parts: &[String], scope: &str) -> bool {
         let path = parts.join("/");
         return path.eq_ignore_ascii_case(trimmed) || starts(&path, &format!("{trimmed}/"));
     }
-    parts.iter().any(|part| starts(part, trimmed) || contains(part, &format!(".{trimmed}")))
+    let numbered = format!(".{trimmed}");
+    parts.iter().any(|part| starts(part, trimmed) || contains(part, &numbered))
 }
 
 // Filters live in the folder's info.json, the only place a folder off the database can hold them.
@@ -159,12 +164,13 @@ fn value_matches(key: &str, field: &str, wanted: &str) -> bool {
     }
 }
 
+// Compared byte-wise ignoring ASCII case, so neither side is copied into a lowercase string per name.
 fn starts(text: &str, prefix: &str) -> bool {
-    text.to_ascii_lowercase().starts_with(&prefix.to_ascii_lowercase())
+    text.as_bytes().get(..prefix.len()).is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
 }
 
 fn contains(text: &str, part: &str) -> bool {
-    text.to_ascii_lowercase().contains(&part.to_ascii_lowercase())
+    part.is_empty() || text.as_bytes().windows(part.len()).any(|w| w.eq_ignore_ascii_case(part.as_bytes()))
 }
 
 #[cfg(test)]

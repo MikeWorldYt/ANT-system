@@ -215,6 +215,7 @@ pub fn run() {
             commands::undo_project_sort,
             commands::search_disk,
             commands::search_files,
+            commands::cancel_search,
             commands::suggest_search,
             commands::start_debug_log,
             commands::stop_debug_log,

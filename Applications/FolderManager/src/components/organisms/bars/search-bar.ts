@@ -76,6 +76,24 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
   let latest = 0;
   let timer: number | undefined;
   let restTimer: number | undefined;
+  // The running disk walk; aborting it tells the backend to stop reading folders.
+  let walk: AbortController | undefined;
+  let renderQueued = false;
+
+  function endWalk(): void {
+    walk?.abort();
+    walk = undefined;
+  }
+
+  // Hits can land many per frame, so the list is rebuilt at most once per frame.
+  function renderSoon(): void {
+    if (renderQueued) return;
+    renderQueued = true;
+    requestAnimationFrame(() => {
+      renderQueued = false;
+      if (restPending) renderHits();
+    });
+  }
 
   // The input stays focusable while collapsed so Tab and Ctrl+F reach it and expand the box.
   const sync = () => element.classList.toggle("collapsed", !focused && input.value === "" && chips.length === 0);
@@ -89,6 +107,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
 
   function close(): void {
     window.clearTimeout(restTimer);
+    endWalk();
     list.hidden = true;
     input.setAttribute("aria-expanded", "false");
     input.removeAttribute("aria-activedescendant");
@@ -206,7 +225,9 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
   }
 
   async function runFiles(mine: number): Promise<void> {
-    const found = await searchFiles(queryText());
+    endWalk();
+    walk = new AbortController();
+    const found = await searchFiles(queryText(), walk.signal);
     if (mine !== latest) return;
     items = found.slice(0, LIMIT).map((hit: FileHit) => ({
       key: [...hit.folder, hit.name].join("/"),
@@ -224,6 +245,8 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     const mine = latest;
     restPending = true;
     renderHits();
+    endWalk();
+    const signal = (walk = new AbortController()).signal;
     const known = new Set(hits.slice(0, dbCount).map((parts) => parts.join("/")));
     hits = hits.slice(0, dbCount);
     // Each folder shows as soon as the walk finds it; a newer query makes late ones drop.
@@ -232,21 +255,22 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
       if (mine !== latest || known.has(key)) return;
       known.add(key);
       hits.push(parts);
-      renderHits();
+      renderSoon();
     };
     try {
-      await searchDisk(queryText(), onHit);
+      await searchDisk(queryText(), onHit, signal);
     } catch (e) {
       if (mine === latest) reportError("error", e);
     }
     if (mine !== latest) return;
     restPending = false;
-    renderHits();
+    if (!signal.aborted) renderHits();
   }
 
   async function run(): Promise<void> {
     const mine = ++latest;
     window.clearTimeout(restTimer);
+    endWalk();
     restPending = false;
     chosen = false;
     suggesting = false;
