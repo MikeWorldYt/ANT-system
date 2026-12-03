@@ -1,5 +1,5 @@
 // What one tree level lists: disk folders merged with tree entries, review links and files, in their display order.
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
@@ -49,13 +49,13 @@ pub(super) fn level_entries(root: &Path, data: &Mapping, parent: &[String], limi
         .filter(|name| !(parent.is_empty() && is_hidden_system_root(name)))
         .collect();
     let link_entries: Vec<Entry> = if matches!(parent, [top] if top.eq_ignore_ascii_case(REVIEW_FOLDER)) {
-        let starred = link_list::read(root, LINK_FAVORITES_FILENAME)?;
-        let hidden_links = link_list::read(root, LINK_HIDDEN_FILENAME)?;
-        let hidden = review_links::hidden_categories(root);
+        let starred: HashSet<String> = link_list::read(root, LINK_FAVORITES_FILENAME)?.into_iter().collect();
+        let hidden_links: HashSet<String> = link_list::read(root, LINK_HIDDEN_FILENAME)?.into_iter().collect();
+        let hidden: HashSet<String> = review_links::hidden_categories(root).into_iter().collect();
         let favorites_shown = review_links::favorites_shown(root);
         let links = review_links::links(root, data)?;
         // A starred link brings its category's top link along, so the group keeps its heading under a hidden category.
-        let starred_categories: Vec<String> = links
+        let starred_categories: HashSet<String> = links
             .iter()
             .filter(|(name, _)| favorites_shown && starred.contains(name))
             .map(|(_, owner)| owner[0].clone())
@@ -82,13 +82,14 @@ pub(super) fn level_entries(root: &Path, data: &Mapping, parent: &[String], limi
     } else {
         Vec::new()
     };
+    let yaml_names: HashSet<&str> = yaml.iter().copied().collect();
     let mut entries: Vec<Entry> = names
         .into_iter()
         .map(|name| Entry {
             name: name.to_string(),
             // The disk names come sorted, so a large level is not scanned once per name.
             on_disk: disk.binary_search_by(|d| d.as_str().cmp(name)).is_ok(),
-            in_yaml: yaml.contains(&name),
+            in_yaml: yaml_names.contains(name),
             link: None,
             favorite: false,
             hidden: false,

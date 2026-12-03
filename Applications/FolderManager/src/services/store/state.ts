@@ -571,8 +571,11 @@ function followPath(parts: string[]): string[] | null {
   for (const part of parts) {
     // File names in a native folder are not identifiers, so only an exact name is followed there.
     const id = inSystem(parts) ? null : idOf(part);
-    const sameId = id === null ? [] : level.filter((n) => idOf(n.name) === id);
-    const found = level.find((n) => n.name === part) ?? (sameId.length === 1 ? sameId[0] : undefined);
+    let found = childNamed(level, part);
+    if (!found && id !== null) {
+      const sameId = level.filter((n) => idOf(n.name) === id);
+      found = sameId.length === 1 ? (sameId[0] ?? null) : null;
+    }
     if (!found) return null;
     resolved.push(found.name);
     level = found.children ?? [];
@@ -635,9 +638,10 @@ export function patchLevels(levels: LevelPatch[]): TreeNode[][] | null {
     const parent = level.parent.length > 0 ? findNode(level.parent) : null;
     if (level.parent.length > 0 && !parent) return null;
     const old = parent ? (parent.children ?? []) : state.tree.nodes;
+    const oldByName = new Map(old.map((o) => [o.name, o]));
     const children = level.children.map((n) => {
       if (n.children !== null || !n.hasChildren) return n;
-      return { ...n, children: old.find((o) => o.name === n.name)?.children ?? null };
+      return { ...n, children: oldByName.get(n.name)?.children ?? null };
     });
     if (parent) {
       parent.hasChildren = level.hasChildren;
@@ -652,12 +656,15 @@ export function patchLevels(levels: LevelPatch[]): TreeNode[][] | null {
 
 // Loads children of every expanded node under `nodes` whose children are not fetched yet.
 export async function hydrate(nodes: TreeNode[] = [...(state.tree?.nodes ?? []), ...Object.values(state.system).flat()]): Promise<void> {
-  const walk = async (level: TreeNode[]): Promise<void> => {
-    for (const n of level) {
-      // Preloaded levels are walked even when collapsed, so a deeper folder opened from the columns view still loads.
-      if (n.children === null && n.hasChildren && state.expanded.has(keyOf(n.relParts))) n.children = await listLevel(n.relParts);
-      await walk(n.children ?? []);
-    }
-  };
-  await walk(nodes);
+  // Siblings are independent, so each level loads at once and the next one starts when its parents are in.
+  let level = nodes;
+  while (level.length > 0) {
+    await Promise.all(
+      level.map(async (n) => {
+        // Preloaded levels are walked even when collapsed, so a deeper folder opened from the columns view still loads.
+        if (n.children === null && n.hasChildren && state.expanded.has(keyOf(n.relParts))) n.children = await listLevel(n.relParts);
+      }),
+    );
+    level = level.flatMap((n) => n.children ?? []);
+  }
 }
