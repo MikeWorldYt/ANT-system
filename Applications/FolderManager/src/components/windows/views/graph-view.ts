@@ -638,6 +638,9 @@ export function createGraphView(): ViewMode {
   // A native folder is read when its box opens, and also when the graph comes back with it already open; until then the box shows it is loading.
   const systemRead = new Set<string>();
   const systemLoaded = new Set<string>();
+  let shownVirtual: string | null = null;
+  let shownSupport: string | null = null;
+
   function readSystem(root: string): void {
     systemRead.add(root);
     void listChildren([root]).then((nodes) => {
@@ -811,6 +814,8 @@ export function createGraphView(): ViewMode {
       window.addEventListener("fm:file-trips", onTrips);
       window.addEventListener("pointermove", onDragMove);
       fresh = true;
+      shownVirtual = null;
+      shownSupport = null;
       stage.style.zoom = String(scale);
       host.append(root);
     },
@@ -830,6 +835,31 @@ export function createGraphView(): ViewMode {
       if (missing.length > 0) {
         for (const k of missing) state.expanded.add(k);
         hydrate().then(notify, (e: unknown) => reportError("warning", e, "Map path"));
+      }
+      // Standing inside a native folder, as another view left it, opens its box once; the user may still close it.
+      if (state.virtual !== shownVirtual) {
+        shownVirtual = state.virtual;
+        const inside = systemEntries().find(({ entry }) => entry.id === state.virtual);
+        if (inside && !state.expanded.has(inside.root)) {
+          if (openSystem() === null) beforeOverlay = state.selectedKey;
+          for (const other of systemEntries()) state.expanded.delete(other.root);
+          lastOpened = inside.root;
+          state.expanded.add(inside.root);
+          if (!systemRead.has(inside.root)) readSystem(inside.root);
+        }
+      }
+      // A support folder the view stands in, picked here or in another view, shows its box in place of any other one left open.
+      const standing = state.selectedKey;
+      if (standing !== shownSupport) {
+        shownSupport = standing;
+        const n = standing === null ? null : findNode(standing.split("/"));
+        if (standing !== null && n !== null && isSupport(n) && !state.expanded.has(standing)) {
+          if (currentOverlay() === null) beforeOverlay = standing.split("/").slice(0, -1).join("/") || null;
+          for (const k of openOverlays()) if (!isSystemRoot(k)) state.expanded.delete(k);
+          lastOpened = standing;
+          state.expanded.add(standing);
+          if (n.children === null) hydrate().then(notify, (e: unknown) => reportError("warning", e, "Map path"));
+        }
       }
       if (!restoring && state.tree) savePref(`fm.graph.expanded:${state.tree.root}`, JSON.stringify([...state.expanded]));
       parents = new Map();
