@@ -8,4 +8,4 @@
 /* Rows outside the grid views draw the picture at icon size. */
 .col-item .thumb, .col-item .thumb-wrap, .graph-file:not(.graph-files-box.view-grid .graph-file) .thumb { width: 16px; height: 16px; object-fit: cover; border-radius: 2px; }
 .col-item .thumb-wrap.loading, .graph-file .thumb-wrap.loading { min-width: 16px; min-height: 16px; }
-.col-item .loader svg, .graph-file .loader svg { width: 14px; height: 14px; }
+.col-item .loader, .graph-file:not(.graph-files-box.view-grid .graph-file) .loader { width: 16px; height: 16px; flex: none; }
