@@ -1,11 +1,25 @@
 // The tree depth limit is a per-storage setting in ant.db; every walk of the tree reads it here.
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
 
 use crate::domain::config::{DEPTH_CEILING, MAX_DEPTH};
 use crate::domain::error::R;
-use crate::infra::storage::db::Store;
+use crate::infra::storage::db::{db_path, Store};
 
 pub const DEPTH_KEY: &str = "treeDepth";
+
+// Tree walks ask for the limit dozens of times per command; opening ant.db for each was the cost.
+static LIMITS: LazyLock<Mutex<HashMap<PathBuf, usize>>> = LazyLock::new(Default::default);
+
+fn limits() -> std::sync::MutexGuard<'static, HashMap<PathBuf, usize>> {
+    LIMITS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+// Keyed by the db file so Store can drop the entry without knowing the root.
+pub(crate) fn invalidate(db: &Path) {
+    limits().remove(db);
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct DepthSetting {
@@ -21,7 +35,7 @@ pub fn parse(value: &str) -> Option<usize> {
 // A stored value the app would not write falls back to the default and says so, instead of being dropped silently.
 pub fn read(root: &Path) -> R<DepthSetting> {
     let stored = match Store::open_existing(root)? {
-        Some(store) => store.settings()?.remove(DEPTH_KEY),
+        Some(store) => store.setting(DEPTH_KEY)?,
         None => None,
     };
     Ok(match stored.as_deref().map(|value| (value, parse(value))) {
@@ -35,7 +49,16 @@ pub fn read(root: &Path) -> R<DepthSetting> {
 }
 
 pub fn limit(root: &Path) -> R<usize> {
-    read(root).map(|setting| setting.limit)
+    let db = db_path(root);
+    if let Some(&cached) = limits().get(&db) {
+        return Ok(cached);
+    }
+    let limit = read(root)?.limit;
+    // A missing db is not cached: a restore or upgrade can put one there without going through a setting write.
+    if db.is_file() {
+        limits().insert(db, limit);
+    }
+    Ok(limit)
 }
 
 #[cfg(test)]

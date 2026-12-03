@@ -38,9 +38,10 @@ pub(super) fn apply(root: &Path, changed: &[PathBuf], rescan: Option<&str>) -> R
         return Ok(report);
     }
     // The unlocked pass keeps a batch that changes nothing from taking the lock or writing ant.db.
-    let mut data = tree_store::load(root)?;
-    let (dirty, whole) = sync(root, &mut data, &rels, report.full)?;
-    report.full = whole;
+    let base = tree_store::load(root)?;
+    let mut data = base.clone();
+    let (dirty, mut touched) = sync(root, &mut data, &rels, report.full)?;
+    report.full = touched.is_none();
     if !dirty {
         return Ok(report);
     }
@@ -49,9 +50,16 @@ pub(super) fn apply(root: &Path, changed: &[PathBuf], rescan: Option<&str>) -> R
     if let Some(report) = skip_without_db(root, changed.len()) {
         return Ok(report);
     }
-    let mut data = tree_store::load(root)?;
-    sync(root, &mut data, &rels, report.full)?;
-    tree_store::save(root, &data)?;
+    let fresh = tree_store::load(root)?;
+    // An untouched db means the unlocked pass already holds the synced tree, so the disk walk is not repeated.
+    if fresh != base {
+        data = fresh;
+        touched = sync(root, &mut data, &rels, report.full)?.1;
+    }
+    match touched {
+        Some(paths) if !paths.is_empty() => tree_store::save_paths(root, &data, &paths)?,
+        _ => tree_store::save(root, &data)?,
+    }
     report.saved = true;
     Ok(report)
 }
@@ -71,19 +79,21 @@ fn parents(rels: &[Vec<String>]) -> Vec<Vec<String>> {
     set.into_iter().collect()
 }
 
-// A change at the storage root makes its target the root itself, which is a full sync.
-fn sync(root: &Path, data: &mut Mapping, rels: &[Vec<String>], full: bool) -> R<(bool, bool)> {
+// A change at the storage root makes its target the root itself, which is a full sync; `None` marks the whole tree as touched.
+fn sync(root: &Path, data: &mut Mapping, rels: &[Vec<String>], full: bool) -> R<(bool, Option<Vec<Vec<String>>>)> {
     let nodes = targets(data, rels);
     if full || nodes.iter().any(Vec::is_empty) {
-        return Ok((tree_store::sync(root, data)?, true));
+        return Ok((tree_store::sync(root, data)?, None));
     }
-    let mut changed = false;
-    for rel in &nodes {
-        if let Some(node) = tree_store::get_node_mut(data, rel) {
-            changed |= tree_store::sync_subtree(root, rel, node)?;
+    let mut touched = Vec::new();
+    for rel in nodes {
+        if let Some(node) = tree_store::get_node_mut(data, &rel) {
+            if tree_store::sync_subtree(root, &rel, node)? {
+                touched.push(rel);
+            }
         }
     }
-    Ok((changed, false))
+    Ok((!touched.is_empty(), Some(touched)))
 }
 
 #[cfg(test)]

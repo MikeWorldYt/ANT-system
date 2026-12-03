@@ -3,7 +3,8 @@ use std::path::Path;
 
 use serde_yaml::Value;
 
-use super::{editable_target, finish, scope, load_synced_at, parent_of, register_ids, Mutation};
+use super::save::register_ids_at;
+use super::{editable_target, finish, scope, load_synced_at, parent_of, Mutation};
 use crate::domain::tree_types::type_base;
 use crate::domain::error::{FmError, R};
 use crate::infra::fs_safe::StorageLock;
@@ -19,7 +20,7 @@ pub fn set_important(root: &Path, rel: &[String], on: bool) -> R<Mutation> {
     }
     write_info(&target.abs, &[(&["important"], "important", on.then_some(Value::Bool(true)))])?;
     let mut warnings = Vec::new();
-    let moved = register_ids(root, &mut data, &mut warnings);
+    let moved = register_ids_at(root, &mut data, &[rel.to_vec()], &mut warnings);
     tree_store::save(root, &data)?;
     Ok(finish(root, &data, false, Some(rel.to_vec()), warnings, scope(&synced.or_unscoped(moved), vec![rel.to_vec()])))
 }

@@ -58,7 +58,7 @@ pub fn scan(root: &Path, data: &Mapping) -> R<Scan> {
         strays: strays(root, data, &rels)?,
         live,
         known: known_ids(&nodes),
-        unmarked: unmarked(root, &nodes)?,
+        unmarked: unmarked(root, &nodes, None)?,
     })
 }
 
@@ -128,14 +128,14 @@ fn known_ids(nodes: &[(String, &Mapping)]) -> HashMap<String, String> {
 
 // Folders that should carry a .ant folder for their id: nodes, data nodes included, and worknodes.
 // A node with loose files waits for the user before it is marked, so intake can ask first.
-fn unmarked(root: &Path, nodes: &[(String, &Mapping)]) -> R<Vec<String>> {
+fn unmarked(root: &Path, nodes: &[(String, &Mapping)], only: Option<&HashSet<String>>) -> R<Vec<String>> {
     fn base(node: &Mapping) -> Option<&str> {
         node.get("type").and_then(Value::as_str).map(type_base)
     }
     let types: HashMap<&str, Option<&str>> = nodes.iter().map(|(path, node)| (path.as_str(), base(node))).collect();
     let mut out = Vec::new();
     for (path, node) in nodes {
-        if !matches!(base(node), Some("NODE" | "WKB")) {
+        if !matches!(base(node), Some("NODE" | "WKB")) || only.is_some_and(|only| !only.contains(path)) {
             continue;
         }
         // A folder inside a support or system folder belongs to that folder's role and never gets its own .ant.
@@ -177,10 +177,29 @@ pub struct Plan {
 
 // Writes missing ids to disk, carries moved folders' entries to their new place and stores each uid in the tree.
 pub fn plan(root: &Path, data: &mut Mapping, mode: Copies) -> R<Plan> {
+    plan_in(root, data, mode, None)
+}
+
+// One edit needs only its own folders and their parent chain checked, not the whole storage walked.
+pub fn plan_at(root: &Path, data: &mut Mapping, mode: Copies, touched: &[Vec<String>]) -> R<Plan> {
+    let chain: HashSet<String> = touched.iter().flat_map(|rel| (1..=rel.len()).map(|i| rel[..i].join("/"))).collect();
+    plan_in(root, data, mode, Some(&chain))
+}
+
+fn plan_in(root: &Path, data: &mut Mapping, mode: Copies, chain: Option<&HashSet<String>>) -> R<Plan> {
     let mut nodes = Vec::new();
     visit(data, &mut Vec::new(), &mut nodes);
-    let warnings = create_markers(root, &unmarked(root, &nodes)?);
-    let Scan { live, known, .. } = scan(root, data)?;
+    let warnings = create_markers(root, &unmarked(root, &nodes, chain)?);
+    let known = known_ids(&nodes);
+    let limit = depth::limit(root)?;
+    let live = match chain {
+        Some(chain) => live_at(root, data, chain, &known, limit)?,
+        None => {
+            let mut live = Vec::new();
+            walk(Some(data), &mut Vec::new(), root, &mut live, limit)?;
+            live
+        }
+    };
     let mut taken: HashSet<String> = known.keys().cloned().chain(live.iter().filter_map(|l| l.id.clone())).collect();
     let mut copies: Vec<Copied> = Vec::new();
     let mut by_id: HashMap<String, Vec<Vec<String>>> = HashMap::new();
@@ -321,6 +340,43 @@ fn still_listed(root: &Path, rel: &[String]) -> bool {
     let Some((name, parent)) = rel.split_last() else { return false };
     let dir = join_rel(root, parent);
     dir.is_dir() && list_subdirs(&dir).is_ok_and(|names| names.contains(name))
+}
+
+// The earlier path of each id on the chain is read too, so a move or a copy is judged as the full walk would.
+fn live_at(root: &Path, data: &Mapping, chain: &HashSet<String>, known: &HashMap<String, String>, limit: usize) -> R<Vec<Live>> {
+    let mut paths: Vec<&String> = chain.iter().collect();
+    paths.sort();
+    let mut listed = HashMap::new();
+    let mut live = Vec::new();
+    for path in paths {
+        live.extend(live_one(root, data, &rel_of(path), limit, &mut listed)?);
+    }
+    let mut earlier: Vec<String> = live.iter().filter_map(|l| known.get(l.id.as_ref()?)).filter(|path| !chain.contains(*path)).cloned().collect();
+    earlier.sort();
+    earlier.dedup();
+    for path in earlier {
+        live.extend(live_one(root, data, &rel_of(&path), limit, &mut listed)?);
+    }
+    Ok(live)
+}
+
+// The same checks `walk` makes on its way down to `rel`.
+fn live_one(root: &Path, data: &Mapping, rel: &[String], limit: usize, listed: &mut HashMap<Vec<String>, Vec<String>>) -> R<Option<Live>> {
+    if rel.is_empty() || rel.len() > limit || is_reserved(&rel[..1]) {
+        return Ok(None);
+    }
+    for i in 1..=rel.len() {
+        let (up, name) = (&rel[..i - 1], &rel[i - 1]);
+        if !listed.contains_key(up) {
+            listed.insert(up.to_vec(), list_tracked_subdirs(&join_rel(root, up))?);
+        }
+        let hidden = get_node(data, &rel[..i]).is_some_and(|node| flags_in(node).iter().any(|f| f == HIDDEN_FLAG));
+        if META_KEYS.contains(&name.as_str()) || hidden || !listed[up].contains(name) {
+            return Ok(None);
+        }
+    }
+    let folder = join_rel(root, rel);
+    Ok(folder.join(DATA_DIR).is_dir().then(|| Live { rel: rel.to_vec(), id: read_id(&folder) }))
 }
 
 // Hidden folders are not read, so their ids and marks are left out too.

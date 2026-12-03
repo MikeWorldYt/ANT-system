@@ -13,7 +13,7 @@ use crate::domain::names::{is_system_root_name, numeric_id, support_kind};
 use crate::domain::tree_types::{child_entries, flags_in, META_KEYS};
 use crate::infra::fs_safe::{dir_entries, io_err, join_rel};
 use crate::infra::link_list;
-use crate::infra::scan::{is_real_dir, list_subdirs};
+use crate::infra::scan::{is_real_dir_entry, list_subdirs};
 use crate::services::tree::review_links;
 use crate::services::tree::tree_store::get_node;
 
@@ -122,7 +122,7 @@ pub(super) fn lists_folders(dir: &Path, data: &Mapping, rel: &[String], limit: u
             && !META_KEYS.contains(&name.as_str())
             && !yaml.iter().any(|(k, hidden)| *hidden && *k == name)
             && (!is_linked_folder(&name) || is_untracked_review(&name, rel.len(), limit))
-            && is_real_dir(&entry.path())
+            && is_real_dir_entry(&entry)
     })
 }
 

@@ -2,19 +2,41 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use serde_yaml::Mapping;
+use serde_yaml::{Mapping, Value};
 
 use crate::domain::tree_types::child_entries;
 use crate::domain::model::Copies;
 use crate::domain::error::R;
-use crate::infra::fs_safe::Journal;
+use crate::infra::footprint_file::read_id;
+use crate::infra::fs_safe::{join_rel, Journal};
 use crate::services::index::footprint;
 use crate::services::tree::tree_store;
 
 // New .ant folders get their id now; true means a folder moved outside the app was re-keyed, which is not a local change.
 pub(crate) fn register_ids(root: &Path, data: &mut Mapping, warnings: &mut Vec<String>) -> bool {
+    register(root, data, None, warnings)
+}
+
+// One edit checks only its own folders and their parent chain; a folder whose id the tree already holds needs nothing.
+pub(crate) fn register_ids_at(root: &Path, data: &mut Mapping, touched: &[Vec<String>], warnings: &mut Vec<String>) -> bool {
+    if touched.iter().all(|rel| registered(root, data, rel)) {
+        return false;
+    }
+    register(root, data, Some(touched), warnings)
+}
+
+fn registered(root: &Path, data: &Mapping, rel: &[String]) -> bool {
+    let uid = tree_store::get_node(data, rel).and_then(|node| node.get("uid")).and_then(Value::as_str);
+    uid.is_some() && read_id(&join_rel(root, rel)).as_deref() == uid
+}
+
+fn register(root: &Path, data: &mut Mapping, touched: Option<&[Vec<String>]>, warnings: &mut Vec<String>) -> bool {
     let shape = node_paths(data);
-    match footprint::plan(root, data, Copies::Ignore).map(|plan| plan.changed) {
+    let plan = match touched {
+        Some(touched) => footprint::plan_at(root, data, Copies::Ignore, touched),
+        None => footprint::plan(root, data, Copies::Ignore),
+    };
+    match plan.map(|plan| plan.changed) {
         Ok(true) => {
             if let Err(e) = tree_store::save(root, data) {
                 warnings.push(format!("Could not save moved folders: {e}"));

@@ -279,3 +279,44 @@ fn a_stored_ghost_beside_its_numbered_folder_is_dropped_but_an_ambiguous_one_sta
     assert!(get_node(&data, &rel(&["100.A", "PJ.002_Pool"])).is_none());
     assert!(get_node(&data, &rel(&["100.A", "PJ.004_Gone"])).is_some(), "two folders share the title, so neither is taken for it");
 }
+
+#[test]
+fn a_scoped_plan_marks_only_the_touched_chain() {
+    let dir = TempDir::new("footprint-scoped");
+    dir.mkdir("100.A/01.Plain");
+    dir.mkdir("200.B/02.Other");
+    let mut data: Mapping = serde_yaml::from_str("100.A:
+  type: NODE-L1
+  01.Plain: {type: NODE-L2}
+200.B:
+  type: NODE-L1
+  02.Other: {type: NODE-L2}
+").unwrap();
+    assert!(plan_at(dir.path(), &mut data, Copies::Ignore, &[rel(&["100.A", "01.Plain"])]).unwrap().changed);
+    assert!(read_id(&dir.path().join("100.A")).is_some());
+    assert_eq!(uid(&data, &["100.A", "01.Plain"]), read_id(&dir.path().join("100.A/01.Plain")));
+    assert!(!dir.path().join("200.B/.ant").exists() && !dir.path().join("200.B/02.Other/.ant").exists());
+    assert!(!plan_at(dir.path(), &mut data, Copies::Ignore, &[rel(&["100.A", "01.Plain"])]).unwrap().changed);
+}
+
+#[test]
+fn a_scoped_plan_follows_a_folder_moved_outside_the_app() {
+    let (dir, mut data) = storage();
+    plan(dir.path(), &mut data, Copies::Tail).unwrap();
+    fs::rename(dir.path().join("100.A/PJ.001"), dir.path().join("100.A/PJ.009")).unwrap();
+    sync(dir.path(), &mut data).unwrap();
+    assert!(plan_at(dir.path(), &mut data, Copies::Ignore, &[rel(&["100.A", "PJ.009"])]).unwrap().changed);
+    assert_eq!(get_node(&data, &rel(&["100.A", "PJ.009"])).unwrap().get("status").and_then(Value::as_str), Some("hold"));
+    assert!(get_node(&data, &rel(&["100.A", "PJ.001"])).is_none());
+}
+
+#[test]
+fn a_scoped_plan_on_a_copy_leaves_the_original_its_id() {
+    let (dir, mut data) = storage();
+    plan(dir.path(), &mut data, Copies::Tail).unwrap();
+    copy_footprint(&dir, "100.A/PJ.001", "100.A/PJ.002");
+    sync(dir.path(), &mut data).unwrap();
+    assert!(!plan_at(dir.path(), &mut data, Copies::Ignore, &[rel(&["100.A", "PJ.002"])]).unwrap().changed);
+    assert_eq!(uid(&data, &["100.A", "PJ.001"]), read_id(&dir.path().join("100.A/PJ.001")));
+    assert_ne!(uid(&data, &["100.A", "PJ.002"]), uid(&data, &["100.A", "PJ.001"]));
+}

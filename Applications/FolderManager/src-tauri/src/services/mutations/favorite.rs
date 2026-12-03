@@ -3,7 +3,8 @@ use std::path::Path;
 
 use serde_yaml::Value;
 
-use super::{finish, scope, load_synced_at, locate, parent_of, register_ids, Mutation};
+use super::save::register_ids_at;
+use super::{finish, scope, load_synced_at, locate, parent_of, Mutation};
 use crate::domain::error::{FmError, R};
 use crate::infra::fs_safe::StorageLock;
 use crate::domain::config::LINK_FAVORITES_FILENAME;
@@ -33,7 +34,7 @@ pub fn set_favorite(root: &Path, rel: &[String], on: bool) -> R<Mutation> {
     }
     write_info(&target.abs, &[(&["favorite"], "favorite", on.then_some(Value::Bool(true)))])?;
     let mut warnings = Vec::new();
-    let moved = register_ids(root, &mut data, &mut warnings);
+    let moved = register_ids_at(root, &mut data, &[rel.to_vec()], &mut warnings);
     tree_store::save(root, &data)?;
     Ok(finish(root, &data, false, Some(rel.to_vec()), warnings, scope(&synced.or_unscoped(moved), vec![rel.to_vec()])))
 }
@@ -53,6 +54,18 @@ mod tests {
         set_favorite(dir.path(), &p, false).unwrap();
         assert!(!std::fs::read_to_string(&file).unwrap().contains("favorite"));
         assert!(matches!(set_favorite(dir.path(), &rel(&["100.ACADEMIC", "03.Ghost"]), true), Err(FmError::GhostNotAllowed { .. })));
+    }
+
+    #[test]
+    fn a_favorite_registers_the_new_folder_id_once() {
+        let dir = academic("favorite-id");
+        let p = rel(&["100.ACADEMIC", "02.Bio"]);
+        set_favorite(dir.path(), &p, true).unwrap();
+        let id = crate::infra::footprint_file::read_id(&dir.path().join("100.ACADEMIC/02.Bio")).unwrap();
+        let uid = |data: &serde_yaml::Mapping| tree_store::get_node(data, &p).and_then(|n| n.get("uid")).and_then(Value::as_str).map(str::to_string);
+        assert_eq!(uid(&tree_store::load(dir.path()).unwrap()), Some(id.clone()));
+        set_favorite(dir.path(), &p, false).unwrap();
+        assert_eq!(uid(&tree_store::load(dir.path()).unwrap()), Some(id));
     }
 
     #[test]

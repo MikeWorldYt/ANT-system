@@ -82,6 +82,8 @@ impl Store {
         conn.busy_timeout(BUSY_TIMEOUT).map_err(fail)?;
         // WAL lets the search connection read while a change is being written.
         conn.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(())).map_err(fail)?;
+        // NORMAL is safe under WAL and skips an fsync per commit.
+        conn.pragma_update(None, "synchronous", "NORMAL").map_err(fail)?;
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(fail)?;
         if version > SCHEMA_VERSION {
             return Err(FmError::NewerDatabase { path: path.display().to_string() });

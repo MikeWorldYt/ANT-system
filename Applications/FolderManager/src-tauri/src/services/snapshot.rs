@@ -18,21 +18,24 @@ pub fn snapshot(root: &Path, mode: Copies) -> R<TreeSnapshot> {
 
 // `index` is off for automatic refreshes, which leave the full search rebuild to the manual one unless the index is empty.
 pub(crate) fn snapshot_data(root: &Path, mode: Copies, index: bool) -> R<(TreeSnapshot, Mapping)> {
-    let mut data = tree_store::load(root)?;
-    let mut changed = tree_store::sync(root, &mut data)?;
-    changed |= tree_store::reconcile_portfolios_all(root, &mut data)?;
+    let base = tree_store::load(root)?;
+    let mut data = base.clone();
+    let mut changed = settle(root, &mut data)?;
     let mut copies = Vec::new();
     let mut warnings = Vec::new();
     if changed || !footprint::scan(root, &data)?.is_clean() {
         // Reloading under the file lock keeps this save from overwriting another process's edit.
         let _lock = StorageLock::acquire(root)?;
-        data = tree_store::load(root)?;
-        changed |= tree_store::sync(root, &mut data)?;
-        changed |= tree_store::reconcile_portfolios_all(root, &mut data)?;
+        let fresh = tree_store::load(root)?;
+        // An untouched db means the unlocked pass already holds the synced tree, so the disk walk is not repeated.
+        if fresh != base {
+            data = fresh;
+            changed |= settle(root, &mut data)?;
+        }
         let plan = footprint::plan(root, &mut data, mode)?;
+        // Moved entries carry their old subtree, so the new place is synced again.
         if plan.changed {
-            tree_store::sync(root, &mut data)?;
-            tree_store::reconcile_portfolios_all(root, &mut data)?;
+            settle(root, &mut data)?;
             changed = true;
         }
         copies = plan.copies;
@@ -49,6 +52,12 @@ pub(crate) fn snapshot_data(root: &Path, mode: Copies, index: bool) -> R<(TreeSn
         search_index::rebuild_from_nodes(root, &tree.nodes)?;
     }
     Ok((tree, data))
+}
+
+// Both always run, as the portfolio pass must see every folder the sync just added.
+fn settle(root: &Path, data: &mut Mapping) -> R<bool> {
+    let synced = tree_store::sync(root, data)?;
+    Ok(tree_store::reconcile_portfolios_all(root, data)? | synced)
 }
 
 #[cfg(test)]
