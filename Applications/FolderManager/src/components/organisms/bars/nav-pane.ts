@@ -4,6 +4,7 @@ import { createTreeView } from "../../windows/views/tree-view";
 import { createStorageFooter } from "./storage-footer";
 import { readPref, savePref } from "../../../services/store/prefs";
 import { slideBox } from "./side-slide";
+import { refocusSelection } from "../../../hooks/focus-return";
 
 const PREF = "fm.navPane";
 const WIDTH_PREF = "fm.navPaneWidth";
@@ -29,7 +30,8 @@ const maxWidth = (): number => Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.floo
 
 export function createNavPane(): NavPane {
   const element = el("aside", { class: "nav-pane", "aria-label": "Navigation" });
-  const handle = el("div", { class: "nav-resize", role: "separator", "aria-orientation": "vertical", "aria-label": "Resize navigation pane", tabindex: "0" });
+  // Kept out of the Tab order so Tab goes from the pane straight to the views; a click still focuses it for arrow resizing.
+  const handle = el("div", { class: "nav-resize", role: "separator", "aria-orientation": "vertical", "aria-label": "Resize navigation pane", tabindex: "-1" });
   const tree = createTreeView();
   const footer = createStorageFooter();
   const scroll = el("div", { class: "nav-scroll" });
@@ -54,7 +56,7 @@ export function createNavPane(): NavPane {
     slideBox(element, on);
     render();
     if (on) tree.focus();
-    else if (hadFocus) document.querySelector<HTMLElement>(".tree-host.focused, .tree-host")?.focus();
+    else if (hadFocus) refocusSelection(true);
   }
 
   const toggle = (): void => show(element.hidden !== false);

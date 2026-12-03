@@ -19,6 +19,8 @@ import { toggleBoard } from "../../../hooks/virtual-nav";
 import { aiConnectDialog } from "../dialogs/ai-connect-dialog/ai-connect-dialog";
 import { sideAction } from "../../molecules/side-action";
 import { tourSeen } from "../tour/onboarding-tour";
+import { isField } from "../../../hooks/shortcuts";
+import { refocusSelection } from "../../../hooks/focus-return";
 import type { TreeNode } from "../../../services/ipc/types";
 
 const PANEL_PREF = "fm.details";
@@ -86,6 +88,28 @@ export function createSidePanel({ openSelected, openSettings }: SidePanelActions
   });
   const categoriesSection = section("side-categories", "Filters", categories, hideLinks);
   const panel = el("aside", { class: "details-panel", "aria-label": "Side panel" }, head, details.welcome, quick, categoriesSection, reviewTools.element, details.element, preview.element, foot);
+  // The panel is one Tab stop and the arrows walk its controls head to foot; text fields keep their own Tab stops.
+  const PANEL_STOPS = "button, a[href], input[type=\"checkbox\"], select";
+  const panelStops = () => [...panel.querySelectorAll<HTMLElement>(PANEL_STOPS)].filter((c) => !c.matches(":disabled") && c.closest("[hidden]") === null);
+  const panelRove = (to: HTMLElement | undefined) => {
+    for (const c of panel.querySelectorAll<HTMLElement>(PANEL_STOPS)) c.tabIndex = c === to ? 0 : -1;
+  };
+  panel.addEventListener("focusin", (ev) => {
+    if (ev.target instanceof HTMLElement && ev.target.matches(PANEL_STOPS)) panelRove(ev.target);
+  });
+  panel.addEventListener("focusout", (ev) => {
+    if (!(ev.relatedTarget instanceof Node && panel.contains(ev.relatedTarget))) panelRove(panelStops()[0]);
+  });
+  panel.addEventListener("keydown", (ev) => {
+    if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(ev.key) || ev.ctrlKey || ev.altKey || isField(ev.target)) return;
+    const stops = panelStops().filter((c) => c.offsetParent !== null);
+    const at = stops.indexOf(document.activeElement as HTMLElement);
+    const next = stops[at < 0 ? 0 : Math.min(stops.length - 1, Math.max(0, at + (ev.key === "ArrowDown" || ev.key === "ArrowRight" ? 1 : -1)))];
+    if (!next) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    next.focus();
+  });
 
   // ─────────♦ COLLAPSED RAIL ───────────────────────────────────────────────────
   const railExpand = iconButton("Expand side panel", "chevronsLeft", () => {
@@ -111,6 +135,27 @@ export function createSidePanel({ openSelected, openSettings }: SidePanelActions
 
   const rail = el("aside", { class: "side-rail", "aria-label": "Side panel" });
   let railKey: string | null = null;
+  // The rail is one toolbar: Tab enters and leaves it in one stop, Up/Down/Home/End move between its buttons.
+  rail.setAttribute("role", "toolbar");
+  rail.setAttribute("aria-orientation", "vertical");
+  const railStops = () => [...rail.querySelectorAll<HTMLButtonElement>("button")].filter((b) => !b.disabled && b.offsetParent !== null);
+  const rove = (to: HTMLButtonElement) => {
+    for (const b of rail.querySelectorAll<HTMLButtonElement>("button")) b.tabIndex = b === to ? 0 : -1;
+  };
+  rail.addEventListener("focusin", (ev) => {
+    if (ev.target instanceof HTMLButtonElement) rove(ev.target);
+  });
+  rail.addEventListener("keydown", (ev) => {
+    if (ev.ctrlKey || ev.altKey || ev.metaKey || !["ArrowDown", "ArrowUp", "Home", "End"].includes(ev.key)) return;
+    const stops = railStops();
+    const at = stops.indexOf(document.activeElement as HTMLButtonElement);
+    const step = ev.key === "ArrowDown" ? 1 : ev.key === "ArrowUp" ? -1 : 0;
+    const next = ev.key === "Home" ? stops[0] : ev.key === "End" ? stops[stops.length - 1] : stops[(at + step + stops.length) % stops.length];
+    if (!next) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    next.focus();
+  });
 
   // Rebuilt only when the layout changes, since replacing the buttons drops keyboard focus.
   function layoutRail(): void {
@@ -132,6 +177,7 @@ export function createSidePanel({ openSelected, openSettings }: SidePanelActions
       previous = RAIL_GROUP[id];
     }
     rail.replaceChildren(...children, connectAi, about, ...foot);
+    rove(railExpand);
   }
 
   function section(id: string, label: string, ...actions: HTMLElement[]): HTMLElement {
@@ -176,11 +222,12 @@ export function createSidePanel({ openSelected, openSettings }: SidePanelActions
     show(on);
   }
 
-  // Focus follows only when it sat in the half being hidden, so a shortcut from the views keeps it there.
+  // Opening moves focus into the panel so the keyboard can go on there; closing hands it back to the view when it sat in the panel.
   function toggleCollapsed(): void {
     const hadFocus = (collapsed ? rail : panel).contains(document.activeElement);
     setCollapsed(!collapsed);
-    if (hadFocus) (collapsed ? railExpand : collapse).focus();
+    if (!collapsed) collapse.focus();
+    else if (hadFocus) refocusSelection(true);
   }
 
   function editDetails(): void {
@@ -233,6 +280,7 @@ export function createSidePanel({ openSelected, openSettings }: SidePanelActions
     // The review root and its links have no delete: their folders are the app's or the owners'.
     toggleBox(footTools, n !== null && !review && !n.linked && (canActOn("delete") || canActOn("hide")));
     tidySeparators();
+    if (!panel.contains(document.activeElement)) panelRove(panelStops()[0]);
   }
 
   // A group whose buttons are all hidden leaves no separator behind, so two never stand together.

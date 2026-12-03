@@ -51,7 +51,8 @@ export function attachMenu(anchor: HTMLElement, label: string, choices: () => Me
         close();
         return;
       }
-      if (ev.key === "Escape") {
+      // A dropdown hangs from the bar, so Up past its first item goes back to the bar instead of wrapping to the bottom.
+      if (ev.key === "Escape" || (under && ev.key === "ArrowUp" && document.activeElement === items[0])) {
         close();
         ev.preventDefault();
       } else rove(items, ev);

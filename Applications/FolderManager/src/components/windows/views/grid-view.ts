@@ -24,7 +24,7 @@ import { openTab, tabEntering, takeFreshTab } from "../../../hooks/tabs";
 import { isTemplatesHome, newTemplateItem } from "../../molecules/new-template-item";
 import type { ViewMode } from "./view-mode";
 import { requestFolderSizes } from "../../../hooks/folder-sizes";
-import { focusItem } from "../../../hooks/focus-return";
+import { focusItem, isLanding, refocusSelection } from "../../../hooks/focus-return";
 import { detailCells, detailsHeader, entryCells, detailTemplate, fileKind } from "./details-cells";
 import { createGridWindow, WINDOW_FROM } from "./grid-window";
 import { beginEntry, enterFromRight, entering } from "../../../services/motion";
@@ -39,6 +39,12 @@ function asDetailRow(entry: HTMLElement): HTMLElement {
   return entry;
 }
 
+// The child of `to` on the way down to `from`, when `from` lies inside it.
+function childToward(from: string | null, to: string | null): string | null {
+  if (from === null || (to !== null && !from.startsWith(`${to}/`))) return null;
+  return from.split("/").slice(0, to === null ? 1 : to.split("/").length + 1).join("/");
+}
+
 const hintLine = (text: string) => el("span", { class: "tile-hint" }, text);
 
 function createFolderView(id: string, label: string, rootClass: string, detail?: (n: TreeNode) => string, columns = false): ViewMode {
@@ -49,6 +55,11 @@ function createFolderView(id: string, label: string, rootClass: string, detail?:
   let shownFolder: string | null = null;
   let revealed: string | null = null;
   let sliding: string | null = null;
+  let shownKey: string | null = null;
+  // A folder reached from the keyboard or the address bar, whose item takes the selection once its rows are read.
+  let pick: { folder: string | null; child: string | null } | null = null;
+  // Entering a folder not read yet empties the list, so the focus falls to the page until the rows arrive.
+  let owedFocus = false;
   const gridWindow = createGridWindow(root);
   // Every tile in the order drawn, built or not, so the arrows walk past the rows a big folder keeps unbuilt.
   let order: { key?: string; entry?: VirtualId }[] = [];
@@ -279,6 +290,18 @@ ${item.title}`;
       if (sameManage(built)) return;
       const hadFocus = root.contains(document.activeElement);
       const nodes = shownNodes();
+      const place = `${state.virtual}|${folder}`;
+      const moved = shownFolder !== place;
+      // Leaving a folder for one above it lands on the folder left, else on the first item; a selection already inside, as a restored one, is kept.
+      if (moved && (hadFocus || isLanding()) && state.selectedKey === folder) pick = { folder, child: childToward(shownKey, folder) };
+      if (pick !== null && (pick.folder !== folder || state.selectedKey !== folder)) pick = null;
+      else if (pick !== null) {
+        const child = pick.child;
+        const target = nodes.find((n) => keyOf(n.relParts) === child) ?? (folder !== null ? nodes[0] : undefined);
+        if (target || folder === null) pick = null;
+        if (target) select(target.relParts);
+      }
+      shownKey = folder;
       // With nothing selected the entry tile leads the roving focus.
       const entryTabbable = leadEntries().length > 0 && state.selectedKey === null;
       const tabbable = entryTabbable ? undefined : (nodes.find((n) => keyOf(n.relParts) === state.selectedKey) ?? nodes[0]);
@@ -296,8 +319,6 @@ ${item.title}`;
       const creator = !listing && isTemplatesHome(open) ? [newTemplateItem(open, "grid-item", "option")] : [];
       const legendLine = legend && creator.length === 0 ? [el("p", { class: "grid-legend" }, legend)] : [];
       // Rebuilding empties the list for a moment, which would drop the scroll back to the top.
-      const place = `${state.virtual}|${folder}`;
-      const moved = shownFolder !== place;
       const keepScroll = moved ? 0 : root.scrollTop;
       shownFolder = place;
       tabbableAt = tabbable ? nodes.indexOf(tabbable) : -1;
@@ -351,6 +372,8 @@ ${item.title}`;
       if (root.querySelector('.grid-item[tabindex="0"]') || !gridWindow.isOn()) root.removeAttribute("tabindex");
       else root.tabIndex = 0;
       if (hadFocus) (root.querySelector<HTMLElement>('.grid-item[tabindex="0"]') ?? root).focus({ preventScroll: true });
+      const landing = isLanding();
+      if (hadFocus || owedFocus || landing) owedFocus = !refocusSelection(landing) || (landing && !root.contains(document.activeElement));
       loadChildren();
       if (columns) requestFolderSizes(nodes);
     },

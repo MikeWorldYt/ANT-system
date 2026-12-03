@@ -96,7 +96,11 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
   }
 
   // The input stays focusable while collapsed so Tab and Ctrl+F reach it and expand the box.
-  const sync = () => element.classList.toggle("collapsed", !focused && input.value === "" && chips.length === 0);
+  const sync = () => {
+    const collapsed = element.classList.toggle("collapsed", !focused && input.value === "" && chips.length === 0);
+    // Collapsed, the button is only the box's face, so Tab stops once, on the input.
+    icon.tabIndex = collapsed ? -1 : 0;
+  };
   const redraw = () => {
     renderChips(field, input, chips, () => {
       sync();
@@ -348,10 +352,13 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     else if (ev.key === "ArrowDown" && isOpen) {
       active = (active + 1) % items.length;
       chosen = true;
+    } else if (ev.key === "ArrowUp" && isOpen && active === 0) {
+      // Up past the first hit goes back to the box instead of wrapping to the bottom.
+      close();
     } else if (ev.key === "ArrowUp" && isOpen) {
-      active = (active - 1 + items.length) % items.length;
+      active -= 1;
       chosen = true;
-    } else if (ev.key === "Enter" || (ev.key === "Tab" && isOpen && !ev.shiftKey)) {
+    } else if (ev.key === "Enter") {
       window.clearTimeout(timer);
       const hasQuery = input.value.trim() !== "" || chips.length > 0;
       // Enter without a chosen result is a search of its own, which the Advanced Search tab answers better than the quick list.
@@ -382,9 +389,21 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
   installSearchDrag(list, close);
   // Mousedown on a hit would blur the input first and close the list before the click lands.
   list.addEventListener("mousedown", (ev) => ev.preventDefault());
-  input.addEventListener("blur", () => {
+  input.addEventListener("blur", (ev) => {
     // Switching to another window keeps the hits and the storage walk; focus comes back to the box with the window.
     if (!document.hasFocus()) return;
+    // Tab onto the Advanced Search button keeps the box open, so that button is a step of its own and not the collapsed box again.
+    if (ev.relatedTarget === icon) {
+      close();
+      return;
+    }
+    focused = false;
+    close();
+    if (input.value === "" && chips.length === 0) setMode("folders");
+    sync();
+  });
+  icon.addEventListener("blur", (ev) => {
+    if (ev.relatedTarget === input || !focused) return;
     focused = false;
     close();
     if (input.value === "" && chips.length === 0) setMode("folders");

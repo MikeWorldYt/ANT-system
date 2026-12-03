@@ -15,6 +15,8 @@
 .side-link { display: block; padding: 3px 6px; font-size: var(--fs-label); color: var(--accent); text-decoration: none; }
 .side-link:hover, .side-link.is-active { text-decoration: underline; }
 .side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 4px; }
+/* The panel scrolls and clips outside its edges, so the foot draws focus rings inside its buttons. */
+.side-foot :focus-visible { outline-offset: -2px; }
 .side-foot-tools { display: block; }
 .side-foot-tools:not([hidden]):has(> :not([hidden]) + :not([hidden])) { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 .side-foot-tools[hidden] { display: none; }

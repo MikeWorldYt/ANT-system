@@ -69,6 +69,29 @@ export function createTabBar(): { element: HTMLElement; render(): void } {
     list.classList.toggle("fade-end", list.scrollLeft + list.clientWidth < list.scrollWidth - 1);
   };
   list.addEventListener("scroll", fades, { passive: true });
+  // The strip is one Tab stop; Left/Right/Home/End walk its tabs and their close buttons.
+  const rove = (to: HTMLElement | null) => {
+    for (const b of list.querySelectorAll<HTMLButtonElement>("button")) b.tabIndex = b === to ? 0 : -1;
+  };
+  list.addEventListener("focusin", (ev) => {
+    if (ev.target instanceof HTMLButtonElement) rove(ev.target);
+  });
+  // Leaving the strip resets its stop to the active tab, so Tab always comes back to it.
+  list.addEventListener("focusout", (ev) => {
+    if (!(ev.relatedTarget instanceof Node && list.contains(ev.relatedTarget))) rove(list.querySelector<HTMLElement>(".tab.active .tab-name"));
+  });
+  list.addEventListener("keydown", (ev) => {
+    if (ev.ctrlKey || ev.altKey || ev.metaKey || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(ev.key)) return;
+    const stops = [...list.querySelectorAll<HTMLButtonElement>("button")];
+    const at = stops.indexOf(document.activeElement as HTMLButtonElement);
+    const step = ev.key === "ArrowRight" ? 1 : -1;
+    const next = ev.key === "Home" ? stops[0] : ev.key === "End" ? stops[stops.length - 1] : stops[(at + step + stops.length) % stops.length];
+    if (!next) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    next.focus();
+    next.scrollIntoView({ block: "nearest", inline: "nearest" });
+  });
   new ResizeObserver(fades).observe(list);
 
   // Pointer events, because the window's native file drop swallows HTML drag events. Transforms show the new order; the store changes on release.
@@ -127,6 +150,7 @@ export function createTabBar(): { element: HTMLElement; render(): void } {
     const wasSplit = before?.querySelector(".tab-half") !== null && before !== null;
     const oldWidth = before?.offsetWidth ?? 0;
     list.replaceChildren(...tabs.map((t, i) => tabItem(t, i, tabs.length > 1, drag)));
+    rove(list.querySelector<HTMLElement>(".tab.active .tab-name"));
     // A tab that just split widens from its old size and fades its new right half in.
     const after = list.querySelector<HTMLElement>(".tab.active");
     if (after && before && !wasSplit && after.querySelector(".tab-half")) widenTab(after, oldWidth);

@@ -15,6 +15,7 @@ import { reportError } from "./status-line";
 import { openSearchTab, type Trail } from "../../../hooks/tabs";
 import type { TreeNode } from "../../../services/ipc/types";
 import { currentSplit, focusPane, paneOn, type Split } from "../../../hooks/split";
+import { landInView } from "../../../hooks/focus-return";
 
 interface Crumb {
   label: string;
@@ -83,9 +84,12 @@ export function createNavigator(shownFolder: () => TreeNode | null | undefined):
     select(parentOf());
   }
 
-  const back = iconButton("Back", "back", () => void go(at - 1));
-  const forward = iconButton("Forward", "forward", () => void go(at + 1));
-  const up = iconButton("Up one level", "up", goUp);
+  const back = iconButton("Back", "back", () => void go(at - 1).then(landInView));
+  const forward = iconButton("Forward", "forward", () => void go(at + 1).then(landInView));
+  const up = iconButton("Up one level", "up", () => {
+    goUp();
+    landInView();
+  });
   const path = el("nav", { class: "breadcrumb", "aria-label": "Current location", title: "Double-click or press Ctrl+L to type a path" });
   // In a split each pane keeps its own address: the focused one is live, the other one is read-only and a click moves there.
   const other = el("button", { type: "button", class: "breadcrumb breadcrumb-other", title: "Work in this pane" });
@@ -95,6 +99,32 @@ export function createNavigator(shownFolder: () => TreeNode | null | undefined):
     if (split) focusPane(!split.right);
   });
   const element = el("div", { class: "nav-bar" }, back, forward, up, path, other);
+  // The breadcrumb is one Tab stop that enters on the current folder; Left/Right/Home/End walk its crumbs and menus.
+  const roveTo = (to: HTMLElement | null) => {
+    for (const b of path.querySelectorAll<HTMLButtonElement>("button")) b.tabIndex = b === to ? 0 : -1;
+  };
+  const roveHome = () => roveTo(path.querySelector<HTMLElement>("button.current") ?? path.querySelector<HTMLElement>("button:last-of-type"));
+  path.addEventListener("focusin", (ev) => {
+    if (ev.target instanceof HTMLButtonElement) roveTo(ev.target);
+  });
+  // A click on the bar's empty space focuses it too, so the keyboard can go on from there.
+  path.addEventListener("click", (ev) => {
+    if (ev.target === path) path.querySelector<HTMLElement>("button[tabindex=\"0\"]")?.focus();
+  });
+  path.addEventListener("focusout", (ev) => {
+    if (!(ev.relatedTarget instanceof Node && path.contains(ev.relatedTarget))) roveHome();
+  });
+  path.addEventListener("keydown", (ev) => {
+    if (ev.ctrlKey || ev.altKey || ev.metaKey || !(ev.target instanceof HTMLButtonElement) || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(ev.key)) return;
+    const stops = [...path.querySelectorAll<HTMLButtonElement>("button")];
+    const at = stops.indexOf(ev.target);
+    const next = ev.key === "Home" ? stops[0] : ev.key === "End" ? stops[stops.length - 1] : stops[Math.min(stops.length - 1, Math.max(0, at + (ev.key === "ArrowRight" ? 1 : -1)))];
+    if (!next) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    next.focus();
+    next.scrollIntoView({ block: "nearest", inline: "nearest" });
+  });
 
   new ResizeObserver(() => placeOther()).observe(element);
 
@@ -192,11 +222,15 @@ export function createNavigator(shownFolder: () => TreeNode | null | undefined):
       attachMenu(b, "Folders", () => folders().map((n, i, all) => ({ label: n.name, checked: n.name === next, divider: i > 0 && isTailNode(n) && !isTailNode(all[i - 1]), lead: () => folderIcon(n), run: () => {
         state.entering = keyOf(n.relParts);
         select(n.relParts);
+        landInView();
       } })), false, true);
       return b;
     };
     const rootBtn = el("button", { type: "button", class: "crumb crumb-btn crumb-root", title: state.tree?.root ?? "" }, rootName(state.tree?.root));
-    rootBtn.addEventListener("click", () => select(null));
+    rootBtn.addEventListener("click", () => {
+      select(null);
+      landInView();
+    });
     out.push(rootBtn);
     const steps = trail();
     const onBoard = state.virtual === "board" && steps.length === 1;
@@ -206,7 +240,11 @@ export function createNavigator(shownFolder: () => TreeNode | null | undefined):
       const leaf = i === steps.length - 1 && category === null;
       const b = el("button", { type: "button", class: leaf ? "crumb crumb-btn current" : "crumb crumb-btn" }, s.label);
       if (leaf) b.setAttribute("aria-current", "location");
-      b.addEventListener("click", onBoard && category !== null ? () => setBoardCategory(null) : s.go);
+      b.addEventListener("click", () => {
+        if (onBoard && category !== null) setBoardCategory(null);
+        else s.go();
+        landInView();
+      });
       out.push(b);
       if (!leaf && !onBoard) out.push(sep(steps[i + 1]?.depth, s.parts, steps[i + 1]?.parts?.at(-1)));
     });
@@ -227,6 +265,7 @@ export function createNavigator(shownFolder: () => TreeNode | null | undefined):
     placeOther();
     if (pathInput.editing()) return;
     path.replaceChildren(...crumbs());
+    roveHome();
     path.scrollLeft = path.scrollWidth;
   }
 

@@ -3,6 +3,7 @@ import { isField, overlayOpen } from "./shortcuts";
 
 let lastField: HTMLElement | null = null;
 let focusView: () => void = () => undefined;
+let landing = false;
 
 export function trackFieldFocus(focusActiveView: () => void): void {
   focusView = focusActiveView;
@@ -26,6 +27,18 @@ export function refocusSelection(force = false): boolean {
 // A refocus never moves the list: the user may have scrolled away from the selection on purpose.
 export function focusItem(item: HTMLElement | null | undefined): void {
   item?.focus({ preventScroll: true });
+}
+
+// A move made from the address bar ends in the view, so the arrows go on from the place reached; a field the user moved to keeps the focus.
+export const isLanding = (): boolean => landing && !isField(document.activeElement);
+
+export function landInView(): void {
+  landing = true;
+  // Queued after the repaint the move asked for, so the view focuses the rows just drawn.
+  requestAnimationFrame(() => {
+    if (isLanding()) refocusSelection(true);
+    landing = false;
+  });
 }
 
 // Details re-renders replace their inputs, so the field is looked up again by id when it was removed.
