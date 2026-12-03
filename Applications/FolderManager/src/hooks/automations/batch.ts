@@ -8,7 +8,8 @@ import { openVirtual } from "../virtual-nav";
 import { currentSplit } from "../split";
 import { loadPath } from "../../services/store/virtual";
 import { readPref, savePref } from "../../services/store/prefs";
-import { inDownloads } from "../../services/ipc/types";
+import { onDownloadsChanged, onStorageChanged } from "../../services/ipc/events";
+import { inDownloads, inSystem } from "../../services/ipc/types";
 import { DOWNLOADS } from "./scope/review-scope";
 import { snapshotView, startReplay } from "./batch-replay";
 import { reportError, setStatus } from "../../components/organisms/bars/status-line";
@@ -36,33 +37,71 @@ interface Batch {
 
 export let batch: Batch | null = null;
 
-// Files keep landing while the dry run is open, from a download or another app, so the folder is read every few seconds and replanned when its files change.
-const WATCH_MS = 2000;
-let watch = 0;
+// Files keep landing while the dry run is open, from a download or another app, so the folder is read again when the watcher reports it and replanned when its files change.
+const WATCH_DEBOUNCE_MS = 400;
+// The storage watcher never sees the native folders and only Downloads has a watcher of its own, so the rest are read on a slow timer.
+const NATIVE_POLL_MS = 5000;
+let poll = 0;
+let debounce = 0;
+let unlisten: (() => void)[] = [];
+// Bumped on every stop, so a subscription that resolves after its batch closed unsubscribes at once.
+let session = 0;
 let seen = "";
 
 const fileList = async (folder: string[]): Promise<string> =>
   (await api.listChildren(folder)).filter((c) => c.file).map((c) => c.name).sort().join("\n");
 
 function stopWatch(): void {
-  window.clearInterval(watch);
-  watch = 0;
+  session++;
+  window.clearInterval(poll);
+  window.clearTimeout(debounce);
+  poll = 0;
+  debounce = 0;
+  for (const off of unlisten) off();
+  unlisten = [];
+}
+
+// A change in an ancestor folder can move or remove the batch folder, so it counts too.
+const touches = (folder: string[], changed: string[][]): boolean => changed.some((c) => c.length <= folder.length && c.every((part, i) => part === folder[i]));
+
+async function recheck(): Promise<void> {
+  if (!batch) return;
+  if (state.busy) return schedule();
+  try {
+    const list = await fileList(batch.folder);
+    if (list === seen || !batch) return;
+    seen = list;
+    await replanBatch(batch.picks);
+  } catch (e) {
+    console.warn("Batch watch could not read the folder", e);
+  }
+}
+
+// One bursty download fires many events, so they collapse into a single read.
+function schedule(): void {
+  window.clearTimeout(debounce);
+  debounce = window.setTimeout(() => {
+    debounce = 0;
+    void recheck();
+  }, WATCH_DEBOUNCE_MS);
 }
 
 function startWatch(folder: string[]): void {
   stopWatch();
+  const mine = session;
   void fileList(folder).then((list) => (seen = list), (e: unknown) => console.warn("Batch watch could not read the folder", e));
-  watch = window.setInterval(() => {
-    if (!batch || state.busy) return;
-    void fileList(batch.folder).then(
-      async (list) => {
-        if (list === seen || !batch) return;
-        seen = list;
-        await replanBatch(batch.picks);
+  const keep = (sub: Promise<() => void>): void => {
+    sub.then(
+      (off) => {
+        if (mine === session) unlisten.push(off);
+        else off();
       },
-      (e: unknown) => console.warn("Batch watch could not read the folder", e),
+      (e: unknown) => console.warn("Batch watch could not subscribe", e),
     );
-  }, WATCH_MS);
+  };
+  if (inDownloads(folder)) keep(onDownloadsChanged((root) => root === folder[0] && schedule()));
+  else if (inSystem(folder)) poll = window.setInterval(() => void recheck(), NATIVE_POLL_MS);
+  else keep(onStorageChanged((e) => (e.rescan || touches(folder, e.folders)) && schedule()));
 }
 
 // An open dry run is kept across restarts: it changes nothing until it runs, so reopening it only saves the user its setup.
