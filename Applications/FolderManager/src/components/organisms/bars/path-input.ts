@@ -3,6 +3,8 @@ import { listChildren, listFavorites, listReview } from "../../../services/ipc/a
 import { boardCategory, findNode, keyOf, setBoardCategory, state, virtualRoot, type VirtualId } from "../../../services/store/state";
 import { isMainCategory, nameWithoutIdentifier } from "../../../services/store/node-info";
 import { loadPath } from "../../../services/store/virtual";
+import { isCommand, resolveGo } from "../../../services/store/go-code";
+import { openInApp } from "../../../hooks/path-actions";
 import type { Place } from "../../../services/store/place";
 import { clearStatus, setStatus, reportError } from "./status-line";
 import { textInput } from "../../atoms/text-input";
@@ -107,7 +109,7 @@ export function createPathInput(path: HTMLElement, render: () => void, visit: (p
     const input = textInput({ class: "path-input", "aria-label": "Path" });
     if (state.virtual === "search") return startSearching(input);
     input.value = currentPath(state.tree.root);
-    const dropdown = attachSuggestions(input, path, () => favorites, (target) => void openTarget(target));
+    const dropdown = attachSuggestions(input, path, () => favorites, (target) => void openTarget(target, input));
     suggest = dropdown;
     favorites = [];
     listFavorites().then((found) => {
@@ -152,6 +154,7 @@ export function createPathInput(path: HTMLElement, render: () => void, visit: (p
   }
 
   async function submit(input: HTMLInputElement): Promise<void> {
+    if (isCommand(input.value)) return runGo(input);
     let target: Place | null | undefined;
     try {
       target = await resolveTyped(input.value);
@@ -188,7 +191,25 @@ export function createPathInput(path: HTMLElement, render: () => void, visit: (p
     render();
   }
 
-  async function openTarget(target: Target): Promise<void> {
+  // A code that stops partway names the missing part and leaves the bar open, rather than landing on a parent.
+  async function runGo(input: HTMLInputElement): Promise<void> {
+    let found: TreeNode | string;
+    try {
+      found = await resolveGo(input.value, state.tree?.nodes ?? [], (n) => listChildren(n.relParts));
+    } catch (e) {
+      reportError("error", e);
+      return;
+    }
+    if (typeof found === "string") {
+      input.setAttribute("aria-invalid", "true");
+      setStatus("error", found);
+      return;
+    }
+    // Entering, not just selecting: the code names the folder to stand in.
+    await openInApp(found);
+  }
+
+  async function openTarget(target: Target, input: HTMLInputElement): Promise<void> {
     if (target.kind === "search") {
       clearStatus();
       stopEditing();
@@ -196,6 +217,7 @@ export function createPathInput(path: HTMLElement, render: () => void, visit: (p
       return;
     }
     if (target.kind === "place") return go(target.place);
+    if (target.kind === "go") return runGo(input);
     try {
       await loadPath(target.path);
     } catch (e) {

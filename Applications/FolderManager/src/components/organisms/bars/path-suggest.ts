@@ -8,8 +8,9 @@ import { keyOf, state, virtualRoot, type VirtualId } from "../../../services/sto
 import { displayNodeName, isMainCategory, nameWithoutIdentifier } from "../../../services/store/node-info";
 import type { Place } from "../../../services/store/place";
 import { capture, settle } from "../../../services/motion";
+import { goCodeOf, isCommand, parseCode, resolveLoaded } from "../../../services/store/go-code";
 
-export type Target = { kind: "place"; place: Place } | { kind: "favorite"; path: string[] } | { kind: "search"; term: string };
+export type Target = { kind: "place"; place: Place } | { kind: "favorite"; path: string[] } | { kind: "search"; term: string } | { kind: "go"; code: string };
 
 interface Suggestion {
   key: string;
@@ -50,6 +51,17 @@ function build(q: string, favorites: string[][]): Suggestion[] {
     .map((n) => ({ key: `node:${n.name}`, label: displayNodeName(n), group: "Native folders", complete: `${root}\${n.name}`, icon: folderIcon(n), target: { kind: "place", place: { virtual: null, via: null, key: keyOf(n.relParts) } } }));
   const search: Suggestion = { key: "search", label: `Search for "${q}"`, group: "", complete: "", icon: guiIcon("search"), target: { kind: "search", term: q } };
   return [...nodes, ...stars, ...native, ...system].slice(0, LIMIT).concat(search);
+}
+
+// In ">" mode the list holds only the command row, labelled with the folder when the loaded tree already resolves it.
+function commandRows(text: string): Suggestion[] {
+  const code = goCodeOf(text);
+  if (!code) return [{ key: "go:hint", label: "go <code>", group: "", complete: "> go ", icon: guiIcon("forward"), target: { kind: "go", code: "" } }];
+  const steps = parseCode(code);
+  const found = typeof steps === "string" ? null : resolveLoaded(steps, state.tree?.nodes ?? []);
+  const last = found && found.missing === null && found.pending === null ? found.nodes.at(-1) : undefined;
+  const label = last && found ? found.nodes.map((n) => n.name).join(" \u203a ") : code;
+  return [{ key: "go", label: `Go to ${label}`, group: "", complete: `> go ${code}`, icon: last ? folderIcon(last) : guiIcon("forward"), target: { kind: "go", code } }];
 }
 
 export function attachSuggestions(input: HTMLInputElement, anchor: HTMLElement, favorites: () => string[][], open: (target: Target) => void): { key(ev: KeyboardEvent): boolean; refresh(): void; destroy(): void } {
@@ -93,6 +105,11 @@ export function attachSuggestions(input: HTMLInputElement, anchor: HTMLElement, 
   function pick(i: number): void {
     const target = items[i]?.target;
     if (!target) return;
+    if (target.kind === "go" && !target.code) {
+      input.value = items[i]?.complete ?? "";
+      input.focus();
+      return update();
+    }
     close();
     open(target);
   }
@@ -100,7 +117,7 @@ export function attachSuggestions(input: HTMLInputElement, anchor: HTMLElement, 
   function update(): void {
     const q = queryOf(input.value);
     if (!q) return close();
-    items = build(q, favorites());
+    items = isCommand(input.value) ? commandRows(input.value) : build(q, favorites());
     let group = "";
     const rows = items.flatMap((s, i) => {
       const li = el("li", { class: "search-hit", role: "option", id: `path-suggest-${i}` }, s.icon, el("span", { class: "hit-name" }, s.label));
