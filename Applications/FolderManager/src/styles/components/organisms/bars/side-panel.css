@@ -56,6 +56,10 @@
 .automation-batch label:last-of-type { margin-bottom: 4px; }
 .side-preview audio { display: block; width: 100%; }
 .pdf-pages { display: grid; gap: 6px; }
+.preview-loading { aspect-ratio: 4 / 3; border-radius: var(--radius-md); background: linear-gradient(90deg, var(--input-bg) 25%, color-mix(in srgb, var(--input-bg) 70%, var(--text, #fff)) 50%, var(--input-bg) 75%) 0 0 / 200% 100%; animation: preview-loading 1.2s linear infinite; }
+.preview-loading[hidden], .side-preview img[hidden] { display: none; }
+@keyframes preview-loading { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .preview-loading { animation: none; } }
 .pdf-bar { display: flex; align-items: center; justify-content: center; gap: 12px; }
 .pdf-bar[hidden] { display: none; }
 .pdf-turn { min-width: 28px; padding: 2px 8px; border: 1px solid var(--border, #444); border-radius: var(--radius-md); background: var(--input-bg); color: inherit; font-size: 16px; line-height: 1; cursor: pointer; }

@@ -15,6 +15,9 @@ const AUDIO = /\.(mp3|wav|m4a|aac|ogg|oga|flac)$/i;
 // Sound turned on stays on for the next previews this long, then they start muted again.
 const SOUND_MS = 5 * 60 * 1000;
 let soundUntil = 0;
+// Thumbnails kept for the session, so a file shown again skips the shell; a new modified time misses it.
+const thumbs = new Map<string, string>();
+const THUMB_CAP = 100;
 
 export interface PreviewPanel {
   element: HTMLElement;
@@ -59,19 +62,40 @@ export function createPreviewPanel(): PreviewPanel {
       return;
     }
     if (kind === "image") {
-      // A shell thumbnail sized for the panel, not the full picture.
-      const img = el("img", { alt: n.name, draggable: "false" });
-      img.addEventListener("load", () => fadeIn(img), { once: true });
-      frame.replaceChildren(img);
+      // A shell thumbnail sized for the panel, not the full picture; a pulsing box stands in until it is decoded.
+      const img = el("img", { alt: n.name, draggable: "false", hidden: "" });
+      const loading = el("div", { class: "preview-loading", role: "status", "aria-label": `Loading ${n.name}` });
+      const done = () => {
+        loading.hidden = true;
+        img.hidden = false;
+      };
+      img.addEventListener("load", () => {
+        done();
+        fadeIn(img);
+      }, { once: true });
+      img.addEventListener("error", () => (loading.hidden = true), { once: true });
+      frame.replaceChildren(loading, img);
       if (SELF_DRAWN.test(n.name)) {
         img.src = convertFileSrc(key, "fmmedia");
         return;
       }
+      const thumbKey = `${key}|${n.stamps.modified ?? ""}`;
+      const cached = thumbs.get(thumbKey);
+      if (cached) {
+        img.src = cached;
+        return;
+      }
       previewImage(n.relParts)
         .then((url) => {
-          if (shownKey === key && url) img.src = url;
+          if (!url) return void (loading.hidden = true);
+          if (thumbs.size >= THUMB_CAP) thumbs.delete(thumbs.keys().next().value ?? "");
+          thumbs.set(thumbKey, url);
+          if (shownKey === key) img.src = url;
         })
-        .catch((e: unknown) => reportError("warning", e));
+        .catch((e: unknown) => {
+          loading.hidden = true;
+          reportError("warning", e);
+        });
       return;
     }
     if (kind === "pdf") {
