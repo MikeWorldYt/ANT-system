@@ -160,10 +160,13 @@ function createFolderView(id: string, label: string, rootClass: string, detail?:
     const icon = n.file ? previewIcon(n) : folderIcon(n);
     const art = n.hasChildren ? nodeToggle(`Open ${n.name}`, null, folderIcon(n)) : el("span", {}, icon);
     art.classList.add("grid-art");
-    if (n.favorite) art.append(favoriteMark());
-    if (n.important) art.append(importantMark());
-    if (n.status) art.append(statusMark(n.status));
-    const lead = [...hideBox(n), art, detail ? el("div", { class: "card-text" }, nameCell(n, false), el("span", { class: "card-detail" }, detail(n))) : nameCell(n, false, false, !columns)];
+    // Details has a Status column and room for the flags after the name, so nothing is laid over its small icon.
+    if (!columns) {
+      if (n.favorite) art.append(favoriteMark());
+      if (n.important) art.append(importantMark());
+      if (n.status) art.append(statusMark(n.status));
+    }
+    const lead = [...hideBox(n), art, detail ? el("div", { class: "card-text" }, nameCell(n, false), el("span", { class: "card-detail" }, detail(n))) : nameCell(n, columns, false, !columns)];
     // In Details the icon, its marks and the name share the Name column, so every row lines up under the header.
     const leadBox = columns ? el("span", { class: "detail-lead" }, ...lead) : null;
     const item = el("div", { class: "grid-item", role: "option", tabindex: tabbable ? "0" : "-1" }, ...(leadBox ? [leadBox] : lead));
