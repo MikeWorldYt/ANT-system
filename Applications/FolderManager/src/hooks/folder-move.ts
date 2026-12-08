@@ -9,7 +9,7 @@ import { notifyDesktop } from "../services/desktop-notify";
 import { noteTrip } from "./file-trips";
 import { plural } from "../services/plural";
 import { reportError } from "../components/organisms/bars/status-line";
-import { folderIcon } from "../components/atoms/icons";
+import { dragArt, itemArt } from "../components/atoms/drag-art";
 import { takesFiles } from "../services/store/system-folders";
 import { inSystem, type TreeNode } from "../services/ipc/types";
 
@@ -91,10 +91,8 @@ let drag: Drag | null = null;
 // Like Explorer, the ghost shows what is carried and a badge with the action a release would run.
 function itemGhost(sources: string[][]): HTMLElement {
   const first = sources[0] ? findNode(sources[0]) : null;
-  const icon = first ? folderIcon(first) : el("span");
-  icon.classList.add("drag-ghost-icon");
-  const count = sources.length > 1 ? [el("span", { class: "drag-ghost-count" }, String(sources.length))] : [];
-  const ghost = el("div", { class: "drag-ghost-item", "aria-hidden": "true" }, icon, ...count, el("span", { class: "drag-ghost-mode" }));
+  const art = dragArt(first ? itemArt(first) : el("span"), sources.length);
+  const ghost = el("div", { class: "drag-ghost-item", "aria-hidden": "true" }, art, el("span", { class: "drag-ghost-mode" }));
   document.body.append(ghost);
   return ghost;
 }

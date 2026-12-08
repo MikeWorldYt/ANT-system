@@ -1,5 +1,6 @@
 // A search hit can be dragged straight onto a folder or a board column, so a found item is placed without browsing to it.
 import { el } from "../components/dom";
+import { dragArt, itemArt } from "../components/atoms/drag-art";
 import { folderIcon, nameIcon } from "../components/atoms/icons";
 import { cancelOnEscape, moveGhost, pastThreshold, pointOf, released, type Point } from "./pointer";
 import { canMove, HIGHLIGHT, moveDragged, targetAt } from "./folder-move";
@@ -24,9 +25,9 @@ export const hitIcon = (parts: string[]): HTMLElement => {
 };
 
 function ghostFor(parts: string[]): HTMLElement {
-  const icon = hitIcon(parts);
-  icon.classList.add("drag-ghost-icon");
-  const ghost = el("div", { class: "drag-ghost-item", "aria-hidden": "true" }, icon, el("span", { class: "drag-ghost-mode" }, "→ Move"));
+  const node = findNode(parts);
+  const art = dragArt(node ? itemArt(node) : hitIcon(parts));
+  const ghost = el("div", { class: "drag-ghost-item", "aria-hidden": "true" }, art, el("span", { class: "drag-ghost-mode" }, "→ Move"));
   document.body.append(ghost);
   return ghost;
 }

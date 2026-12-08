@@ -54,7 +54,7 @@ const repaintSoon = (): void => {
 // Windows draws no thumbnail for these without an extra codec, or a black one for SVG, while the webview draws them itself; an SVG shown as an image runs no script.
 export const SELF_DRAWN = /\.(webp|avif|svg)$/i;
 // Windows may have no thumbnail for these either, which the backend reports as none; the webview then draws the file.
-const PICTURE = /\.(png|jpe?g|jfif|gif|bmp)$/i;
+export const PICTURE = /\.(png|jpe?g|jfif|gif|bmp)$/i;
 
 // An empty file has no picture to show: the webview is never pointed at it, and the backend answers with its type icon.
 const hasContent = (n: TreeNode): boolean => n.stamps?.size !== 0;
