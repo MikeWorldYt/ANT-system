@@ -25,7 +25,12 @@ dialog.settings-window::backdrop { background: rgb(0 0 0 / 0.6); }
 .sw-head h2 { margin: 0; font-size: var(--fs-headline); color: var(--title); }
 .sw-body { flex: 1; min-height: 0; padding: 6px 24px 24px; overflow-y: auto; }
 .sw-body h3 { margin: 22px 0 2px; font-size: var(--fs-label); font-weight: 600; color: var(--title); }
-.sw-keys { display: flex; align-items: center; gap: 4px; color: var(--muted); margin-right: 16px; }
+.sw-combo { display: flex; align-items: center; }
+.sw-keys { display: flex; align-items: center; gap: 4px; padding: 4px 6px; font: inherit; color: var(--muted); background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
+.sw-combo-remove { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; color: var(--muted); background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
+.sw-combo-remove .gui-icon { width: 12px; height: 12px; }
+.sw-keys:hover, .sw-combo-remove:hover { color: var(--text); background: var(--highlight); }
+.sw-keys:focus-visible, .sw-combo-remove:focus-visible { outline: 2px solid var(--button); outline-offset: 0; }
 .sw-keys kbd { padding: 1px 6px; font: 9pt "Cascadia Mono", Consolas, monospace; color: var(--text); background: var(--field-bg); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: var(--radius-xs); }
 .sw-name { box-sizing: border-box; max-width: 220px; padding: 6px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--field-bg); border-radius: var(--radius-sm); }
 .sw-empty { padding: 40px 0; color: var(--muted); text-align: center; }

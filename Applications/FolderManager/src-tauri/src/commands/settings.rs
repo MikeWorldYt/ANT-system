@@ -36,6 +36,7 @@ const WINDOW_EFFECT_VALUES: [&str; 3] = ["none", "blur", "acrylic"];
 const BACKUP_FREQUENCIES: [&str; 3] = ["day", "week", "month"];
 const SHORTCUT_ACTIONS: [&str; 15] =
     ["focusSearch", "searchFiles", "editPath", "newNode", "newWorknode", "openSettings", "goUp", "toggleSidePanel", "toggleNavPane", "moveDown", "toggleFavorite", "editDetails", "splitTab", "duplicateTab", "openBatch"];
+const MAX_COMBOS: usize = 3;
 // Keys the folder views own, so a shortcut can never take them: (code, mod, alt).
 const FIXED_KEYS: [(&str, bool, bool); 2] = [("Delete", false, false), ("Enter", false, false)];
 
@@ -46,6 +47,14 @@ struct Combo {
     r#mod: bool,
     #[serde(default)]
     alt: bool,
+}
+
+// One combo is saved bare, as every version before lists did.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Combos {
+    One(Combo),
+    Many(Vec<Combo>),
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -78,16 +87,22 @@ fn percent(value: &str, min: u8) -> bool {
 }
 
 fn shortcuts_valid(value: &str) -> bool {
-    let Ok(combos) = serde_yaml::from_str::<HashMap<String, Combo>>(value) else { return false };
+    let Ok(combos) = serde_yaml::from_str::<HashMap<String, Combos>>(value) else { return false };
     let mut seen = HashSet::new();
-    combos.iter().all(|(action, c)| {
-        SHORTCUT_ACTIONS.contains(&action.as_str())
-            && !c.code.is_empty()
+    let mut valid = |c: &Combo| {
+        !c.code.is_empty()
             && c.code.len() <= 16
             && c.code.chars().all(|ch| ch.is_ascii_alphanumeric())
             && (c.r#mod || c.alt)
             && !FIXED_KEYS.contains(&(c.code.as_str(), c.r#mod, c.alt))
             && seen.insert((c.code.clone(), c.r#mod, c.alt))
+    };
+    combos.iter().all(|(action, saved)| {
+        let list = match saved {
+            Combos::One(c) => std::slice::from_ref(c),
+            Combos::Many(list) => list.as_slice(),
+        };
+        SHORTCUT_ACTIONS.contains(&action.as_str()) && (1..=MAX_COMBOS).contains(&list.len()) && list.iter().all(&mut valid)
     })
 }
 
@@ -244,6 +259,11 @@ mod tests {
         assert!(check("shortcuts", r#"{"goUp": {"code": "Delete"}}"#).is_err());
         let twice = r#"{"goUp": {"code": "KeyJ", "mod": true}, "editPath": {"code": "KeyJ", "mod": true}}"#;
         assert!(check("shortcuts", twice).is_err());
+        let list = |codes: &[&str]| format!(r#"{{"goUp": [{}]}}"#, codes.iter().map(|c| format!(r#"{{"code": "{c}", "mod": true, "alt": false}}"#)).collect::<Vec<_>>().join(", "));
+        assert!(check("shortcuts", &list(&["KeyJ", "KeyQ", "KeyY"])).is_ok());
+        for bad in [&[][..], &["KeyJ", "KeyJ"], &["KeyJ", "KeyQ", "KeyY", "KeyM"]] {
+            assert!(check("shortcuts", &list(bad)).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

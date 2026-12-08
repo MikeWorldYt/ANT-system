@@ -76,6 +76,9 @@ export interface KeyCombo {
   alt: boolean;
 }
 
+// One combo is saved bare, as every version before lists did.
+export type SavedShortcuts = Record<string, KeyCombo | KeyCombo[]>;
+
 export type OnLaunch = "continue" | "root";
 export type BackupFrequency = "day" | "week" | "month";
 export type Theme = "system" | "light" | "dark";
@@ -125,7 +128,7 @@ export interface Settings {
   startView: StartView;
   tabView: TabView;
   // Only the shortcuts the user changed; the rest keep their defaults.
-  shortcuts: Record<string, KeyCombo>;
+  shortcuts: SavedShortcuts;
 }
 
 export type { ColumnSort, SortBy };
@@ -300,10 +303,10 @@ function readPercent(raw: string | undefined, min: number, fallback: number): nu
   return raw && Number.isInteger(n) && n >= min && n <= 100 ? n : fallback;
 }
 
-function readShortcuts(raw: string | undefined): Record<string, KeyCombo> {
+function readShortcuts(raw: string | undefined): SavedShortcuts {
   if (!raw) return {};
   try {
-    const saved = JSON.parse(raw) as Record<string, KeyCombo>;
+    const saved = JSON.parse(raw) as SavedShortcuts;
     // Worknodes were named workboards, and a shortcut saved then keeps working.
     const legacy = saved.newWorkboard;
     if (legacy && !saved.newWorknode) saved.newWorknode = legacy;

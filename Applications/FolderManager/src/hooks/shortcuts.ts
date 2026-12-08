@@ -73,15 +73,19 @@ const FIXED_SHORTCUTS: KeyCombo[] = [
   { code: "ArrowRight", mod: false, alt: true },
 ];
 
-export const comboOf = (id: string): KeyCombo =>
-  state.settings.shortcuts[id] ?? EDITABLE_SHORTCUTS.find((s) => s.id === id)!.combo;
+export const MAX_COMBOS = 3;
 
-const same = (a: KeyCombo, b: KeyCombo) => a.code === b.code && a.mod === b.mod && a.alt === b.alt;
+export const defaultCombo = (id: string): KeyCombo => EDITABLE_SHORTCUTS.find((s) => s.id === id)!.combo;
+export const combosOf = (id: string): KeyCombo[] => [state.settings.shortcuts[id] ?? defaultCombo(id)].flat();
+// Tooltips and menus have room for one, so they show the first.
+export const comboOf = (id: string): KeyCombo => combosOf(id)[0] ?? defaultCombo(id);
+
+export const same = (a: KeyCombo, b: KeyCombo) => a.code === b.code && a.mod === b.mod && a.alt === b.alt;
 
 // The name of whatever already uses the combo, so the page can say why it was refused.
 export function conflictWith(combo: KeyCombo, exceptId: string): string | null {
   if (FIXED_SHORTCUTS.some((f) => same(f, combo))) return "a fixed shortcut";
-  return EDITABLE_SHORTCUTS.find((s) => s.id !== exceptId && same(comboOf(s.id), combo))?.label ?? null;
+  return EDITABLE_SHORTCUTS.find((s) => s.id !== exceptId && combosOf(s.id).some((c) => same(c, combo)))?.label ?? null;
 }
 
 export const isField = (t: EventTarget | null) =>
@@ -106,7 +110,7 @@ function bindings(go: ShortcutTargets): Binding[] {
     openBatch: openBatchHere,
   };
   return [
-    ...EDITABLE_SHORTCUTS.map((s) => ({ ...comboOf(s.id), plain: false, inFields: !NOT_IN_FIELDS.has(s.id), run: runs[s.id]! })),
+    ...EDITABLE_SHORTCUTS.flatMap((s) => combosOf(s.id).map((combo) => ({ ...combo, plain: false, inFields: !NOT_IN_FIELDS.has(s.id), run: runs[s.id]! }))),
     {
       code: "Delete",
       mod: false,
