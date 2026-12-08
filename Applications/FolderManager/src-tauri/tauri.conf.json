@@ -16,8 +16,10 @@
         "width": 1000,
         "minWidth": 589,
         "height": 640,
-        "minHeight": 260,
+        "minHeight": 292,
         "theme": "Dark",
+        "decorations": false,
+        "shadow": false,
         "transparent": true,
         "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --blink-settings=edgeWebRTCEnabled=false"
       }

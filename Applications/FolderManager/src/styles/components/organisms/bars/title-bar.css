@@ -1,0 +1,26 @@
+/* The main window's own title bar in the Windows 10 caption style; above the tour's shield (899) and dimming (900), below its tips and every menu. */
+.title-bar { position: relative; z-index: 901; flex: none; display: flex; align-items: center; height: 32px; background: var(--tab-back); color: var(--text); }
+.see-through .title-bar { background: none; }
+.title-icon { flex: none; width: 16px; height: 16px; margin: 0 8px 0 10px; pointer-events: none; }
+.title-text { flex: 1; min-width: 0; font-size: var(--fs-label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.title-bar.inactive :is(.title-text, .caption-btn) { color: var(--muted); }
+.caption-buttons { flex: none; display: flex; align-self: stretch; }
+.caption-btn { width: 46px; padding: 0; border: 0; background: transparent; color: var(--text); font: 10px "Segoe MDL2 Assets"; cursor: default; }
+.caption-btn:hover { background: var(--state-hover); }
+.caption-btn:active { background: var(--state-press); }
+.caption-btn:focus-visible { outline-offset: -2px; }
+.caption-btn.close:hover { background: #e81123; color: #ffffff; }
+.caption-btn.close:active { background: #f1707a; color: #ffffff; }
+.caption-btn.minimize::before { content: "\E921"; }
+.caption-btn.maximize::before { content: "\E922"; }
+.title-bar.maximized .caption-btn.maximize::before { content: "\E923"; }
+.caption-btn.close::before { content: "\E8BB"; }
+/* Corner grips over the thin native resize strip; a maximized window cannot be resized. */
+.resize-grip { position: fixed; z-index: 901; width: 10px; height: 10px; }
+.resize-grip.nw { top: 0; left: 0; cursor: nwse-resize; }
+.resize-grip.ne { top: 0; right: 0; cursor: nesw-resize; }
+.resize-grip.sw { bottom: 0; left: 0; cursor: nesw-resize; }
+.resize-grip.se { bottom: 0; right: 0; cursor: nwse-resize; }
+.title-bar.maximized ~ .resize-grip { display: none; }
+/* The splash paints before the title bar mounts; once it does, the splash leaves it reachable. */
+html:has(.title-bar) #splash { top: 32px; }

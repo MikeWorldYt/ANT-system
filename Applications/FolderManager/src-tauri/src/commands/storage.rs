@@ -1,7 +1,7 @@
 // Commands of the Storage settings page and the Storage picker: switch, create, rename the root folder and the daily sync task.
 use std::path::{Path, PathBuf};
 
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 use super::{off_thread, run_locked, run_unlocked};
 use crate::app::storage_session::Storage;
@@ -48,9 +48,16 @@ where
     Ok(adopt(&window, &root))
 }
 
+// The main window draws its own title bar, which redraws the title from this event.
+const WINDOW_TITLE: &str = "fm://window-title";
+
 fn adopt(window: &WebviewWindow, root: &Path) -> String {
-    if let Err(e) = window.set_title(&window_title(&rename::folder_name(root))) {
+    let title = window_title(&rename::folder_name(root));
+    if let Err(e) = window.set_title(&title) {
         eprintln!("Could not update the window title: {e}");
+    }
+    if let Err(e) = window.emit_to(window.label(), WINDOW_TITLE, &title) {
+        eprintln!("Could not send {WINDOW_TITLE}: {e}");
     }
     pointer::remember(window.app_handle(), root);
     root.to_string_lossy().into_owned()
