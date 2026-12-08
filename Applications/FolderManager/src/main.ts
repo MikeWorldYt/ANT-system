@@ -21,6 +21,8 @@ import { startBackups } from "./hooks/backups";
 import { installDebugLog, startDebugLog } from "./hooks/debug-log";
 import { applyAppearance } from "./hooks/appearance";
 import { BATCH_VIEWS, batch as batchMode, replanAfterDictionary, restoreBatch } from "./hooks/automations/batch";
+import { installBatchEscape } from "./hooks/automations/batch-escape";
+import { installBatchUndo } from "./hooks/automations/batch-undo";
 import { bindReplay } from "./hooks/automations/batch-replay";
 import { readPref, savePref } from "./services/store/prefs";
 import { startExtensions } from "./extensions/host";
@@ -33,6 +35,8 @@ if (!app) throw new Error("Missing #app mount point");
 
 const { views, toolbar, navigator, tabBar, splitOverlay, search, panel, board, advanced, batch, nav, openSelected } = createMainWindow(app);
 bindReplay({ viewChanged: () => toolbar.render() });
+installBatchEscape();
+installBatchUndo();
 installShortcuts({
   focusSearch: () => search.focus("folders"),
   searchFiles: () => void openSearchTab(""),
@@ -49,7 +53,7 @@ installShortcuts({
   pickView: toolbar.pickView,
 });
 
-// Tree and Graph cannot draw a batch: Tree gives way to List, Graph to the default view when the batch can use it, and either comes back after.
+// Tree, Columns and Graph cannot draw a batch: Tree gives way to List, the other two to the default view when the batch can use it, and each comes back after.
 let lastBatch: typeof batchMode = null;
 // The view the batch was drawn in, so a restored one comes back as a list or a grid.
 const BATCH_VIEW = "fm.batch.view";
@@ -60,7 +64,7 @@ function followBatch(): void {
     batchMode.viewBefore = before;
     if (!BATCH_VIEWS.includes(before)) {
       const preferred = state.settings.startView;
-      views.switchTo(before === "graph" && BATCH_VIEWS.includes(preferred) ? preferred : "list");
+      views.switchTo((before === "graph" || before === "columns") && BATCH_VIEWS.includes(preferred) ? preferred : "list");
     }
   }
   // Only a closed batch gives a view back, and only one it had to leave; a batch parked in another tab keeps it for its return.

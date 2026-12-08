@@ -98,6 +98,8 @@ export interface PlannedFile {
   create: boolean;
   // The dictionary heading that placed the file, or null for a file no entry took.
   entry: string | null;
+  // The folder name the user gave the project; `project` stays as planned.
+  projectName: string | null;
 }
 
 export interface DictionaryIssue {

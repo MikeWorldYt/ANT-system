@@ -24,7 +24,7 @@ const extOf = (name: string): string => (name.includes(".") ? (name.split(".").p
 const visibleEntries = (nodes: TreeNode[]): TreeNode[] => nodes.filter((n) => !n.name.toLowerCase().endsWith(".lnk"));
 
 // Resolves with the path relative to the worknode, or undefined when the user cancels.
-export async function pickInsideDialog(worknode: TreeNode, directory: boolean, start: string[] = []): Promise<string | undefined> {
+export async function pickInsideDialog(worknode: TreeNode, directory: boolean, start: string[] = [], text: { title?: string; where?: string } = {}): Promise<string | undefined> {
   let path = [...start];
   let entries: PickEntry[] = [];
   let picked: PickEntry | null = null;
@@ -56,10 +56,10 @@ export async function pickInsideDialog(worknode: TreeNode, directory: boolean, s
       query = q;
       void load();
     },
-  });
+  }, text.where);
 
   const { dialog, closed } = openDialog({
-    title: directory ? "Choose a folder" : "Choose a file",
+    title: text.title ?? (directory ? "Choose a folder" : "Choose a file"),
     wide: true,
     body: [
       el("div", { class: "pick-tools", role: "group", "aria-label": "View" }, ...viewButtons.map(([, b]) => b)),
@@ -94,7 +94,9 @@ export async function pickInsideDialog(worknode: TreeNode, directory: boolean, s
 
   async function walk(from: string[], into: PickEntry[]): Promise<void> {
     const queue = [from];
-    while (queue.length && into.length < SEARCH_LIMIT) {
+    // A whole storage takes long to walk, so a new search or a closed dialog stops this one.
+    const asked = query;
+    while (asked === query && dialog.open && queue.length && into.length < SEARCH_LIMIT) {
       const at = queue.shift() ?? [];
       const nodes = visibleEntries(await listChildren([...worknode.relParts, ...at]));
       for (const n of nodes) {
@@ -109,8 +111,11 @@ export async function pickInsideDialog(worknode: TreeNode, directory: boolean, s
     bar.show(worknode.name, path, history.length > 0, ahead.length > 0);
     try {
       if (query) {
-        entries = [];
-        await walk(path, entries);
+        const found: PickEntry[] = [];
+        const asked = query;
+        await walk(path, found);
+        if (asked !== query || !dialog.open) return;
+        entries = found;
       } else entries = visibleEntries(await listChildren([...worknode.relParts, ...path])).map((n) => ({ node: n, path: [...path, n.name].join("/"), where: null, usable: usable(n) }));
     } catch (e) {
       console.error("Picker listing failed", e);

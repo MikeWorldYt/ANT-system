@@ -164,6 +164,9 @@ export const renameDownload = (relParts: string[], newName: string) => call<void
 export const createDownloadFolder = (relParts: string[], name: string) => call<string>("create_download_folder", { ...native(relParts), name });
 export const pasteIntoDownloads = (relParts: string[]) => call<string[]>("paste_into_downloads", native(relParts));
 export const pinDictionaryFile = (folder: string[], entry: string | null, file: string) => call<void>("pin_dictionary_file", { folder, entry, file });
+export const renameDictionaryEntry = (folder: string[], entry: string, to: string) => call<void>("rename_dictionary_entry", { folder, entry, to });
+// Refuses a destination the run could not use, before anything is saved.
+export const checkBatchTarget = (folder: string[], target: string[], create: boolean) => call<void>("check_batch_target", { folder, target, create });
 export const dropIntoDownloads = (relParts: string[], paths: string[]) => call<string[]>("drop_into_downloads", { ...native(relParts), paths });
 export const deleteDownloads = async (targets: string[][]): Promise<void> => {
   for (const group of byRoot(targets)) await call<void>("delete_downloads", { root: group[0]?.[0], targets: group.map((t) => t.slice(1)) });

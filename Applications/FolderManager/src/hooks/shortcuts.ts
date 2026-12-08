@@ -156,7 +156,9 @@ export function installShortcuts(go: ShortcutTargets): void {
       return;
     }
     if (hit.plain && !onViews(ev.target)) return;
-    if (!hit.inFields && isField(ev.target)) return;
+    // A batch tick box keeps the focus after a click, and it has no text of its own to undo.
+    const tick = hit.code === "KeyZ" && ev.target instanceof Element && ev.target.matches(".batch [type='checkbox'], .automation-batch [type='checkbox']");
+    if (!hit.inFields && !tick && isField(ev.target)) return;
     // Text the user selected, such as an error in the status line, copies as text instead of the selected folders.
     if (hit.code === "KeyC" && hit.mod && window.getSelection()?.toString()) return;
     ev.preventDefault();

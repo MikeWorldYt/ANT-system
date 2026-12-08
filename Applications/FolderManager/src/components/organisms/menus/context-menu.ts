@@ -10,6 +10,8 @@ import { createShortcut, putOnClipboard } from "../../../hooks/folder-share";
 import { openTab } from "../../../hooks/tabs";
 import { copyPath, openFolder, openInApp, openInSplit } from "../../../hooks/path-actions";
 import { showProperties } from "../../../hooks/properties";
+import { batch, openBatchFrom } from "../../../hooks/automations/batch";
+import { reviewScope } from "../../../hooks/automations/scope/review-scope";
 import { isSelected, keyOf, selectedNodes, startEdit, state, virtualRoot } from "../../../services/store/state";
 import { menuItems, runMenuItem } from "../../../extensions/host";
 import { menuIcon, closingItem, menuItem, separator, submenu, type Submenu } from "../../molecules/menu";
@@ -90,6 +92,16 @@ export function nodeMenuFromKey(host: Element, node: TreeNode, anchor: Element |
   dispatch(host, { node, nodes, x: r.left + 24, y: r.bottom });
 }
 
+// Several files of one review folder open its dry run, with the automations the folder runs ticked.
+function batchItems(nodes: TreeNode[], action: ReturnType<typeof closingItem>): HTMLButtonElement[] {
+  const scope = batch === null ? reviewScope() : null;
+  const parent = (n: TreeNode): string => n.relParts.slice(0, -1).join("/");
+  if (!scope?.review || scope.files.length !== nodes.length || !nodes.every((n) => n.file && parent(n) === parent(nodes[0] as TreeNode))) return [];
+  const item = action("Open in batch", !state.busy, () => void openBatchFrom(scope));
+  item.prepend(guiIcon("layout"));
+  return [item];
+}
+
 // Items in Downloads only open and copy: nothing there is a storage node, and the files are not ours to change.
 function downloadsMenu(nodes: TreeNode[], close: (restore?: boolean) => void): MenuParts {
   const action = closingItem(close);
@@ -103,7 +115,10 @@ function downloadsMenu(nodes: TreeNode[], close: (restore?: boolean) => void): M
   del.prepend(guiIcon("trash"));
   copy.prepend(guiIcon("duplicate"));
   cut.prepend(guiIcon("cut"));
-  if (!one) return { items: [], subs: [], content: [], quick: [cut, copy, del] };
+  if (!one) {
+    const inBatch = batchItems(nodes, action);
+    return { items: inBatch, subs: [], content: inBatch, quick: [cut, copy, del] };
+  }
   const open = action(one.file ? "Open" : "Open folder location", one.actions.open, () => void openFolder(one));
   const copyPathItem = action("Copy path", one.actions.copyPath, () => void copyPath(one));
   const rename = menuItem("Rename", "menuitem", one.actions.rename, () => {
@@ -269,6 +284,7 @@ function selectionMenu(nodes: TreeNode[], close: (restore?: boolean) => void): M
   favorite.prepend(guiIcon("starred"));
   favorite.classList.toggle("ctx-favorite-add", favOn);
   const wkb = worknodeItems(nodes, close);
+  const inBatch = batchItems(nodes, action);
   const hideElement = action("Hide elements", nodes.every((n) => n.actions.hide), () => void hideMany(nodes));
   hideElement.prepend(guiIcon("hide"));
   const copy = action("Copy", true, () => void putOnClipboard(nodes, false));
@@ -282,10 +298,10 @@ function selectionMenu(nodes: TreeNode[], close: (restore?: boolean) => void): M
   cut.prepend(guiIcon("cut"));
   const subItems = wkb.subs.map((s) => s.trigger);
   return {
-    items: [favorite, ...wkb.items, ...subItems, hideElement],
+    items: [favorite, ...inBatch, ...wkb.items, ...subItems, hideElement],
     subs: wkb.subs,
     content: [
-      favorite, ...wkb.items, separator(),
+      favorite, ...inBatch, ...wkb.items, separator(),
       ...(wkb.subs.length > 0 ? [...wkb.subs.map((s) => s.element), separator()] : []),
       hideElement,
     ],

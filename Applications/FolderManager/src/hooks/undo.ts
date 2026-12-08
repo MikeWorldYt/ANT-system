@@ -90,7 +90,12 @@ function numberedFrom(name: string): RegExp {
   return new RegExp(`^${esc(stem)} \\(\\d+\\)${esc(ext)}$`);
 }
 
+// An open batch answers Ctrl+Z itself; it registers here because importing it would close a cycle.
+let claim: (() => boolean) | null = null;
+export const claimUndo = (fn: () => boolean): void => void (claim = fn);
+
 export async function undoLast(): Promise<void> {
+  if (claim?.()) return;
   sync();
   const entry = history.at(-1);
   if (!entry) return setStatus("info", "Nothing to undo.");

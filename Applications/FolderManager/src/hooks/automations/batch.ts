@@ -13,9 +13,17 @@ import { onDownloadsChanged, onStorageChanged } from "../../services/ipc/events"
 import { inDownloads, inSystem } from "../../services/ipc/types";
 import { DOWNLOADS } from "./scope/review-scope";
 import { snapshotView, startReplay } from "./batch-replay";
+import { applyOverrides, type Overrides, type ProjectOverride } from "./batch-overrides";
 import { reportError, setStatus } from "../../components/organisms/bars/status-line";
 import type { Picks, PlannedFile, TreeNode } from "../../services/ipc/types";
 import type { ReviewScope } from "./scope/review-scope";
+
+// A file renamed by hand inside the batch, with the dates it had, to know it again.
+export interface Renamed {
+  from: string;
+  to: string;
+  stamps?: TreeNode["stamps"];
+}
 
 interface Batch {
   review: TreeNode;
@@ -25,12 +33,15 @@ interface Batch {
   picks: Picks;
   // Files left unticked, kept by name so a new dry run does not tick them again.
   skipped: Set<string>;
+  overrides: Overrides;
   // Subfolders the batch folder already has, so the view tells a folder the run fills from one it creates.
   dirs: Set<string>;
   // The split pane the batch took, so the other pane stays free to browse and drag from.
   right: boolean;
   // The folder's files as listed, by name, for the dates and sizes the Details view shows.
   files: Map<string, TreeNode>;
+  // Quick renames Ctrl+Z can take back, one entry per action; never saved.
+  renames: Renamed[][];
   // The view the batch replaced when it opened, and whether it now waits in another tab rather than being closed.
   viewBefore?: string;
   parked?: boolean;
@@ -115,15 +126,17 @@ interface SavedBatch {
   only: string[];
   picks: Picks;
   skipped: string[];
+  // Missing in a batch saved by an older version.
+  overrides?: Overrides;
 }
 
 function remember(): void {
-  const saved: SavedBatch | null = batch && state.tree ? { root: state.tree.root, review: batch.review.relParts, folder: batch.folder, only: batch.only, picks: batch.picks, skipped: [...batch.skipped] } : null;
+  const saved: SavedBatch | null = batch && state.tree ? { root: state.tree.root, review: batch.review.relParts, folder: batch.folder, only: batch.only, picks: batch.picks, skipped: [...batch.skipped], overrides: batch.overrides } : null;
   savePref(SAVED, saved ? JSON.stringify(saved) : "");
 }
 
 // The views the batch can be drawn in; the others fall back to List.
-export const BATCH_VIEWS = ["list", "grid", "cards", "details", "columns"];
+export const BATCH_VIEWS = ["list", "grid", "cards", "details"];
 
 export const changes = (row: PlannedFile): boolean => row.name !== row.file || row.project !== null || row.folder !== null;
 
@@ -145,6 +158,7 @@ async function load(picks: Picks): Promise<void> {
   const [rows, children] = await Promise.all([api.planAutomations(open.folder, open.only, picks), api.listChildren(open.folder)]);
   // A run or a close may have ended this batch while its dry run was being read.
   if (batch !== open) return;
+  applyOverrides(rows, batch.overrides);
   batch.rows = rows;
   batch.dirs = new Set(children.filter((c) => !c.file).map((c) => c.name.toLowerCase()));
   batch.files = new Map(children.filter((c) => c.file).map((c) => [c.name, c]));
@@ -154,10 +168,10 @@ async function load(picks: Picks): Promise<void> {
 }
 
 // A restored run brings back the files it was narrowed to and the ones left unticked, and fails quietly when its folder is gone.
-export async function openBatch(scope: ReviewScope, picks: Picks, restored?: { only: string[]; skipped: string[] }): Promise<void> {
+export async function openBatch(scope: ReviewScope, picks: Picks, restored?: { only: string[]; skipped: string[]; overrides?: Overrides }): Promise<void> {
   const folder = scope.folders[0] ?? scope.files[0]?.relParts.slice(0, -1);
   if (!scope.review || !folder) return;
-  batch = { review: scope.review, folder, only: restored?.only ?? scope.files.map((f) => f.name), rows: [], picks, skipped: new Set(restored?.skipped), dirs: new Set(), right: currentSplit()?.right ?? false, files: new Map() };
+  batch = { review: scope.review, folder, only: restored?.only ?? scope.files.map((f) => f.name), rows: [], picks, skipped: new Set(restored?.skipped), overrides: restored?.overrides ?? {}, dirs: new Set(), right: currentSplit()?.right ?? false, files: new Map(), renames: [] };
   try {
     await load(picks);
     startWatch(folder);
@@ -212,7 +226,7 @@ export async function restoreBatch(): Promise<boolean> {
   // Opening Downloads already selects nothing; a select(null) after it would leave the virtual list.
   if (inDownloads(saved.review)) await openVirtual("downloads");
   else select(saved.folder);
-  await openBatch({ folders: [saved.folder], files: [], label: "", review }, saved.picks, { only: saved.only, skipped: saved.skipped });
+  await openBatch({ folders: [saved.folder], files: [], label: "", review }, saved.picks, { only: saved.only, skipped: saved.skipped, overrides: saved.overrides });
   return batch !== null;
 }
 
@@ -222,6 +236,35 @@ export async function replanBatch(picks: Picks): Promise<void> {
   } catch (e) {
     reportError("error", e);
   }
+}
+
+// Renamed files keep their tick and their place in the batch; their rows follow too, so the new dry run does not take them for new files.
+export async function followRenames(open: Batch, names: Map<string, string>): Promise<void> {
+  const to = (name: string): string => names.get(name) ?? name;
+  const given = new Set(names.values());
+  open.only = open.only.map(to);
+  // A name left over from a file that went away must not untick the one that takes it now.
+  open.skipped = new Set([...open.skipped].filter((n) => names.has(n) || !given.has(n)).map(to));
+  open.rows = open.rows.map((r) => (names.has(r.file) ? { ...r, file: to(r.file), name: r.name === r.file ? to(r.file) : r.name } : r));
+  if (batch !== open) return;
+  remember();
+  try {
+    // Read before the dry run, so the watcher does not plan these renames again but still sees what lands after.
+    const list = await fileList(open.folder);
+    if (batch === open) seen = list;
+  } catch (e) {
+    console.warn("Batch watch could not read the folder", e);
+  }
+  if (batch === open) await replanBatch(open.picks);
+}
+
+// Null gives the project its planned name and place back.
+export async function overrideProject(project: string, next: ProjectOverride | null): Promise<void> {
+  if (!batch) return;
+  if (next) batch.overrides[project] = next;
+  else delete batch.overrides[project];
+  remember();
+  await replanBatch(batch.picks);
 }
 
 // An edited dictionary.md regroups the open dry run with the automations already ticked.
@@ -247,6 +290,21 @@ export const AUTOMATIONS: { kind: keyof Picks; label: string; flag: string }[] =
 ];
 
 export const autoKinds = (node: TreeNode): (keyof Picks)[] => AUTOMATIONS.filter((a) => node.flags.includes(a.flag)).map((a) => a.kind);
+
+const autoPref = (kind: keyof Picks): string => `fm.automation.${kind}`;
+
+export const savedPicks = (): Picks => Object.fromEntries(AUTOMATIONS.map((a) => [a.kind, readPref(autoPref(a.kind)) === "1"])) as unknown as Picks;
+
+export function savePicks(picks: Picks): void {
+  for (const { kind } of AUTOMATIONS) savePref(autoPref(kind), picks[kind] ? "1" : "0");
+}
+
+// A folder that already runs automations opens with those ticked, so the dry run shows what really happens to new files.
+export function openBatchFrom(scope: ReviewScope): Promise<void> {
+  const running = scope.review ? autoKinds(scope.review) : [];
+  if (running.length > 0) savePicks(Object.fromEntries(AUTOMATIONS.map((a) => [a.kind, running.includes(a.kind)])) as unknown as Picks);
+  return openBatch(scope, savedPicks());
+}
 
 export const labelsOf = (kinds: (keyof Picks)[]): string => AUTOMATIONS.filter((a) => kinds.includes(a.kind)).map((a) => a.label).join(", ");
 

@@ -10,6 +10,7 @@ import type { BatchRow } from "./batch-row";
 import { detailCells, fileKind } from "./details-cells";
 import { renameTile, tileMenu } from "./batch-tile-menu";
 import { groupAt, moveOut, pinTo } from "../../../hooks/automations/batch-drop";
+import { groupKey } from "../../../hooks/automations/batch-groups";
 import { targetAt } from "../../../hooks/folder-move";
 
 // Every tile on screen by its key, so the menu reaches the rows the selection holds.
@@ -38,7 +39,7 @@ function tile(row: BatchRow, folder: string[], detail: "none" | "kind" | "column
   row.box.addEventListener("change", sync);
   sync();
   // The box ticks the file for the run; the rest of the tile selects it, so the panel shows its details and preview.
-  dragToGroup(item, key, file.folder ?? file.project);
+  dragToGroup(item, key, groupKey(file));
   // Explorer's slow double click: a click on the name of the only selected tile, held apart from a double click, renames it.
   let wasOnly = false;
   let slow: number | undefined;
@@ -64,7 +65,9 @@ function tile(row: BatchRow, folder: string[], detail: "none" | "kind" | "column
   item.addEventListener("contextmenu", (ev) => {
     if (!state.selectedKeys.includes(key)) select(parts);
     const picked = state.selectedKeys.flatMap((k) => shown.get(k) ?? []);
-    tileMenu(ev, picked, () => item.focus());
+    // Both panes may draw this tile, so the menu acts on the one it was opened in.
+    const scope = item.closest<HTMLElement>(".batch-scroll");
+    if (scope) tileMenu(ev, scope, picked, () => item.focus());
   });
   return item;
 }
@@ -129,12 +132,11 @@ function dragToGroup(item: HTMLElement, key: string, home: string | null): void 
   item.addEventListener("lostpointercapture", () => end(false));
 }
 
-// Each view draws the files its own way: Grid as tiles, Cards with the kind beside, Details as rows with it, List and Columns as rows.
+// Each view draws the files its own way: Grid as tiles, Cards with the kind beside, Details as rows with it.
 const LAYOUTS: Record<string, { cls: string; detail: "none" | "kind" | "columns" }> = {
   grid: { cls: "grid", detail: "none" },
   cards: { cls: "grid cards", detail: "kind" },
   details: { cls: "grid list details", detail: "columns" },
-  columns: { cls: "grid list", detail: "none" },
 };
 
 export const tileViews = Object.keys(LAYOUTS);
