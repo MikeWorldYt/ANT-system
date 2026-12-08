@@ -55,8 +55,16 @@ export function roveRow(items: HTMLElement[], ev: KeyboardEvent): boolean {
 
 // The everyday actions sit as icons in one row above the list, as in Windows 11; the tooltip names each with its shortcut.
 export function quickRow(items: HTMLButtonElement[]): HTMLElement {
-  for (const b of items) if (!b.hasAttribute("title")) b.dataset.tip = b.textContent?.trim() ?? "";
+  for (const b of items) if (!b.hasAttribute("title")) b.dataset.tip ??= b.textContent?.trim() ?? "";
   return el("div", { class: "ctx-quick", role: "group", "aria-label": "Quick actions" }, ...items);
+}
+
+// Shortens the visible label while the tooltip and the accessible name keep the full one; call before adding the icon.
+export function captioned(b: HTMLButtonElement, caption: string): void {
+  const full = b.textContent?.trim() ?? "";
+  b.dataset.tip = full;
+  b.setAttribute("aria-label", full);
+  b.textContent = caption;
 }
 
 export const focusInitial = (items: HTMLElement[]) => (items.find((b) => b.getAttribute("aria-checked") === "true") ?? items[0])?.focus();

@@ -5,7 +5,7 @@ import { showFolderProperties } from "../../../hooks/properties";
 import { state } from "../../../services/store/state";
 import { reportError } from "../bars/status-line";
 import { guiIcon } from "../../atoms/gui-icons";
-import { closingItem, menuItem, separator } from "../../molecules/menu";
+import { captioned, closingItem, menuItem, separator } from "../../molecules/menu";
 import { sortSubmenu, viewSubmenu, type MenuParts } from "./board-menu";
 import type { ViewPicker } from "../bars/toolbar";
 
@@ -21,12 +21,14 @@ export function nativeBackgroundMenu(parts: string[], views: ViewPicker, close: 
     close(false);
     void newNativeFolder(parts);
   });
+  captioned(add, "Folder");
   paste.prepend(guiIcon("paste"));
   reload.prepend(guiIcon("refresh"));
   add.prepend(guiIcon("add"));
   return {
-    items: [open, paste, ...subs.map((s) => s.trigger), reload, add, properties],
+    items: [open, ...subs.map((s) => s.trigger), reload, properties],
     subs,
-    content: [open, separator(), paste, separator(), ...subs.map((s) => s.element), reload, separator(), add, separator(), properties],
+    content: [open, separator(), ...subs.map((s) => s.element), reload, separator(), properties],
+    quick: [paste, add],
   };
 }

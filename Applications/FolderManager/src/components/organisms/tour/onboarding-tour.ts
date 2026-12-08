@@ -76,7 +76,7 @@ const openRow = (rows: Element[], prefer?: string): void => {
 };
 
 // A closed flyout keeps its items with an empty box at the corner, so only shown items count.
-const menuChoice = (label: string) => (): Element[] => menuItems(false)().filter((e) => e.getBoundingClientRect().width > 0 && [...e.childNodes].filter((c) => !(c instanceof Element && c.classList.contains("ctx-keys"))).map((c) => c.textContent).join("").trim() === label);
+const menuChoice = (label: string) => (): Element[] => menuItems(false)().filter((e) => e.getBoundingClientRect().width > 0 && (e.getAttribute("aria-label") ?? [...e.childNodes].filter((c) => !(c instanceof Element && c.classList.contains("ctx-keys"))).map((c) => c.textContent).join("").trim()) === label);
 const allowFiles = menuChoice("Allow files");
 // The level 3 list is whichever level 2 node the user opened; every one holds a review node and folders with files inside.
 const levelList = (): HTMLElement | null => document.querySelectorAll<HTMLElement>(".tree-host .column")[2] ?? null;
