@@ -392,4 +392,5 @@ export interface TransferProgress {
   current: string;
   paused: boolean;
   finished: boolean;
+  failed: number;
 }

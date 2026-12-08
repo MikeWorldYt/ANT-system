@@ -13,6 +13,7 @@ const SAMPLE_MS = 1000;
 const ETA_SAMPLES = 5;
 // Said once the job ends, so it reads as finished rather than stuck at 100%.
 const DONE: Record<string, string> = { Copying: "Copied successfully", Moving: "Moved successfully", Deleting: "Sent to the Recycle Bin" };
+const FAILED: Record<string, string> = { Copying: "not copied", Moving: "not moved" };
 const UNITS = ["B", "KB", "MB", "GB", "TB"];
 
 function bytesText(n: number): string {
@@ -88,8 +89,8 @@ export function installTransferPanel(host: HTMLElement): void {
     const speed = recent.reduce((a, s) => a + s.bytes, 0) / Math.max(1, recent.length);
     const share = p.bytesTotal > 0 ? (p.bytesDone / p.bytesTotal) * 100 : 0;
     const deleting = p.action === "Deleting";
-    title.textContent = p.finished ? DONE[p.action] ?? "Done" : p.paused ? "Paused" : p.action;
-    panel.classList.toggle("finished", p.finished);
+    title.textContent = p.finished ? (p.failed > 0 ? `${plural(p.failed, "item")} ${FAILED[p.action] ?? "not done"}` : DONE[p.action] ?? "Done") : p.paused ? "Paused" : p.action;
+    panel.classList.toggle("finished", p.finished && p.failed === 0);
     pause.hidden = cancel.hidden = p.finished;
     route.textContent = `${plural(p.filesTotal, deleting ? "item" : "file")} from ${p.from || "outside"} to ${p.to}`;
     filesLabel.textContent = deleting ? "Items" : "Files";
@@ -98,7 +99,7 @@ export function installTransferPanel(host: HTMLElement): void {
     totalValue.textContent = `${bytesText(p.bytesDone)} / ${bytesText(p.bytesTotal)}`;
     filesValue.textContent = `${p.filesDone} / ${p.filesTotal}`;
     percent.textContent = `${Math.floor(share)}%`;
-    eta.textContent = p.finished ? "Done" : speed > 0 && !p.paused ? `${timeText((p.bytesTotal - p.bytesDone) / speed)} remaining` : "Estimating...";
+    eta.textContent = p.finished ? (p.failed > 0 ? "Incomplete" : "Done") : speed > 0 && !p.paused ? `${timeText((p.bytesTotal - p.bytesDone) / speed)} remaining` : "Estimating...";
     bar.value = share;
     name.textContent = p.current;
     pause.textContent = p.paused ? "Resume" : "Pause";

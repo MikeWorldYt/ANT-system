@@ -25,6 +25,9 @@ pub struct Progress {
     pub current: String,
     pub paused: bool,
     pub finished: bool,
+    // Sources the job left where they were; an MCP process of an older build does not send it.
+    #[serde(default)]
+    pub failed: u64,
 }
 
 static JOB: Mutex<Option<Progress>> = Mutex::new(None);
@@ -90,6 +93,26 @@ pub fn size_of(path: &Path) -> u64 {
     let (mut bytes, mut files) = (0, 0);
     measure(path, &mut bytes, &mut files);
     bytes
+}
+
+// A moved source is gone from its place, so one still there was refused; a copy that counted no file placed nothing.
+pub fn settle(p: &mut Progress, sources: &[PathBuf]) {
+    if p.action == "Moving" {
+        let (mut bytes, mut files) = (0, 0);
+        for s in sources.iter().filter(|s| fs::symlink_metadata(s).is_ok()) {
+            p.failed += 1;
+            measure(s, &mut bytes, &mut files);
+        }
+        // A move within one drive renames instead of copying, so what left its place is what was done.
+        if p.failed > 0 || (p.bytes_done == 0 && p.files_done == 0) {
+            (p.bytes_done, p.files_done) = (p.bytes_total.saturating_sub(bytes), p.files_total.saturating_sub(files));
+        }
+    } else if p.action == "Copying" && p.files_total > 0 && p.files_done == 0 {
+        p.failed = sources.len() as u64;
+    } else if p.bytes_done == 0 && p.files_done == 0 {
+        (p.bytes_done, p.files_done) = (p.bytes_total, p.files_total);
+    }
+    p.finished = true;
 }
 
 // A copy or move counts every file it carries; a deletion counts the items it was given, since each goes to the bin whole.

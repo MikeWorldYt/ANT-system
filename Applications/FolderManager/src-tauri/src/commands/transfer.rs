@@ -84,11 +84,14 @@ fn close_window(app: &AppHandle) {
 pub(crate) struct Tracked {
     app: AppHandle,
     stop: Arc<AtomicBool>,
+    sources: Vec<PathBuf>,
     _job: Job,
 }
 
 pub(crate) fn track(app: &AppHandle, sources: &[PathBuf], to: &str, copy: bool) -> Tracked {
-    watch(app, transfer::begin_as(if copy { "Copying" } else { "Moving" }, sources, to, false))
+    let mut tracked = watch(app, transfer::begin_as(if copy { "Copying" } else { "Moving" }, sources, to, false));
+    tracked.sources = sources.to_vec();
+    tracked
 }
 
 // Counts the jobs shown, so a lingering watcher never closes the window a newer job is using.
@@ -114,7 +117,7 @@ fn watch(app: &AppHandle, job: Job) -> Tracked {
             close_window(&sender);
         }
     });
-    Tracked { app: app.clone(), stop, _job: job }
+    Tracked { app: app.clone(), stop, sources: Vec::new(), _job: job }
 }
 
 // The last numbers are sent while the job still exists, so even an instant move shows what it did.
@@ -122,11 +125,7 @@ impl Drop for Tracked {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(mut p) = transfer::snapshot() {
-            // A move within one drive renames instead of copying, so nothing was counted; it is done whole.
-            if p.bytes_done == 0 && p.files_done == 0 {
-                (p.bytes_done, p.files_done) = (p.bytes_total, p.files_total);
-            }
-            p.finished = true;
+            transfer::settle(&mut p, &self.sources);
             if let Err(e) = self.app.emit(EVENT, &p) {
                 eprintln!("Could not send {EVENT}: {e}");
             }
