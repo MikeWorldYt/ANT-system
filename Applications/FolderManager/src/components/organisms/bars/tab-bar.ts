@@ -10,6 +10,8 @@ import { closeTab, duplicateTab, moveTab, openTab, selectTab, tabViews, type Tab
 const DRAG_START_PX = 5;
 // Matches the negative margin in tab-bar.css.
 const TAB_OVERLAP_PX = 8;
+// Matches the fade width in tab-bar.css.
+const FADE_PX = 20;
 
 // The focused half's title takes the accent, so the tab says which side the keyboard and toolbar act on.
 const splitDot = (on: boolean, label: string): HTMLElement => el("span", { class: on ? "tab-half-label on" : "tab-half-label" }, label);
@@ -69,6 +71,20 @@ export function createTabBar(): { element: HTMLElement; render(): void } {
     list.classList.toggle("fade-end", list.scrollLeft + list.clientWidth < list.scrollWidth - 1);
   };
   list.addEventListener("scroll", fades, { passive: true });
+  element.addEventListener("wheel", (ev) => {
+    // A drag measures tab positions once, so the strip must hold still during it.
+    if (ev.ctrlKey || list.classList.contains("reordering") || Math.abs(ev.deltaY) <= Math.abs(ev.deltaX)) return;
+    ev.preventDefault();
+    list.scrollLeft += ev.deltaY;
+  }, { passive: false });
+  // Not scrollIntoView, which would also scroll the ancestors.
+  const reveal = (): void => {
+    const tab = list.querySelector(".tab.active");
+    if (!tab) return;
+    const box = list.getBoundingClientRect();
+    const rect = tab.getBoundingClientRect();
+    list.scrollLeft += Math.min(0, rect.left - box.left - FADE_PX) || Math.max(0, rect.right - box.right + FADE_PX);
+  };
   // The strip is one Tab stop; Left/Right/Home/End walk its tabs and their close buttons.
   const rove = (to: HTMLElement | null) => {
     for (const b of list.querySelectorAll<HTMLButtonElement>("button")) b.tabIndex = b === to ? 0 : -1;
@@ -159,7 +175,9 @@ export function createTabBar(): { element: HTMLElement; render(): void } {
     count = tabs.length;
     const fresh = added ? list.querySelector<HTMLElement>(".tab.active") : null;
     if (fresh) growTab(fresh);
-    list.querySelector(".tab.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    reveal();
+    // A growing or widening tab only has its final size once its animation ends.
+    void Promise.allSettled(after?.getAnimations().map((a) => a.finished) ?? []).then(reveal);
     fades();
   }
 
