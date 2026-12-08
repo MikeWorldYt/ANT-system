@@ -2,6 +2,7 @@
 import { el } from "../../dom";
 import { comboKeys } from "../../../services/key-label";
 import { comboOf } from "../../../hooks/shortcuts";
+import { countItems } from "../../../hooks/item-count";
 import type { KeyCombo } from "../../../services/store/state";
 
 const DELAY_MS = 400;
@@ -50,6 +51,7 @@ const keysFor = (text: string): string[] => {
 const tip = el("div", { class: "app-tooltip", role: "tooltip", "aria-hidden": "true" });
 let owner: HTMLElement | null = null;
 let timer: number | undefined;
+let stopCount: (() => void) | null = null;
 
 // The text moves to data-tip, so the browser has no title left to show; a title set again later is taken over the same way.
 function textOf(target: HTMLElement): string {
@@ -77,13 +79,21 @@ function show(target: HTMLElement): void {
   if (!text || !target.isConnected) return;
   // Menu buttons go by the menu's own shortcut list, so the quick row's icons show Ctrl+C and the like.
   const keys = target.closest(".ctx-menu") ? menuKeys(text) : keysFor(text);
-  tip.replaceChildren(el("span", { class: "app-tooltip-text" }, text), ...(keys.length > 0 ? [el("span", { class: "app-tooltip-keys" }, ...keys.map((k) => el("kbd", {}, k)))] : []));
+  const label = el("span", { class: "app-tooltip-text" }, text);
+  tip.replaceChildren(label, ...(keys.length > 0 ? [el("span", { class: "app-tooltip-keys" }, ...keys.map((k) => el("kbd", {}, k)))] : []));
   tip.classList.add("shown");
   place(target);
+  // The count joins once it is read, so a slow disk never delays the tip.
+  stopCount = countItems(target, (count) => {
+    label.textContent = `${text} · ${count}`;
+    place(target);
+  });
 }
 
 function hide(): void {
   window.clearTimeout(timer);
+  stopCount?.();
+  stopCount = null;
   owner = null;
   tip.classList.remove("shown");
 }

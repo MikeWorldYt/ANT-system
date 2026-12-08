@@ -105,6 +105,8 @@ const SUPPORT_SUMMARY: Record<string, (owner: string) => string> = {
   CFG: (o) => `Settings files of ${o}`,
 };
 
+export const isSupportNode = (n: TreeNode): boolean => !n.file && (n.nodeType?.base ?? "") in SUPPORT_SUMMARY;
+
 const baseSummary = (n: TreeNode): string => {
   const support = n.file ? undefined : SUPPORT_SUMMARY[n.nodeType?.base ?? ""];
   if (support) return support(n.relParts.length > 1 ? readable(n.relParts[n.relParts.length - 2].replace(/^[^.]*\./, "")) : "the Storage");

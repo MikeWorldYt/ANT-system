@@ -2,6 +2,7 @@
 import { clickSelect, isSelected, keyOf, startEdit, state } from "../../services/store/state";
 import { nodeSummary } from "../../services/store/node-info";
 import { openFolder } from "../../hooks/path-actions";
+import { countOnHover } from "../../hooks/item-count";
 import type { TreeNode } from "../../services/ipc/types";
 
 // Explorer's slow double click: a click on the name of the only selected item, held apart from a double click, renames it.
@@ -22,6 +23,7 @@ export function markNodeItem(item: HTMLElement, n: TreeNode): void {
   item.classList.toggle("concealed", n.concealed);
   item.classList.toggle("rev", n.nodeType?.base === "REV");
   item.title = nodeSummary(n);
+  countOnHover(item, n);
   renameOnSlowClick(item, n, key);
 }
 
