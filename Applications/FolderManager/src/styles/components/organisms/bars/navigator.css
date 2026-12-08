@@ -1,5 +1,5 @@
 /* Navigation bar row and its breadcrumb or typed path. */
-.nav-bar { position: relative; display: flex; align-items: center; gap: 6px; padding: 10px 12px; background: var(--bg); border-radius: var(--radius-md) var(--radius-md) 0 0; }
+.nav-bar { position: relative; display: flex; align-items: center; gap: 6px; padding: 10px 12px; background: var(--bg); }
 .nav-bar .icon-btn { width: 32px; height: 32px; background: transparent; }
 .nav-bar .nav-add { background: var(--accent); color: var(--bg-solid); }
 .breadcrumb {
