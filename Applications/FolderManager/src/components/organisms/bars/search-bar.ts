@@ -354,8 +354,8 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     timer = window.setTimeout(() => void run(), DELAY_MS);
   });
   input.addEventListener("keydown", (ev) => {
-    // Ctrl combos must reach the global shortcuts, so Ctrl+F and Ctrl+K work from inside the box.
-    if (!ev.ctrlKey && !ev.metaKey) ev.stopPropagation();
+    // Ctrl and Alt combos must reach the global shortcuts, so Ctrl+F and Alt+Left work from inside the box.
+    if (!ev.ctrlKey && !ev.metaKey && !ev.altKey) ev.stopPropagation();
     const isOpen = !list.hidden && items.length > 0;
     if (ev.key === "ArrowDown" && list.hidden && (input.value.trim() || chips.length > 0)) void run();
     else if (ev.key === "ArrowDown" && isOpen) {

@@ -16,6 +16,7 @@ import { openSearchTab, type Trail } from "../../../hooks/tabs";
 import type { TreeNode } from "../../../services/ipc/types";
 import { currentSplit, focusPane, paneOn, type Split } from "../../../hooks/split";
 import { landInView } from "../../../hooks/focus-return";
+import { overlayOpen } from "../../../hooks/shortcuts";
 
 interface Crumb {
   label: string;
@@ -178,7 +179,7 @@ export function createNavigator(shownFolder: () => TreeNode | null | undefined):
 
   path.addEventListener("dblclick", pathInput.start);
   document.addEventListener("keydown", (ev) => {
-    if (pathInput.editing() || !ev.altKey || ev.ctrlKey || ev.shiftKey || ev.metaKey) return;
+    if (ev.defaultPrevented || overlayOpen() || pathInput.editing() || !ev.altKey || ev.ctrlKey || ev.shiftKey || ev.metaKey) return;
     if (ev.key === "ArrowLeft") void go(at - 1);
     else if (ev.key === "ArrowRight") void go(at + 1);
     else return;

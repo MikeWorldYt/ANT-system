@@ -13,6 +13,8 @@ const SHORTCUTS: Record<string, string | KeyCombo> = {
   "New tab": { code: "KeyT", mod: true, alt: false },
   Add: "newNode",
   Settings: "openSettings",
+  Back: { code: "ArrowLeft", mod: false, alt: true },
+  Forward: { code: "ArrowRight", mod: false, alt: true },
   "Up one level": "goUp",
   "Collapse side panel": "toggleSidePanel",
   "Expand side panel": "toggleSidePanel",
@@ -78,7 +80,8 @@ function show(target: HTMLElement): void {
   const text = textOf(target);
   if (!text || !target.isConnected) return;
   // Menu buttons go by the menu's own shortcut list, so the quick row's icons show Ctrl+C and the like.
-  const keys = target.closest(".ctx-menu") ? menuKeys(text) : keysFor(text);
+  // A dialog's own Back and Forward have no keys: global shortcuts rest while it is open.
+  const keys = target.closest(".ctx-menu") ? menuKeys(text) : target.closest("dialog") ? [] : keysFor(text);
   const label = el("span", { class: "app-tooltip-text" }, text);
   tip.replaceChildren(label, ...(keys.length > 0 ? [el("span", { class: "app-tooltip-keys" }, ...keys.map((k) => el("kbd", {}, k)))] : []));
   tip.classList.add("shown");

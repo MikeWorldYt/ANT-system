@@ -66,6 +66,8 @@ const FIXED_SHORTCUTS: KeyCombo[] = [
   { code: "KeyT", mod: true, alt: false },
   { code: "KeyW", mod: true, alt: false },
   { code: "Tab", mod: true, alt: false },
+  { code: "ArrowLeft", mod: false, alt: true },
+  { code: "ArrowRight", mod: false, alt: true },
 ];
 
 export const comboOf = (id: string): KeyCombo =>
