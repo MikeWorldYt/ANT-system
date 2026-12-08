@@ -202,11 +202,11 @@ pub async fn reorder_ids(app: AppHandle, parent_rel_parts: Vec<String>, targets:
 }
 
 #[tauri::command]
-pub async fn move_folder(app: AppHandle, source: Vec<String>, destination: Vec<String>, copy: bool) -> R<Mutation> {
+pub async fn move_folder(app: AppHandle, source: Vec<String>, destination: Vec<String>, copy: bool, keep_name: Option<String>) -> R<Mutation> {
     let sender = app.clone();
     run_indexed(app, move |root| {
         let _progress = super::transfer::track(&sender, &[crate::infra::fs_safe::resolve(root, &source)?], &crate::services::transfer::place_name(root, &destination), copy);
-        let done = mutations::move_folder(root, &source, &destination, copy);
+        let done = mutations::move_folder_as(root, &source, &destination, copy, keep_name.as_deref());
         crate::services::ops_log::outcome(root, if copy { "copy folder" } else { "move folder" }, &format!("{} → {}", source.join("/"), destination.join("/")), &done);
         done
     })

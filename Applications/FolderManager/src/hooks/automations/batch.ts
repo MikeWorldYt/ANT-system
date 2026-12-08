@@ -2,6 +2,7 @@
 import * as api from "../../services/ipc/api";
 import { hush } from "../file-trips";
 import { refresh, setReviewAutomation } from "../ops";
+import { noteSorted } from "../undo";
 import { plural } from "../../services/plural";
 import { findNode, notify, select, state } from "../../services/store/state";
 import { openVirtual } from "../virtual-nav";
@@ -278,6 +279,8 @@ export async function runBatch(): Promise<void> {
   if (inDownloads(folder)) startReplay(shot, folder, picked, dirs, right, run.then((o) => o.chained, () => null));
   try {
     const { changed } = await run;
+    // A row given a project and no folder is sorted into a new worknode, which Ctrl+Z can take back.
+    if (picked.some((r) => r.project !== null && r.folder === null)) noteSorted();
     setStatus("info", changed > 0 ? `Automations changed ${plural(changed, "file")}.` : "No file changed.");
   } catch (e) {
     reportError("error", e);

@@ -249,8 +249,10 @@ export const dropFiles = (target: string[], paths: string[], replace: string[] =
 export const pasteFiles = (target: string[]) => call<DropOutcome>("paste_files", { target });
 export const moveFilesIn = (sources: string[][], target: string[], copy: boolean) =>
   call<DropOutcome>("move_files_in", { sources, target, copy });
-export const moveFolder = (source: string[], destination: string[], copy: boolean) =>
-  call<Mutation>("move_folder", { source, destination, copy });
+// keepName is the name an undone move takes back when it is still free.
+export const moveFolder = (source: string[], destination: string[], copy: boolean, keepName: string | null = null) =>
+  call<Mutation>("move_folder", { source, destination, copy, keepName });
+export const dropCopies = () => call<boolean>("drop_copies");
 // The drop effect Explorer chose: 2 when the items were moved out of the storage.
 export const startDragOut = (targets: string[][]) => call<number>("start_drag_out", { targets });
 export interface ShortcutCreated {

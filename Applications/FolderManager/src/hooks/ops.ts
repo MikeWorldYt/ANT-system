@@ -1,5 +1,5 @@
 // User operations: call the backend, patch or replace the tree, report errors in the status line.
-import { noteDeleted } from "./undo";
+import { noteDeleted, noteFileMoves, noteFolderMoves } from "./undo";
 import * as api from "../services/ipc/api";
 import { choiceDialog, warningConfirmDialog } from "../components/organisms/dialogs/info-dialog/info-dialog";
 import { hideScopeDialog } from "../components/organisms/dialogs/info-dialog/hide-scope-dialog";
@@ -127,7 +127,7 @@ export async function applyMutation(raw: Mutation, fallback: string[] | null = n
 }
 
 // Only the last snapshot already holds every earlier change; an older one is stale, so an empty flagged tree makes applyMutation read it again.
-function mergeMutations(ms: Mutation[]): Mutation {
+export function mergeMutations(ms: Mutation[]): Mutation {
   const last = ms[ms.length - 1];
   const stale = last.tree === null && ms.some((m) => m.tree !== null);
   return {
@@ -648,6 +648,7 @@ export const moveFiles = (sources: string[][], target: string[], copy: boolean) 
       if (!copy) selectionAfterMoving(sources);
       const { mutation, placed } = await api.moveFilesIn(sources, target, copy);
       await applyMutation(mutation);
+      if (!copy) noteFileMoves(sources, placed);
       doneNotice = dropNotice(placed, mutation.warnings);
     },
     `${copy ? "Copying" : "Moving"} files to "${target[target.length - 1]}"…`,
@@ -667,13 +668,18 @@ export const moveFolders = (sources: string[][], destination: string[], copy: bo
       if (!copy) selectionAfterMoving(sources);
       const done: Mutation[] = [];
       const failures: string[] = [];
+      const moved: { now: string[]; parent: string[]; name: string }[] = [];
       for (const source of sources) {
         try {
-          done.push(await api.moveFolder(source, destination, copy));
+          const m = await api.moveFolder(source, destination, copy);
+          done.push(m);
+          // A folder that lands past the depth limit selects its destination, so its new name is unknown and the move is not undoable.
+          if (!copy && m.select && keyOf(m.select) !== keyOf(destination)) moved.push({ now: m.select, parent: source.slice(0, -1), name: source.at(-1) ?? "" });
         } catch (e) {
           failures.push(api.describeError(e));
         }
       }
+      noteFolderMoves(moved);
       if (done.length > 0) await applyMutation(mergeMutations(done), null, false);
       if (failures.length > 0) setStatus("error", failures.join(". "));
     },
@@ -779,7 +785,7 @@ async function tracked<T>(targets: string[][], work: () => Promise<T>): Promise<
   await api.beginDelete(targets).catch((e: unknown) => reportError("warning", e, "Transfer progress"));
   try {
     const done = await work();
-    if (!targets.some(inSystem)) noteDeleted();
+    if (!targets.some(inSystem)) noteDeleted(targets.length);
     return done;
   } finally {
     await api.endDelete().catch((e: unknown) => reportError("warning", e, "Transfer progress"));
