@@ -572,8 +572,26 @@ export function setBusy(busy: boolean): void {
   notify();
 }
 
-export function setTree(tree: TreeSnapshot): void {
-  state.tree = tree;
+// A fresh listing stops a level or two down, so what `keep` names below it stays loaded instead of blanking the view that shows it.
+export function carryLoaded(fresh: TreeNode[], old: TreeNode[], keep: (n: TreeNode) => boolean, carried: TreeNode[] = []): TreeNode[] {
+  const oldByName = new Map(old.map((o) => [o.name, o]));
+  return fresh.map((n) => {
+    const loaded = oldByName.get(n.name)?.children ?? null;
+    if (loaded === null || !n.hasChildren) return n;
+    if (n.children !== null) return { ...n, children: carryLoaded(n.children, loaded, keep, carried) };
+    if (!keep(n)) return n;
+    const kept = { ...n, children: loaded };
+    carried.push(kept);
+    return kept;
+  });
+}
+
+// Returns the nodes still showing their old rows, which the caller reads again.
+export function setTree(tree: TreeSnapshot, keep: (n: TreeNode) => boolean): TreeNode[] {
+  const carried: TreeNode[] = [];
+  const old = state.tree?.root === tree.root ? state.tree.nodes : [];
+  state.tree = { ...tree, nodes: carryLoaded(tree.nodes, old, keep, carried) };
+  return carried;
 }
 
 // A rename outside the app keeps the id, so a stale path follows the one sibling that still has it.
@@ -646,7 +664,7 @@ export function pruneSelection(): void {
 }
 
 // Swaps in each parent's new children, keeping the loaded subtrees of untouched siblings; null when a parent is not loaded.
-export function patchLevels(levels: LevelPatch[]): TreeNode[][] | null {
+export function patchLevels(levels: LevelPatch[], keep: (n: TreeNode) => boolean): TreeNode[][] | null {
   if (!state.tree) return null;
   const patched: TreeNode[][] = [];
   for (const level of levels) {
@@ -655,8 +673,9 @@ export function patchLevels(levels: LevelPatch[]): TreeNode[][] | null {
     const old = parent ? (parent.children ?? []) : state.tree.nodes;
     const oldByName = new Map(old.map((o) => [o.name, o]));
     const children = level.children.map((n) => {
-      if (n.children !== null || !n.hasChildren) return n;
-      return { ...n, children: oldByName.get(n.name)?.children ?? null };
+      const loaded = oldByName.get(n.name)?.children ?? null;
+      if (!n.hasChildren || loaded === null) return n;
+      return { ...n, children: n.children === null ? loaded : carryLoaded(n.children, loaded, keep) };
     });
     if (parent) {
       parent.hasChildren = level.hasChildren;

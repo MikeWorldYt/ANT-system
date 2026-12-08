@@ -81,7 +81,8 @@ const byRoot = (targets: string[][]): string[][][] => [...new Set(targets.map((t
 // Hidden, system and dot files reach the views only when Hidden items is on.
 export const listChildren = async (relParts: string[]): Promise<TreeNode[]> => {
   const nodes = await (inSystem(relParts) ? call<TreeNode[]>("list_downloads", native(relParts)) : call<TreeNode[]>("list_children", { relParts }));
-  return hiddenItemsShown() ? nodes : nodes.filter((n) => !n.concealed);
+  // A listing carries the level below it too, so the filter goes all the way down.
+  return hiddenItemsShown() ? nodes : visibleOnly(nodes);
 };
 interface NodeMoves {
   name: string;
@@ -117,7 +118,7 @@ export function streamChildren(relParts: string[], onBatch: (nodes: TreeNode[]) 
   channel.onmessage = (event) => {
     if (!open) return;
     if (event.kind === "batch") {
-      const nodes = hiddenItemsShown() ? event.nodes : event.nodes.filter((n) => !n.concealed);
+      const nodes = hiddenItemsShown() ? event.nodes : visibleOnly(event.nodes);
       all.push(...nodes);
       onBatch(nodes);
       return;

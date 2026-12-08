@@ -11,7 +11,7 @@ import { runIntake } from "./intake";
 import { checkRootFolders } from "./root-check";
 import { checkExtraReviews } from "./extra-reviews";
 import { checkSupportUpgrade } from "./support-upgrade";
-import { relist, relistSystem, visibleLevels } from "./relist";
+import { onScreen, relist, relistSystem, rereadKept, visibleLevels } from "./relist";
 import { loadOther, loadOtherVirtual } from "./split";
 import { dropNotice, type Notice } from "./drop-summary";
 import { applySettings, findNode, followExpanded, hydrate, isVirtualShown, keyOf, lastSelection, leaveVirtual, listed, notify, outermost, patchLevels, pruneSelection, reveal, select, selectedNode, serializeSetting, setBusy, setTree, sortOf, startEdit, state, virtualRoot, type Settings } from "../services/store/state";
@@ -34,9 +34,10 @@ async function reload(snapshot?: TreeSnapshot, full = true, touched?: string[][]
   markRefreshed();
   invalidateSizes(touched);
   const tree = snapshot ?? (await api.refresh(full));
-  setTree(tree);
+  const kept = setTree(tree, onScreen);
   if (tree.warnings.length > 0) setStatus("warning", tree.warnings.join(". "));
   followExpanded();
+  await rereadKept(kept);
   await hydrate();
   await loadVirtual();
   const before = state.selectedKey;
@@ -70,7 +71,7 @@ async function askAboutCopies(copies: Copied[]): Promise<void> {
 
 // A level whose parent the UI never loaded cannot be patched, so the tree is read again.
 async function patch(levels: LevelPatch[]): Promise<void> {
-  const patched = patchLevels(levels);
+  const patched = patchLevels(levels, onScreen);
   if (!patched) return reload();
   for (const nodes of patched) await hydrate(nodes);
   await loadVirtual();
