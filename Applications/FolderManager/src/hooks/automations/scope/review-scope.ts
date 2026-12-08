@@ -21,7 +21,7 @@ export const DOWNLOADS = { name: "Downloads", relParts: [DOWNLOADS_ROOT], flags:
 export const isDownloads = (n: TreeNode | null | undefined): boolean => n === DOWNLOADS;
 
 // The review folder the item sits in, at any depth, or the item itself when it is one.
-function reviewAbove(n: TreeNode): TreeNode | null {
+export function reviewAbove(n: TreeNode): TreeNode | null {
   if (inDownloads(n.relParts)) return DOWNLOADS;
   for (let i = n.relParts.length; i > 0; i--) {
     const up = findNode(n.relParts.slice(0, i));

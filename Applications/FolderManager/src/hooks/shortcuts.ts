@@ -3,6 +3,7 @@ import { undoLast } from "./undo";
 import { actedNodes, selectedNode, state, type KeyCombo } from "../services/store/state";
 import { deleteActed, favoriteActed } from "./acted-nodes";
 import { addNext } from "./ops";
+import { openBatchHere } from "./automations/batch-open";
 import { pasteHere } from "./paste-target";
 import { selectAll } from "./select-all";
 import { putOnClipboard } from "./folder-share";
@@ -48,9 +49,11 @@ export const EDITABLE_SHORTCUTS: { id: string; label: string; combo: KeyCombo }[
   { id: "editDetails", label: "Edit details", combo: { code: "KeyE", mod: true, alt: false } },
   { id: "splitTab", label: "Split tab", combo: { code: "KeyS", mod: true, alt: true } },
   { id: "duplicateTab", label: "Duplicate tab", combo: { code: "KeyD", mod: true, alt: true } },
+  // Last, so a combo the user already gave to another action keeps working.
+  { id: "openBatch", label: "Open Batch mode", combo: { code: "KeyB", mod: true, alt: false } },
 ];
 
-const NOT_IN_FIELDS = new Set(["toggleSidePanel", "toggleNavPane", "toggleFavorite", "editDetails"]);
+const NOT_IN_FIELDS = new Set(["toggleSidePanel", "toggleNavPane", "toggleFavorite", "editDetails", "openBatch"]);
 
 // The folder views own these keys, so the settings page never offers them.
 const FIXED_SHORTCUTS: KeyCombo[] = [
@@ -100,6 +103,7 @@ function bindings(go: ShortcutTargets): Binding[] {
     toggleFavorite: favoriteActed,
     splitTab: openSplit,
     duplicateTab: () => duplicateTab(),
+    openBatch: openBatchHere,
   };
   return [
     ...EDITABLE_SHORTCUTS.map((s) => ({ ...comboOf(s.id), plain: false, inFields: !NOT_IN_FIELDS.has(s.id), run: runs[s.id]! })),

@@ -19,6 +19,7 @@ const SHORTCUTS: Record<string, string | KeyCombo> = {
   "Collapse side panel": "toggleSidePanel",
   "Expand side panel": "toggleSidePanel",
   "Edit details": "editDetails",
+  "Open batch": "openBatch",
   Delete: { code: "Delete", mod: false, alt: false },
 };
 
@@ -35,6 +36,7 @@ const MENU_SHORTCUTS: Record<string, string | KeyCombo> = {
   Paste: { code: "KeyV", mod: true, alt: false },
   "Add to favorites": "toggleFavorite",
   "Remove from favorites": "toggleFavorite",
+  "Open in batch": "openBatch",
   "New node": "newNode",
   "New folder": "newNode",
   "New worknode": "newWorknode",
