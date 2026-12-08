@@ -1,6 +1,6 @@
 /* The main window's own title bar in the Windows 10 caption style; above the tour's shield (899) and dimming (900), below its tips and every menu. */
 .title-bar { position: relative; z-index: 901; flex: none; display: flex; align-items: center; height: 32px; background: var(--tab-back); color: var(--text); }
-.see-through .title-bar { background: none; }
+.see-through .title-bar { background: var(--top-fill); }
 .title-icon { flex: none; width: 16px; height: 16px; margin: 0 8px 0 10px; pointer-events: none; }
 .title-text { flex: 1; min-width: 0; font-size: var(--fs-label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .title-bar.inactive :is(.title-text, .caption-btn) { color: var(--muted); }

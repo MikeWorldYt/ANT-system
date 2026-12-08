@@ -21,6 +21,10 @@
   --input-bg: #2b2b2b;
   --tree-bg: color-mix(in srgb, var(--tree-solid) var(--surface-a), transparent);
   --tab-back: color-mix(in srgb, var(--tab-solid) var(--panel-a), transparent);
+  --tab-idle: var(--tab-back);
+  --tab-hover: var(--input-bg);
+  /* See-through, the title bar and tab strip keep most of their cover so the desktop barely tints them. */
+  --top-fill: color-mix(in srgb, var(--tab-solid) calc(100% - (100% - var(--panel-a)) / 4), transparent);
   --highlight: color-mix(in srgb, var(--button) 25%, var(--bg-solid));
   --disabled-text: #555555;
   --muted: #999999;

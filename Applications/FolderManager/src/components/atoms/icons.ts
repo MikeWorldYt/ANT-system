@@ -44,6 +44,7 @@ type Kind = keyof typeof SVGS;
 
 const urls = new Map<string, string>();
 let painted: string | null | undefined;
+let ink = "#ffffff";
 
 const paint = (svg: string, base: string | null) => (base ? svg.replace(DRAWN_BASE, base).replace(DRAWN_SHADE, shade(base)) : svg);
 
@@ -67,10 +68,13 @@ const urlOf = (kind: Kind) => {
 };
 
 // A null color keeps the icons exactly as drawn.
-export function setIconColor(base: string | null): void {
-  if (base === painted) return;
+export function setIconColor(base: string | null, text = ink): void {
+  if (base === painted && text === ink) return;
   painted = base;
+  ink = text;
   urls.clear();
+  // A system theme change draws nothing again, so the media icons already on screen are swapped here.
+  for (const img of document.querySelectorAll<HTMLImageElement>("img[data-media]")) img.src = mediaUrl(img.dataset.media ?? "") ?? img.src;
   document.documentElement.style.setProperty("--icon-tint", base ?? DEFAULT_TINT);
 }
 
@@ -86,7 +90,7 @@ const kindOf = (n: TreeNode, open: boolean): Kind =>
 
 // The global media and templates folders at the root show the same icons as their side panel shortcuts.
 const MEDIA_SVGS: Record<string, string> = { REC: recordingsSvg, SS: screenshotsSvg, TPL: templatesSvg };
-// Their marked parts take the folder color, which an image cannot read from the page styles.
+// Their lines take the text color and marked parts the folder color, as an image cannot read the page styles.
 const mediaUrl = (base: string): string | undefined => {
   const svg = MEDIA_SVGS[base];
   if (!svg) return undefined;
@@ -94,7 +98,7 @@ const mediaUrl = (base: string): string | undefined => {
   let url = urls.get(key);
   if (!url) {
     const tint = painted ?? DEFAULT_TINT;
-    url = toUrl(svg.replace(/(<svg[^>]*>)/, `$1<style>.tint{stroke:${tint};color:${tint}}</style>`));
+    url = toUrl(svg.replace('color="#fff"', `color="${ink}"`).replace(/(<svg[^>]*>)/, `$1<style>.tint{stroke:${tint};color:${tint}}</style>`));
     urls.set(key, url);
   }
   return url;
@@ -109,6 +113,7 @@ export const folderIcon = (n: TreeNode, open = false) => {
   const src = media ?? (shortcut ? urlOf("lnk") : n.file ? (nativeImage(n, false) ?? fileUrl) : urlOf(kindOf(n, open)));
   const locked = !n.file && !n.linked && n.locked;
   const icon = el("img", { class: "icon", src, alt: locked ? LOCKED_LABEL : "", width: "16", height: "16", draggable: "false" });
+  if (media) icon.dataset.media = n.nodeType?.base;
   if (n.file && !shortcut && imagePending(n, false)) watchImage(icon, n, false);
   return icon;
 };

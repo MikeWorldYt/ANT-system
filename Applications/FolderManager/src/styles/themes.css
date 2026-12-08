@@ -1,9 +1,11 @@
 /* Light palette; the dark one is the default in theme.css. System follows the OS through the media query. */
 :root[data-theme="light"] {
-  --bg-solid: #f4f5f5;
+  --bg-solid: #f6f4ee;
   --text: #1d2020;
-  --tree-solid: #ffffff;
-  --tab-solid: var(--tree-solid);
+  --tree-solid: #fcfbf7;
+  --tab-solid: #ffffff;
+  --tab-idle: color-mix(in srgb, #fbfaf6 var(--panel-a), transparent);
+  --tab-hover: #f1eee5;
   --input-bg: #ffffff;
   --field-bg: #e6e8e8;
   --border: #d4d7d7;
@@ -28,10 +30,12 @@
 
 @media (prefers-color-scheme: light) {
   :root[data-theme="system"] {
-    --bg-solid: #f4f5f5;
+    --bg-solid: #f6f4ee;
     --text: #1d2020;
-    --tree-solid: #ffffff;
-    --tab-solid: var(--tree-solid);
+    --tree-solid: #fcfbf7;
+    --tab-solid: #ffffff;
+    --tab-idle: color-mix(in srgb, #fbfaf6 var(--panel-a), transparent);
+    --tab-hover: #f1eee5;
     --input-bg: #ffffff;
     --field-bg: #e6e8e8;
     --border: #d4d7d7;

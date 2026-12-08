@@ -1,21 +1,24 @@
 /* Strip of open tabs above the navigation bar. */
 .tab-bar { --tab-outline: var(--disabled-text); position: relative; overflow-x: clip; display: flex; align-items: flex-end; gap: 6px; margin-bottom: -12px; padding: 8px 12px 12px; background: var(--tab-back); }
-/* See-through, the strip leaves its corner fill to the window, so the active tab and the navigation bar stack the same layers and still meet seamlessly. */
-.see-through .tab-bar { background: none; }
+/* See-through, the strip fills only around the active tab, so that tab and the navigation bar stack the same layers and still meet seamlessly. */
+.see-through .tab-bar { isolation: isolate; overflow: clip; padding-top: 0; border-top: 8px solid var(--top-fill); background: none; }
 .tab-bar .icon-btn { width: 26px; height: 26px; margin-bottom: 2px; background: transparent; }
 /* Continues the tabs' bottom outline to both window edges, stepping around the list so the active tab stays open. */
 .tab-bar::before, .tab-bar .icon-btn::after { content: ""; position: absolute; height: 1px; background: var(--tab-outline); pointer-events: none; }
 .tab-bar::before { left: 0; bottom: 12px; width: 12px; }
 .tab-bar .icon-btn { position: relative; }
 .tab-bar .icon-btn::after { left: -6px; bottom: -2px; width: 100vw; }
-.tab-list { min-width: 0; display: flex; overflow-x: auto; scrollbar-width: none; }
+.see-through .tab-bar::before { top: 0; height: auto; }
+.see-through .tab-bar .icon-btn::after { z-index: -1; height: 100px; }
+.see-through .tab-bar::before, .see-through .tab-bar .icon-btn::after { background: linear-gradient(var(--tab-outline) 0 0) bottom / 100% 1px no-repeat, var(--top-fill); }
+.tab-list { align-self: stretch; min-width: 0; display: flex; overflow-x: auto; scrollbar-width: none; }
 /* Edge fades hint at tabs scrolled out of view, sparing the bottom line; the bar script sets the classes. */
 .tab-list.fade-start { mask: linear-gradient(to right, transparent, #000 20px), linear-gradient(#000 0 0) bottom / 100% 1px no-repeat; }
 .tab-list.fade-end { mask: linear-gradient(to left, transparent, #000 20px), linear-gradient(#000 0 0) bottom / 100% 1px no-repeat; }
 .tab-list.fade-start.fade-end { mask: linear-gradient(to right, transparent, #000 20px, #000 calc(100% - 20px), transparent), linear-gradient(#000 0 0) bottom / 100% 1px no-repeat; }
-.tab { --tab-fill: var(--tab-back); --tab-base: var(--tab-outline); position: relative; z-index: 0; flex: 0 1 190px; min-width: 100px; display: flex; align-items: center; padding: 0 12px; }
+.tab { --tab-fill: var(--tab-idle); --tab-base: var(--tab-outline); position: relative; z-index: 0; flex: 0 1 190px; min-width: 100px; display: flex; align-items: center; padding: 0 12px; }
 .tab + .tab { margin-left: -8px; }
-.tab:hover { --tab-fill: var(--input-bg); }
+.tab:hover { --tab-fill: var(--tab-hover); }
 .tab.dragging { z-index: 2; opacity: 0.85; }
 .tab-list.reordering .tab:not(.dragging) { transition: transform 0.15s ease; }
 .tab.active { --tab-fill: var(--bg); --tab-base: var(--bg); z-index: 1; flex: 0 0 auto; min-width: 140px; max-width: 260px; }
@@ -26,11 +29,18 @@
 /* Translucent halves would stack or seam where they meet, so see-through paints the fill and the outline ring once each, masked by the same two skewed rects (18deg, 12px = --radius-md). */
 .see-through .tab::before, .see-through .tab::after { inset: 0; width: auto; border: 0; border-radius: 0; transform: none; mask: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'><style>rect{width:calc(50%25 + 10px);height:calc(100%25 + 13px);rx:12px;transform-box:view-box;transform:skewX(-18deg);transform-origin:0 100%25}.r{x:calc(50%25 - 10px);transform:skewX(18deg);transform-origin:100%25 100%25}</style><rect/><rect class='r'/></svg>") 0 0 / 100% 100% no-repeat; }
 .see-through .tab::after { background: linear-gradient(var(--tab-base) 0 0) bottom / 100% 1px no-repeat, linear-gradient(var(--tab-outline) 0 0) top / 100% calc(100% - 1px) no-repeat; mask-mode: luminance; mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'><style>rect{width:calc(50%25 + 10px);height:calc(100%25 + 13px);rx:12px;fill:white;transform-box:view-box;transform:skewX(-18deg);transform-origin:0 100%25}.r{x:calc(50%25 - 10px);transform:skewX(18deg);transform-origin:100%25 100%25}.i{y:1px;width:calc(50%25 + 9px);rx:11px;fill:black}.i:not(.r){x:1px}.b{x:0;y:calc(100%25 - 1px);width:100%25;height:1px;rx:0;transform:none}</style><rect/><rect class='r'/><rect class='i'/><rect class='i r'/><rect class='b'/></svg>"); }
+/* The active tab's box paints the strip fill outside its slanted shape only. */
+.see-through .tab.active::before { background: var(--top-fill); mask: var(--keep-start, linear-gradient(#000 0 0)), var(--keep-end, linear-gradient(#000 0 0)), linear-gradient(#000 0 0), url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'><style>rect{width:calc(50%25 + 10px);height:calc(100%25 + 13px);rx:12px;transform-box:view-box;transform:skewX(-18deg);transform-origin:0 100%25}.r{x:calc(50%25 - 10px);transform:skewX(18deg);transform-origin:100%25 100%25}</style><rect/><rect class='r'/></svg>") 0 0 / 100% 100% no-repeat; mask-composite: intersect, intersect, exclude, add; }
 /* The upper tab (the next one, or the active one) keeps the shared corner; 7.5px tucks the cut under its 1px outline. Off while reordering, as tabs move apart. */
 .see-through .tab-list { --cut-end: conic-gradient(at calc(100% - 7.5px) 100%, #000 18deg, transparent 0 180deg, #000 0); --cut-start: conic-gradient(at 7.5px 100%, #000 180deg, transparent 0 342deg, #000 0); }
 .see-through .tab-list:not(.reordering) .tab:not(.active):has(+ .tab) { mask: var(--cut-end); }
 .see-through .tab-list:not(.reordering) .tab.active + .tab { mask: var(--cut-start); }
 .see-through .tab-list:not(.reordering) .tab.active + .tab:has(+ .tab) { mask: var(--cut-start), var(--cut-end); mask-composite: intersect; }
+/* Overlaps take the strip fill once, each side painting what the neighbor leaves empty; 23px up is where the 18deg cut crosses the 8px overlap. */
+.see-through .tab:not(.active) { background: var(--top-fill); }
+.see-through .tab-list:not(.reordering) .tab:not(.active) + .tab:not(.active) { background: conic-gradient(at 8px calc(100% - 23px), var(--top-fill) 198deg, transparent 0); }
+.see-through .tab-list:not(.reordering) .tab:not(.active) + .tab.active { --keep-start: conic-gradient(at 8px calc(100% - 23px), #000 198deg, transparent 0); }
+.see-through .tab-list:not(.reordering) .tab.active:has(+ .tab) { --keep-end: conic-gradient(at calc(100% - 8px) calc(100% - 23px), transparent 162deg, #000 0); }
 .tab-name { flex: 1; min-width: 0; padding: 5px 10px; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .tab.active .tab-name { font-weight: 600; }
 .tab-dots { display: flex; align-items: center; justify-content: space-around; }

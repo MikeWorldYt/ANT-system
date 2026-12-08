@@ -48,6 +48,13 @@ function readableAccent(color: string, light: boolean): string {
   return out;
 }
 
+const inkCache = new Map<boolean, string>();
+function themeInk(light: boolean): string {
+  const ink = inkCache.get(light) ?? getComputedStyle(document.documentElement).getPropertyValue("--text").trim();
+  inkCache.set(light, ink);
+  return ink;
+}
+
 const onColor = (color: string) => (contrast(toRgb(color), toRgb("#202020")) >= contrast(toRgb(color), toRgb("#ffffff")) ? "#202020" : "#ffffff");
 
 const lightQuery = matchMedia("(prefers-color-scheme: light)");
@@ -88,11 +95,12 @@ export function applyAppearance(): void {
   const { theme, accent, iconColor, textSize, transparency, panelOpacity, windowEffect } = state.settings;
   const color = accentColor(accent) ?? "#00b386";
   root.dataset.theme = theme;
-  const readable = readableAccent(color, theme === "light" || (theme === "system" && lightQuery.matches));
+  const light = theme === "light" || (theme === "system" && lightQuery.matches);
+  const readable = readableAccent(color, light);
   for (const token of ["--title", "--button", "--accent"]) root.style.setProperty(token, readable);
   root.style.setProperty("--on-accent", onColor(readable));
   // Purple is the color the icons were drawn in, so it keeps their original shading.
-  setIconColor(iconColor === "purple" ? null : (accentColor(iconColor) ?? null));
+  setIconColor(iconColor === "purple" ? null : (accentColor(iconColor) ?? null), themeInk(light));
   root.style.zoom = TEXT_ZOOM[textSize];
   applyTransparency(root, transparency, panelOpacity, windowEffect);
 }
