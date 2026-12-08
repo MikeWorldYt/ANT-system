@@ -9,7 +9,7 @@ import type { TreeNode } from "../../../services/ipc/types";
 import type { BatchRow } from "./batch-row";
 import { detailCells, fileKind } from "./details-cells";
 import { renameTile, tileMenu } from "./batch-tile-menu";
-import { groupAt, moveOut, pinTo } from "../../../hooks/automations/batch-drop";
+import { dropOnGroup, groupAt, moveOut } from "../../../hooks/automations/batch-drop";
 import { groupKey } from "../../../hooks/automations/batch-groups";
 import { targetAt } from "../../../hooks/folder-move";
 
@@ -39,7 +39,7 @@ function tile(row: BatchRow, folder: string[], detail: "none" | "kind" | "column
   row.box.addEventListener("change", sync);
   sync();
   // The box ticks the file for the run; the rest of the tile selects it, so the panel shows its details and preview.
-  dragToGroup(item, key, groupKey(file));
+  dragToGroup(item, key);
   // Explorer's slow double click: a click on the name of the only selected tile, held apart from a double click, renames it.
   let wasOnly = false;
   let slow: number | undefined;
@@ -72,9 +72,9 @@ function tile(row: BatchRow, folder: string[], detail: "none" | "kind" | "column
   return item;
 }
 
-// The webview hands native drags to the system, so a tile is dragged with pointer events; letting go on another group pins the file there,
+// The webview hands native drags to the system, so a tile is dragged with pointer events; letting go on another group files it there,
 // and on a folder outside the batch moves the file itself there, as it is, leaving the batch. A tile in the selection carries the selection.
-function dragToGroup(item: HTMLElement, key: string, home: string | null): void {
+function dragToGroup(item: HTMLElement, key: string): void {
   let start: { x: number; y: number } | null = null;
   let ghost: HTMLElement | null = null;
   let over: HTMLElement | null = null;
@@ -109,7 +109,7 @@ function dragToGroup(item: HTMLElement, key: string, home: string | null): void 
     const group = groupAt(under);
     const place = !group && under && !under.closest(".batch") ? targetAt({ x: ev.clientX, y: ev.clientY }) : null;
     folder = place?.parts ?? null;
-    hover(place?.el ?? (group?.dataset.home === (home ?? "") ? null : group));
+    hover(place?.el ?? (picked().every((p) => group?.dataset.home === (groupKey(p.row.file) ?? "")) ? null : group));
   });
   const end = (drop: boolean): void => {
     const target = over;
@@ -124,7 +124,7 @@ function dragToGroup(item: HTMLElement, key: string, home: string | null): void 
     if (!moved) return;
     item.dataset.dragged = "1";
     if (drop && into) void moveOut(picked().map((p) => p.parts), into);
-    else if (drop && target) void pinTo(target.dataset.entry ?? null, files());
+    else if (drop && target) void dropOnGroup(target, files());
   };
   item.addEventListener("pointerup", () => end(true));
   item.addEventListener("pointercancel", () => end(false));

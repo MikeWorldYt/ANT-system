@@ -1,4 +1,4 @@
-// Sorts the loose files of a review folder into untracked worknodes, and can put the last sort back.
+// Sorts the loose files of a folder that runs automations into worknodes, and can put the last sort back.
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -6,13 +6,15 @@ use serde::{Deserialize, Serialize};
 use serde_yaml::{Mapping, Value};
 
 use super::add::mark_worknode;
+use super::sort_place::{check_sortable, holds_untracked, needs_number};
 use super::{child_rel, ensure_free, finish, load_synced_at, locate, persist, scope, Mutation};
 use crate::domain::config::{DATA_DIR, OWNER_KEYS};
 use crate::domain::error::{FmError, R};
-use crate::domain::names::untracked_parts;
+use crate::domain::names::{next_track_number, sanitize_train_case, untracked_parts};
 use crate::domain::project_group::{group, Tier};
-use crate::domain::tree_types::type_base;
+use crate::domain::tree_types::child_entries;
 use crate::infra::fs_safe::{io_err, join_rel, validate_component, write_atomic, Journal, StorageLock};
+use crate::infra::scan::list_subdirs;
 use crate::infra::storage::info::write_info;
 use crate::services::tree::depth;
 use crate::services::tree::tree_store::{self, delete_key, get_node, get_node_mut};
@@ -48,14 +50,6 @@ struct LastSort {
 
 fn undo_file(root: &Path) -> PathBuf {
     root.join(DATA_DIR).join(UNDO_FILENAME)
-}
-
-pub(super) fn check_in_review(data: &Mapping, folder: &[String]) -> R<()> {
-    let reviewed = (1..=folder.len()).any(|end| get_node(data, &folder[..end]).and_then(|n| n.get("type")).and_then(Value::as_str).is_some_and(|t| type_base(t) == "REV"));
-    if reviewed {
-        return Ok(());
-    }
-    Err(FmError::InvalidPath { rel_parts: folder.to_vec(), reason: "only a review folder (REV.*) can be sorted into projects".to_string() })
 }
 
 pub fn preview_project_groups(root: &Path, folder: &[String]) -> R<Vec<ProjectGroup>> {
@@ -102,15 +96,63 @@ fn fill_project(dir: &Path, plan: &ProjectPlan, parent: &str) -> R<()> {
     mark_worknode(dir, parent, "in-progress")
 }
 
+// Written as the name tidy leaves a worknode, so it never renames the folder the undo looks for.
+fn numbered_name(dir: &Path, node: Option<&Mapping>, project: &str) -> R<String> {
+    let Some((tracker, title)) = untracked_parts(project) else { return Ok(project.to_string()) };
+    let mut taken = list_subdirs(dir)?;
+    taken.extend(node.into_iter().flat_map(child_entries).map(|(name, _)| name.to_string()));
+    let title = sanitize_train_case(&title.replace('_', "-").replace(['(', ')', '[', ']'], ""));
+    let number = next_track_number(tracker, &taken);
+    Ok(if title.is_empty() { format!("{tracker}{number:03}") } else { format!("{tracker}{number:03}_{title}") })
+}
+
+// Past the depth limit the tree lists nothing.
+fn list_project(root: &Path, data: &mut Mapping, folder: &[String], name: &str) -> R<()> {
+    let rel = child_rel(folder, name);
+    if rel.len() > depth::limit(root)? {
+        return Ok(());
+    }
+    let mut entry = Mapping::new();
+    entry.insert("type".into(), "WKB".into());
+    tree_store::sync_subtree(root, &rel, &mut entry)?;
+    get_node_mut(data, folder).ok_or_else(|| FmError::NotFound { rel_parts: folder.to_vec() })?.insert(name.into(), entry.into());
+    Ok(())
+}
+
+// An empty project in a review folder, made as the sort makes them, for files a run brings from elsewhere.
+pub(crate) fn add_untracked(root: &Path, parent: &[String], plan: &ProjectPlan) -> R<Vec<String>> {
+    const OP: &str = "add project";
+    let _lock = StorageLock::acquire(root)?;
+    let (mut data, synced) = load_synced_at(root, parent)?;
+    let to = locate(root, &data, parent)?;
+    if to.ghost {
+        return Err(FmError::GhostNotAllowed { op: OP.to_string() });
+    }
+    if !holds_untracked(root, &data, parent)? {
+        return Err(FmError::Locked { rel_parts: parent.to_vec(), node_type: to.node_type });
+    }
+    validate_component(&plan.name)?;
+    let name = free_name(&to.abs, get_node(&data, parent), &plan.name)?;
+    let dir = to.abs.join(&name);
+    let mut journal = Journal::new();
+    journal.mkdir(&dir)?;
+    if let Err(e) = fill_project(&dir, plan, &parent.join("/")).and_then(|()| list_project(root, &mut data, parent, &name)) {
+        return Err(journal.abort(OP, e));
+    }
+    let rel = child_rel(parent, &name);
+    persist(root, &data, journal, OP, &scope(&synced, vec![rel.clone()]))?;
+    Ok(rel)
+}
+
 pub fn apply_project_groups(root: &Path, folder: &[String], plans: &[ProjectPlan]) -> R<Mutation> {
     let _lock = StorageLock::acquire(root)?;
     let (mut data, synced) = load_synced_at(root, folder)?;
-    check_in_review(&data, folder)?;
+    check_sortable(root, &data, folder)?;
     let to = locate(root, &data, folder)?;
     if to.ghost {
         return Err(FmError::GhostNotAllowed { op: "sort into projects".to_string() });
     }
-    let limit = depth::limit(root)?;
+    let numbered = needs_number(root, &data, folder)?;
     let mut journal = Journal::new();
     let mut placed = Vec::new();
     let mut made = Vec::new();
@@ -120,7 +162,8 @@ pub fn apply_project_groups(root: &Path, folder: &[String], plans: &[ProjectPlan
                 return Err(FmError::InvalidName { name: plan.name.clone(), reason: "a project in a review folder has no track number".to_string() });
             }
             validate_component(&plan.name)?;
-            let name = free_name(&to.abs, get_node(&data, folder), &plan.name)?;
+            let wanted = if numbered { numbered_name(&to.abs, get_node(&data, folder), &plan.name)? } else { plan.name.clone() };
+            let name = free_name(&to.abs, get_node(&data, folder), &wanted)?;
             let dir = to.abs.join(&name);
             journal.mkdir(&dir)?;
             for file in &plan.files {
@@ -135,17 +178,8 @@ pub fn apply_project_groups(root: &Path, folder: &[String], plans: &[ProjectPlan
             Err(e) => return Err(journal.abort("sort into projects", e)),
         };
         let rel = child_rel(folder, &name);
-        if rel.len() <= limit {
-            let mut entry = Mapping::new();
-            entry.insert("type".into(), "WKB".into());
-            if let Err(e) = tree_store::sync_subtree(root, &rel, &mut entry) {
-                return Err(journal.abort("sort into projects", e));
-            }
-            let slot = get_node_mut(&mut data, folder).ok_or_else(|| FmError::NotFound { rel_parts: folder.to_vec() });
-            match slot {
-                Ok(slot) => slot.insert(name.clone().into(), entry.into()),
-                Err(e) => return Err(journal.abort("sort into projects", e)),
-            };
+        if let Err(e) = list_project(root, &mut data, folder, &name) {
+            return Err(journal.abort("sort into projects", e));
         }
         placed.push(ProjectPlan { name, ..plan.clone() });
         made.push(rel);
@@ -187,7 +221,10 @@ pub fn undo_project_sort(root: &Path) -> R<Mutation> {
                 return Err(journal.abort("undo the sort", e));
             }
         }
-        emptied.push((project.name.as_str(), dir));
+        // A project renamed or removed since has nothing left to clear here.
+        if dir.is_dir() {
+            emptied.push((project.name.as_str(), dir));
+        }
     }
     let mut touched = vec![last.folder.clone()];
     for (name, dir) in emptied {
@@ -265,9 +302,37 @@ mod tests {
     }
 
     #[test]
-    fn only_review_folders_are_sorted() {
+    fn only_folders_that_run_automations_are_sorted() {
         let dir = ready("pg-refuse");
         assert!(apply_project_groups(dir.path(), &rel(&["100.WORK", "01.Plain"]), &[plan()]).is_err());
+        assert!(super::super::check_sort(dir.path(), &rel(&["100.WORK", "01.Plain"])).is_err());
+    }
+
+    // The folder the sort made, after the passes a refresh runs, and whether the undo then puts the files back.
+    fn sorted_in(tag: &str, kind: &str, at: &str) -> String {
+        let dir = storage(tag, &["100.WORK/01.A", &format!("100.WORK/{at}")], &format!("100.WORK:\n  type: NODE-L1\n  01.A: {{type: NODE-L2}}\n  {}: {kind}\n", at.split('/').next().unwrap()));
+        let folder: Vec<String> = format!("100.WORK/{at}").split('/').map(str::to_string).collect();
+        let here = join_rel(dir.path(), &folder);
+        for file in &plan().files {
+            fs::write(here.join(file), "x").unwrap();
+        }
+        apply_project_groups(dir.path(), &folder, &[plan()]).unwrap();
+        crate::services::index::node_names::tidy(dir.path()).unwrap();
+        let check = crate::services::tree::root_check::check_root(dir.path()).unwrap();
+        assert!(!check.invalid.iter().any(|i| i.rel_parts.last().is_some_and(|n| n.contains("Alpha"))), "{check:?}");
+        let made = crate::test_support::names(&here).into_iter().find(|n| n.starts_with("PJ")).unwrap();
+        assert!(plan().files.iter().all(|f| here.join(&made).join(f).is_file()), "{made}");
+        undo_project_sort(dir.path()).unwrap();
+        assert!(plan().files.iter().all(|f| here.join(f).is_file()) && !here.join(&made).exists());
+        made
+    }
+
+    #[test]
+    fn every_folder_batch_mode_opens_on_sorts_and_undoes() {
+        for (tag, kind, at) in [("pg-autom", "{type: WKB, flags: autom}", "PJ.182_Band"), ("pg-autom-sub", "{type: WKB, flags: autom}", "PJ.182_Band/takes"), ("pg-ss", "{type: SS-L1}", "SS.WORK"), ("pg-rec", "{type: REC-L1}", "REC.WORK")] {
+            assert_eq!(sorted_in(tag, kind, at), "PJ_Alpha-Beta-Gamma", "{at}");
+        }
+        assert_eq!(sorted_in("pg-node", "{type: NODE-L2, flags: 'data,autom'}", "02.Data"), "PJ.001_Alpha-Beta-Gamma");
     }
 
     fn contents(dir: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {

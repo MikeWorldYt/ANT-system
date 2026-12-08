@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 
 use super::dict_match::{classify, cut_globals, renamed};
 use super::dictionary;
+use super::node_path::Made;
+use super::run_order::run_order;
 use super::reduce_name::{affixed, dated_name, new_name, unbracketed_name, undated_name, unique_name};
 use crate::domain::error::{FmError, R};
 use crate::domain::names::untracked_parts;
@@ -40,6 +42,11 @@ pub struct PlannedFile {
 }
 
 impl PlannedFile {
+    // A project sent elsewhere gets a folder of its own, where a dictionary heading looks for the one it made before.
+    fn is_fresh(&self) -> bool {
+        self.project.is_some() && self.entry.is_none()
+    }
+
     // The folder the project sort makes for the file; a destination wins over it.
     pub(super) fn sorted_into(&self) -> Option<&str> {
         let project = self.project.as_deref().filter(|_| self.folder.is_none() && self.target.is_none())?;
@@ -164,6 +171,17 @@ pub(super) fn plan_with(root: &Path, folder: &[String], only: &[String], picks: 
             }
         }
     }
+    // A file sent elsewhere is renamed here first, so its new name must be free here too.
+    if rows.iter().any(|r| r.target.is_some()) {
+        let here: HashSet<String> = files.iter().map(|f| f.to_lowercase()).chain(rows.iter().filter(|r| r.folder.is_none()).map(|r| r.name.to_lowercase())).collect();
+        for i in 0..rows.len() {
+            let name = rows[i].name.to_lowercase();
+            if rows[i].target.is_some() && name != rows[i].file.to_lowercase() && here.contains(&name) {
+                let there = rows.iter().filter(|r| r.folder == rows[i].folder).map(|r| r.name.to_lowercase());
+                rows[i].name = unique_name(&rows[i].name, &here.iter().cloned().chain(there).collect());
+            }
+        }
+    }
     if !only.is_empty() {
         rows.retain(|r| only.contains(&r.file));
     }
@@ -215,10 +233,19 @@ fn group_by_dictionary(root: &Path, folder: &[String], entries: &[dictionary::En
     Ok(())
 }
 
+// The owner and date a project group sent elsewhere would have got from the sort, read from the names it was planned with.
+pub(super) fn project_of(rows: &[PlannedFile], row: &PlannedFile) -> Option<ProjectPlan> {
+    let project = row.project.as_ref().filter(|_| row.is_fresh())?;
+    let names: Vec<String> = rows.iter().filter(|r| r.project.is_some()).map(|r| r.name.clone()).collect();
+    let groups = project_group::group(&names);
+    let group = groups.iter().find(|g| format!("PJ_{}", g.title) == *project).or_else(|| groups.iter().find(|g| g.members.iter().any(|&m| names[m] == row.name)));
+    Some(ProjectPlan { name: project.clone(), files: Vec::new(), owner: group.and_then(|g| g.owner.clone()), created: group.and_then(|g| g.created.clone()) })
+}
+
 // Renamed where it is, then dropped into the other node's review folder, which runs that folder's own automations on it.
-fn send_to_node(root: &Path, folder: &[String], row: &PlannedFile, made: &mut HashMap<Vec<String>, Vec<String>>) -> R<()> {
+fn send_to_node(root: &Path, folder: &[String], row: &PlannedFile, rows: &[PlannedFile], made: &mut Made) -> R<()> {
     let Some(target) = &row.target else { return Ok(()) };
-    let target = if row.create { super::node_path::ensure(root, target, made)? } else { target.clone() };
+    let target = if row.create { super::node_path::ensure(root, target, project_of(rows, row).as_ref(), made)? } else { target.clone() };
     if row.name != row.file {
         mutations::rename_file(root, &[folder, std::slice::from_ref(&row.file)].concat(), &row.name)?;
     }
@@ -230,12 +257,12 @@ fn send_to_node(root: &Path, folder: &[String], row: &PlannedFile, made: &mut Ha
 
 // A refused destination stops the run while every file is still in its place.
 pub(super) fn check_targets(root: &Path, rows: &[PlannedFile]) -> R<()> {
-    let targets: BTreeSet<(&Vec<String>, bool)> = rows.iter().filter_map(|r| r.target.as_ref().map(|t| (t, r.create))).collect();
+    let targets: BTreeSet<(&Vec<String>, bool, bool)> = rows.iter().filter_map(|r| r.target.as_ref().map(|t| (t, r.create, r.is_fresh()))).collect();
     if targets.is_empty() {
         return Ok(());
     }
     let data = tree_store::load(root)?;
-    targets.into_iter().try_for_each(|(target, create)| super::node_path::check(root, &data, target, create).map(|_| ()))
+    targets.into_iter().try_for_each(|(target, create, fresh)| super::node_path::check(root, &data, target, create, fresh).map(|_| ()))
 }
 
 fn check_projects(rows: &[PlannedFile]) -> R<()> {
@@ -252,6 +279,11 @@ fn check_projects(rows: &[PlannedFile]) -> R<()> {
 pub fn apply(root: &Path, folder: &[String], rows: &[PlannedFile]) -> R<usize> {
     check_projects(rows)?;
     check_targets(root, rows)?;
+    let filed = |r: &PlannedFile| r.folder.is_some();
+    if rows.iter().any(|r| r.target.is_none() && (filed(r) || r.project.is_some())) {
+        mutations::check_sort(root, folder)?;
+    }
+    let renames = run_order(&join_rel(root, folder), rows, filed)?;
     let mut changed = 0;
     let moves: Vec<(String, String, String)> = rows.iter().filter(|r| r.target.is_none()).filter_map(|r| r.folder.clone().map(|sub| (r.file.clone(), sub, r.name.clone()))).collect();
     if !moves.is_empty() {
@@ -260,10 +292,10 @@ pub fn apply(root: &Path, folder: &[String], rows: &[PlannedFile]) -> R<usize> {
     }
     let mut made = HashMap::new();
     for row in rows.iter().filter(|r| r.target.is_some()) {
-        send_to_node(root, folder, row, &mut made)?;
+        send_to_node(root, folder, row, rows, &mut made)?;
         changed += 1;
     }
-    for row in rows.iter().filter(|r| r.folder.is_none() && r.target.is_none() && r.name != r.file) {
+    for row in renames {
         mutations::rename_file(root, &[folder, std::slice::from_ref(&row.file)].concat(), &row.name)?;
         changed += 1;
     }

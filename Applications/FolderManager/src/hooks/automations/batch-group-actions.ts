@@ -84,6 +84,11 @@ export async function sendGroup(group: BatchGroup): Promise<void> {
     setStatus("info", "The group already goes there.");
     return;
   }
+  // The batch folder is where the sort makes the project anyway, and only there it can be undone.
+  if (project !== null && picked === open.folder.join("/")) {
+    const name = open.overrides[project]?.name;
+    return overrideProject(project, name === undefined ? null : { name });
+  }
   if (project === null) {
     if (entry !== null) await renameEntry(entry, `@/${target.join("/")}`, target, planned);
     return;
@@ -97,10 +102,10 @@ export async function sendGroup(group: BatchGroup): Promise<void> {
   if (batch === open) await overrideProject(project, { ...open.overrides[project], parent });
 }
 
-export const isOverridden = (group: BatchGroup): boolean => group.project !== null && batch?.overrides[group.project] !== undefined;
+export const isOverridden = (group: BatchGroup): boolean => group.project !== null && !!batch && (batch.overrides[group.project] !== undefined || [...batch.assigned.values()].includes(group.project));
 
 export async function resetGroup(group: BatchGroup): Promise<void> {
-  if (group.project !== null) await overrideProject(group.project, null);
+  if (group.project !== null) await overrideProject(group.project, null, true);
 }
 
 export function openGroupFolder(group: BatchGroup): void {

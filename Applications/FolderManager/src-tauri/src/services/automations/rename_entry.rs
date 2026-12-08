@@ -7,6 +7,7 @@ use super::node_path::{self, NodePath};
 use crate::domain::config::is_hidden_dir;
 use crate::domain::error::{FmError, R};
 use crate::infra::fs_safe::{io_err, validate_component, write_atomic, StorageLock};
+use crate::services::mutations;
 use crate::services::tree::{depth, tree_store};
 
 fn refuse(name: &str, reason: &str) -> FmError {
@@ -110,19 +111,19 @@ fn check_reach(root: &Path, base: &[String], batch: &[String], to: &str) -> R<()
     }
     let reached = if node_path::is_relative(to) { node_path::resolve_relative(root, base, to)? } else { node_path::resolve(root, to)? };
     let NodePath { rel, create } = reached.ok_or_else(|| refuse(to, "no folder of the storage is on this path"))?;
-    check_target(root, batch, &rel, create)
+    check_target(root, batch, &rel, create, false)
 }
 
 // A folder the tree gives no type takes no files, unless it lies past the depth the tree tracks.
-pub fn check_target(root: &Path, batch: &[String], rel: &[String], create: bool) -> R<()> {
+pub fn check_target(root: &Path, batch: &[String], rel: &[String], create: bool, fresh: bool) -> R<()> {
     let refuse = |reason: &str| FmError::InvalidPath { rel_parts: rel.to_vec(), reason: reason.to_string() };
     let data = tree_store::load(root)?;
-    let landing = node_path::check(root, &data, rel, create)?;
+    let landing = node_path::check(root, &data, rel, create, fresh)?;
     if rel == batch || landing.as_deref() == Some(batch) {
         return Err(refuse("the files are already in this folder"));
     }
     let holder = if create { &rel[..rel.len() - 1] } else { rel };
-    let untracked = tree_store::get_node(&data, holder).is_none() && holder.len() >= depth::limit(root)?;
+    let untracked = (tree_store::get_node(&data, holder).is_none() && holder.len() >= depth::limit(root)?) || (create && mutations::holds_untracked(root, &data, holder)?);
     if !untracked && tree_store::get_type(&data, holder).is_empty() {
         return Err(refuse("this folder takes no files from a batch; pick a node or a worknode"));
     }
@@ -231,12 +232,17 @@ mod tests {
         let dir = work("rename-entry-path");
         dictionary(&dir, "100.WORK/98.Rev", "# D\n## Fans\n- term: sensei\n");
         let review = rel(REVIEW);
-        for to in ["@/100.WORK/Gone/Deeper", "@/New", "@/100.WORK/98.Rev", "@/100.WORK/98.Rev/PJ.*_X", "@/999.Settings/*.X"] {
+        for to in ["@/100.WORK/Gone/Deeper", "@/New", "@/100.WORK/98.Rev", "@/999.Settings/*.X"] {
             assert!(rename_in_storage(dir.path(), &review, "Fans", to).is_err(), "{to}");
         }
         rename_in_storage(dir.path(), &review, "Fans", "@/100.WORK/02.B/PJ.*_My Title").unwrap();
         let entry = load(dir.path(), &review).unwrap().remove(0);
         assert_eq!((entry.node, entry.create), (Some(rel(&["100.WORK", "02.B", "PJ.*_My Title"])), true));
+        rename_in_storage(dir.path(), &review, "@/100.WORK/02.B/PJ.*_My Title", "@/100.WORK/98.Rev/*.My fans").unwrap();
+        let entry = load(dir.path(), &review).unwrap().remove(0);
+        let made = node_path::ensure(dir.path(), &entry.node.unwrap(), None, &mut Default::default()).unwrap();
+        let again = load(dir.path(), &review).unwrap().remove(0);
+        assert_eq!((made.last().unwrap().as_str(), again.node, again.create), ("PJ_My-fans", Some(made.clone()), false));
         let downloads = dir.path().join("downloads.md");
         fs::write(&downloads, "# D\n## Fans\n- term: sensei\n").unwrap();
         rename_in_downloads(dir.path(), &downloads, "Fans", "@/100.WORK/04.Wkb").unwrap();

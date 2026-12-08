@@ -3,7 +3,7 @@ use std::fs;
 
 use proptest::prelude::*;
 
-use super::{apply, plan, Picks, PlannedFile};
+use super::{apply, downloads, plan, Picks, PlannedFile};
 use crate::infra::fs_safe::validate_component;
 use crate::test_support::{rel, TempDir};
 
@@ -247,8 +247,11 @@ fn a_project_sent_elsewhere_makes_one_worknode_and_a_refused_parent_moves_nothin
             r.create = true;
         }
     };
-    send(&mut rows, REVIEW);
-    assert!(apply(dir.path(), &rel(REVIEW), &rows).is_err());
+    dir.mkdir("100.WORK/RES.WORK");
+    crate::test_support::synced_yaml(dir.path());
+    send(&mut rows, &["100.WORK", "RES.WORK"]);
+    let refused = crate::test_support::reason(apply(dir.path(), &rel(REVIEW), &rows).unwrap_err());
+    assert!(refused.contains("pick a node"), "{refused}");
     assert!(rows.iter().all(|r| dir.path().join("100.WORK/98.Rev").join(&r.file).is_file()));
     send(&mut rows, &["100.WORK", "02.B"]);
     assert_eq!(apply(dir.path(), &rel(REVIEW), &rows).unwrap(), 4);
@@ -256,6 +259,90 @@ fn a_project_sent_elsewhere_makes_one_worknode_and_a_refused_parent_moves_nothin
         assert!(dir.path().join("100.WORK/02.B/PJ.001_My-trip").join(&r.file).is_file());
     }
     assert!(dir.path().join("100.WORK/98.Rev").join(rows[2].project.as_ref().unwrap()).join(&rows[2].file).is_file());
+}
+
+// Two projects of the batch sent under one name to another node's review folder, where that name is already taken.
+fn sent_to_review(dir: &TempDir, rows: &mut [PlannedFile], at: &str) -> std::path::PathBuf {
+    dir.mkdir(&format!("{at}/PJ_Silkson"));
+    fs::write(dir.path().join(at).join("PJ_Silkson").join(&rows[0].file), "old").unwrap();
+    crate::test_support::synced_yaml(dir.path());
+    for r in rows.iter_mut() {
+        r.target = Some(at.split('/').chain(["PJ.*_Silkson"]).map(str::to_string).collect());
+        r.folder = Some(format!("{at}/PJ.*_Silkson"));
+        r.create = true;
+        r.project_name = Some("PJ_Silkson".to_string());
+    }
+    dir.path().join(at)
+}
+
+fn assert_sent(review: &std::path::Path, rows: &[PlannedFile]) {
+    assert!(rows.iter().all(|r| fs::read_to_string(review.join("PJ_Silkson-2").join(&r.file)).unwrap() == "x"));
+    assert_eq!(fs::read_to_string(review.join("PJ_Silkson").join(&rows[0].file)).unwrap(), "old");
+    assert!(!review.join("PJ_Silkson-3").exists() && review.join("PJ_Silkson-2/.ant/info.json").is_file());
+}
+
+#[test]
+fn a_project_sent_into_a_review_folder_waits_there_without_a_number() {
+    let (dir, mut rows) = sorted_batch("plan-review");
+    let review = sent_to_review(&dir, &mut rows, "200.HOBBIES/REV.HOBBIES");
+    assert_eq!(apply(dir.path(), &rel(REVIEW), &rows).unwrap(), 4);
+    assert_sent(&review, &rows);
+    assert_eq!(crate::test_support::yaml_type(dir.path(), &["200.HOBBIES", "REV.HOBBIES", "PJ_Silkson-2"]), "WKB");
+}
+
+#[test]
+fn a_downloads_project_reaches_a_review_folder_too() {
+    let (dir, mut rows) = sorted_batch("plan-review-downloads");
+    let downloads = TempDir::new("plan-downloads");
+    for r in &rows {
+        fs::write(downloads.path().join(&r.file), "x").unwrap();
+    }
+    let review = sent_to_review(&dir, &mut rows, "100.WORK/02.B/REV.B");
+    assert_eq!(downloads::apply(dir.path(), downloads.path(), &[], &rows).unwrap().changed, 4);
+    assert_sent(&review, &rows);
+    assert!(rows.iter().all(|r| !downloads.path().join(&r.file).exists()));
+}
+
+#[test]
+fn a_project_keeps_its_owner_and_date_when_sent_elsewhere() {
+    let dir = crate::test_support::work("plan-owner");
+    for f in ["(25-10-29) [Ana] Alpha Beta Gamma v1.pdf", "(25-10-29) [Ana] Alpha Beta Gamma v2.pdf"] {
+        fs::write(dir.path().join("100.WORK/98.Rev").join(f), "x").unwrap();
+    }
+    let mut rows = plan(dir.path(), &rel(REVIEW), &[], Picks { sort: true, ..Picks::default() }).unwrap();
+    let group = crate::services::mutations::preview_project_groups(dir.path(), &rel(REVIEW)).unwrap().remove(0);
+    assert!(group.owner.is_some() && group.created.is_some(), "{group:?}");
+    let review = sent_to_review(&dir, &mut rows, "100.WORK/02.B/REV.B");
+    apply(dir.path(), &rel(REVIEW), &rows).unwrap();
+    let info = fs::read_to_string(review.join("PJ_Silkson-2/.ant/info.json")).unwrap();
+    assert!(info.contains(&group.owner.unwrap()) && info.contains(&group.created.unwrap()), "{info}");
+}
+
+#[test]
+fn a_refused_run_renames_nothing() {
+    let (dir, mut rows) = sorted_batch("plan-refused");
+    let plain = dir.path().join("100.WORK/04.Wkb");
+    for r in &rows {
+        fs::write(plain.join(&r.file), "x").unwrap();
+    }
+    rows.iter_mut().enumerate().for_each(|(i, r)| r.name = format!("new {i}.pdf"));
+    assert!(apply(dir.path(), &rel(&["100.WORK", "04.Wkb"]), &rows).is_err());
+    assert!(rows.iter().all(|r| plain.join(&r.file).is_file()));
+    let review = dir.path().join("100.WORK/98.Rev");
+    fs::write(review.join("New 3.pdf"), "other").unwrap();
+    assert!(apply(dir.path(), &rel(REVIEW), &rows).is_err());
+    assert!(rows.iter().all(|r| review.join(&r.file).is_file()));
+}
+
+#[test]
+fn a_hand_made_project_takes_any_file_and_names_can_be_handed_on() {
+    let (dir, mut rows) = sorted_batch("plan-by-hand");
+    rows.truncate(2);
+    (rows[0].name, rows[1].name) = (rows[1].file.clone(), "last.pdf".to_string());
+    rows.iter_mut().for_each(|r| r.project = Some("PJ_Mine".to_string()));
+    assert_eq!(apply(dir.path(), &rel(REVIEW), &rows).unwrap(), 4);
+    let made = dir.path().join("100.WORK/98.Rev/PJ_Mine");
+    assert!(made.join(&rows[0].name).is_file() && made.join("last.pdf").is_file());
 }
 
 #[test]

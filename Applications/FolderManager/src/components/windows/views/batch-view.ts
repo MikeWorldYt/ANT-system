@@ -81,7 +81,7 @@ function groupBody(group: BatchGroup, files: BatchRow[], collapsed: Set<string>,
   });
   for (const tr of content) tr.hidden = shut;
   const gap = el("tr", { class: "batch-gap", "aria-hidden": "true" }, el("td", { colspan: "3" }));
-  return el("tbody", { class: shut ? "batch-box shut" : "batch-box", ...(group.entry ? { "data-entry": group.entry, "data-home": key } : {}) }, header, ...content, gap);
+  return el("tbody", { class: shut ? "batch-box shut" : "batch-box", ...(group.project !== null ? { "data-project": group.project, "data-home": key } : group.entry ? { "data-entry": group.entry, "data-home": key } : {}) }, header, ...content, gap);
 }
 
 // The other pane shows the batch too while it stands in the batch folder, so a split opens on both; browsing away frees it.

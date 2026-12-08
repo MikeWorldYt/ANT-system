@@ -4,7 +4,7 @@ use std::path::Path;
 
 use serde_yaml::Mapping;
 
-use super::project_groups::check_in_review;
+use super::sort_place::check_sortable;
 use super::{child_rel, finish, load_synced_at, locate, persist, scope, Mutation};
 use crate::domain::error::{FmError, R};
 use crate::infra::fs_safe::{validate_component, Journal, StorageLock};
@@ -16,7 +16,7 @@ pub fn move_into_folders(root: &Path, folder: &[String], moves: &[(String, Strin
     const OP: &str = "group by dictionary";
     let _lock = StorageLock::acquire(root)?;
     let (mut data, synced) = load_synced_at(root, folder)?;
-    check_in_review(&data, folder)?;
+    check_sortable(root, &data, folder)?;
     let to = locate(root, &data, folder)?;
     if to.ghost {
         return Err(FmError::GhostNotAllowed { op: OP.to_string() });

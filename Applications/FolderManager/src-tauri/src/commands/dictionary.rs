@@ -72,7 +72,7 @@ pub async fn rename_dictionary_entry(app: AppHandle, folder: Vec<String>, entry:
 // A project group has no entry to refuse, so the batch asks before it keeps a destination picked for one.
 #[tauri::command]
 pub async fn check_batch_target(app: AppHandle, folder: Vec<String>, target: Vec<String>, create: bool) -> R<()> {
-    run_locked(app, move |root| rename_entry::check_target(root, &folder, &target, create)).await
+    run_locked(app, move |root| rename_entry::check_target(root, &folder, &target, create, true)).await
 }
 
 #[tauri::command]

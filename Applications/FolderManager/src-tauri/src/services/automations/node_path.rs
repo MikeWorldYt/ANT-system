@@ -6,10 +6,12 @@ use serde_yaml::Mapping;
 
 use crate::domain::config::NewKind;
 use crate::domain::error::{FmError, R};
-use crate::domain::names::{editable_part, sanitize_train_case};
+use crate::domain::names::{editable_part, sanitize_train_case, untracked_parts};
+use crate::domain::tree_types::type_base;
 use crate::infra::fs_safe::{join_rel, validate_component};
 use crate::infra::scan::list_tracked_subdirs;
-use crate::services::mutations;
+use crate::services::mutations::{self, ProjectPlan};
+use crate::services::tree::tree_store;
 use crate::services::tree::tree_node::is_reserved;
 
 pub const ABS_PREFIX: &str = "@/";
@@ -66,11 +68,18 @@ fn made_from(folder: &str, segment: &str) -> bool {
     segment_matches(folder, &format!("{head}{cleaned}")) || (kind == NewKind::Node && folder.to_lowercase() == cleaned.to_lowercase())
 }
 
+// In a review folder a run makes "PJ_Title" whatever the segment's id, so the heading finds that folder again.
+fn waits_as(folder: &str, segment: &str) -> bool {
+    let title = new_folder(segment).1;
+    let cleaned = sanitize_train_case(&title);
+    !title.contains('*') && !cleaned.is_empty() && untracked_parts(folder).is_some_and(|(_, title)| key(title) == key(&cleaned))
+}
+
 // A whole folder name wins over a title, so the path of "Notes" never ends in "01.Notes".
 fn find_child(dir: &Path, segment: &str) -> R<Option<String>> {
     let names = list_tracked_subdirs(dir)?;
     let find = |matches: &dyn Fn(&str) -> bool| names.iter().find(|n| matches(n.as_str())).cloned();
-    Ok(find(&|n| n == segment).or_else(|| find(&|n| segment_matches(n, segment))).or_else(|| find(&|n| made_from(n, segment))))
+    Ok(find(&|n| n == segment).or_else(|| find(&|n| segment_matches(n, segment))).or_else(|| find(&|n| made_from(n, segment))).or_else(|| find(&|n| waits_as(n, segment))))
 }
 
 // What a missing segment creates: a tracker before the number (`PJ.*_Kestrel`, `PJ.006_Kestrel`) makes a worknode, anything else a node.
@@ -135,8 +144,24 @@ pub fn resolve_from(root: &Path, base: &[String], path: &str) -> R<Option<NodePa
     Ok((rel.len() > base.len()).then_some(NodePath { rel, create: false }))
 }
 
+fn in_words(e: FmError) -> FmError {
+    let FmError::Locked { rel_parts, node_type } = e else { return e };
+    let kind = match type_base(&node_type) {
+        "RES" => "a resources",
+        "TPL" => "a templates",
+        "CFG" => "a settings",
+        _ => "this kind of",
+    };
+    FmError::InvalidPath { rel_parts, reason: format!("{kind} folder takes no new groups; pick a node, a worknode or a review folder") }
+}
+
 // Asks for the refusals of the create and the drop before any file moves, and gives the folder the files would end in when it is known.
-pub fn check(root: &Path, data: &Mapping, target: &[String], create: bool) -> R<Option<Vec<String>>> {
+// A `fresh` target is a project of the batch: in a review folder it never joins one already there.
+pub fn check(root: &Path, data: &Mapping, target: &[String], create: bool, fresh: bool) -> R<Option<Vec<String>>> {
+    check_path(root, data, target, create, fresh).map_err(in_words)
+}
+
+fn check_path(root: &Path, data: &Mapping, target: &[String], create: bool, fresh: bool) -> R<Option<Vec<String>>> {
     if !create {
         return mutations::landing(data, target);
     }
@@ -147,13 +172,16 @@ pub fn check(root: &Path, data: &Mapping, target: &[String], create: bool) -> R<
     if at.ghost {
         return Err(FmError::GhostNotAllowed { op: "add node".to_string() });
     }
-    if let Some(existing) = find_child(&at.abs, last)? {
+    let untracked = mutations::holds_untracked(root, data, parent)?;
+    if let Some(existing) = find_child(&at.abs, last)?.filter(|_| !(fresh && untracked)) {
         return mutations::landing(data, &[parent, std::slice::from_ref(&existing)].concat());
     }
     if is_reserved(&parent[..1]) {
         return Err(FmError::Reserved { rel_parts: parent.to_vec() });
     }
-    mutations::guard_frozen(parent, &at.node_type)?;
+    if !untracked {
+        mutations::guard_frozen(parent, &at.node_type)?;
+    }
     let title = sanitize_train_case(&new_folder(last).1);
     if title.is_empty() {
         return Err(FmError::InvalidName { name: last.clone(), reason: "name cannot be empty".to_string() });
@@ -162,21 +190,31 @@ pub fn check(root: &Path, data: &Mapping, target: &[String], create: bool) -> R<
     Ok(None)
 }
 
-// Creates the planned folder once per run, and reuses one that appeared since the dry run; `made` keeps what this run created.
-pub fn ensure(root: &Path, target: &[String], made: &mut HashMap<Vec<String>, Vec<String>>) -> R<Vec<String>> {
-    if let Some(done) = made.get(target) {
+// What a run created or found for each target; a project keeps apart from a dictionary group sent to the same place.
+pub type Made = HashMap<(Vec<String>, bool), Vec<String>>;
+
+// Creates the planned folder once per run, and reuses one that appeared since the dry run; `project` carries the owner and date of a batch project.
+pub fn ensure(root: &Path, target: &[String], project: Option<&ProjectPlan>, made: &mut Made) -> R<Vec<String>> {
+    let slot = (target.to_vec(), project.is_some());
+    if let Some(done) = made.get(&slot) {
         return Ok(done.clone());
     }
     let (parent, last) = target.split_at(target.len().saturating_sub(1));
     let last = last.first().ok_or_else(|| FmError::Internal { message: "empty dictionary target".to_string() })?;
-    if let Some(existing) = find_child(&join_rel(root, parent), last)? {
+    let untracked = mutations::holds_untracked(root, &tree_store::load(root)?, parent)?;
+    if let Some(existing) = find_child(&join_rel(root, parent), last)?.filter(|_| !(untracked && project.is_some())) {
         let rel = [parent, std::slice::from_ref(&existing)].concat();
-        made.insert(target.to_vec(), rel.clone());
+        made.insert(slot, rel.clone());
         return Ok(rel);
     }
     let (kind, title) = new_folder(last);
-    let created = mutations::add_node_named(root, parent, kind, Some(&title))?.select.ok_or_else(|| FmError::Internal { message: format!("{title} was not created") })?;
-    made.insert(target.to_vec(), created.clone());
+    let created = if untracked {
+        let (owner, created) = project.map(|p| (p.owner.clone(), p.created.clone())).unwrap_or_default();
+        mutations::add_untracked(root, parent, &ProjectPlan { name: format!("PJ_{}", sanitize_train_case(&title)), files: Vec::new(), owner, created })?
+    } else {
+        mutations::add_node_named(root, parent, kind, Some(&title))?.select.ok_or_else(|| FmError::Internal { message: format!("{title} was not created") })?
+    };
+    made.insert(slot, created.clone());
     Ok(created)
 }
 
@@ -236,7 +274,7 @@ mod tests {
             let heading = format!("@/100.WORK/02.B/{title}");
             let planned = resolve(dir.path(), &heading).unwrap().unwrap();
             assert!(planned.create, "{title}");
-            let made = ensure(dir.path(), &planned.rel, &mut HashMap::new()).unwrap();
+            let made = ensure(dir.path(), &planned.rel, None, &mut HashMap::new()).unwrap();
             let again = resolve(dir.path(), &heading).unwrap().unwrap();
             assert_eq!((again.rel, again.create), (made, false), "{title}");
         }
@@ -252,8 +290,8 @@ mod tests {
         assert!(planned.create);
         assert!(resolve(dir.path(), "@/100.WORK/Missing/Deeper").unwrap().is_none());
         let mut made = HashMap::new();
-        let created = ensure(dir.path(), &planned.rel, &mut made).unwrap();
+        let created = ensure(dir.path(), &planned.rel, None, &mut made).unwrap();
         assert!(created[1].ends_with("_Kestrel") && dir.path().join(created.join("/")).is_dir());
-        assert_eq!(ensure(dir.path(), &planned.rel, &mut made).unwrap(), created);
+        assert_eq!(ensure(dir.path(), &planned.rel, None, &mut made).unwrap(), created);
     }
 }

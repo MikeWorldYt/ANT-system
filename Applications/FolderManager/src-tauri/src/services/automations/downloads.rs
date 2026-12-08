@@ -2,12 +2,13 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use super::chain::ApplyOutcome;
 use super::dictionary::{compile, node_name, parse, parse_globals, render, Globals, DICTIONARY_FILE};
-use super::node_path;
-use super::plan::{check_targets, plan_with, Picks, PlannedFile};
+use super::node_path::{self, Made};
+use super::plan::{check_targets, plan_with, project_of, Picks, PlannedFile};
+use super::run_order::run_order;
 use crate::domain::error::{FmError, R};
 use crate::infra::fs_safe::{io_err, resolve, validate_component, write_atomic};
 use crate::services::mutations;
@@ -75,8 +76,8 @@ fn move_to(from: &Path, to: &Path) -> R<()> {
 
 // Renamed in Downloads first, then dropped into the node, which files it into its review folder and runs that folder's automations.
 // Returns the folder the file landed in and its name there, which a review folder may pass on.
-fn send_to_node(storage: &Path, dir: &Path, row: &PlannedFile, target: &[String], made: &mut HashMap<Vec<String>, Vec<String>>) -> R<Option<(Vec<String>, String)>> {
-    let target = if row.create { node_path::ensure(storage, target, made)? } else { target.to_vec() };
+fn send_to_node(storage: &Path, dir: &Path, row: &PlannedFile, rows: &[PlannedFile], target: &[String], made: &mut Made) -> R<Option<(Vec<String>, String)>> {
+    let target = if row.create { node_path::ensure(storage, target, project_of(rows, row).as_ref(), made)? } else { target.to_vec() };
     if row.name != row.file {
         move_to(&dir.join(&row.file), &dir.join(&row.name))?;
     }
@@ -111,30 +112,27 @@ pub fn apply(storage: &Path, base: &Path, sub: &[String], rows: &[PlannedFile]) 
     let dir = resolve(base, sub)?;
     check_rows(&dir, rows)?;
     check_targets(storage, rows)?;
+    let renames = run_order(&dir, rows, |r| subfolder(r).is_some())?;
     let mut changed = 0;
-    let mut made = HashMap::new();
+    let mut made = Made::new();
     let mut landed: BTreeMap<Vec<String>, Vec<String>> = BTreeMap::new();
     for row in rows {
+        let (Some(folder), None) = (subfolder(row), &row.target) else { continue };
+        let target = dir.join(folder);
+        fs::create_dir_all(&target).map_err(|e| io_err("create the folder", &target, &e))?;
+        move_to(&dir.join(&row.file), &target.join(&row.name))?;
+        changed += 1;
+    }
+    for row in rows {
         if let Some(target) = &row.target {
-            if let Some((folder, name)) = send_to_node(storage, &dir, row, target, &mut made)? {
+            if let Some((folder, name)) = send_to_node(storage, &dir, row, rows, target, &mut made)? {
                 landed.entry(folder).or_default().push(name);
             }
             changed += 1;
-            continue;
         }
-        let into = subfolder(row);
-        if into.is_none() && row.name == row.file {
-            continue;
-        }
-        let dest = match into {
-            Some(folder) => {
-                let target = dir.join(folder);
-                fs::create_dir_all(&target).map_err(|e| io_err("create the folder", &target, &e))?;
-                target.join(&row.name)
-            }
-            None => dir.join(&row.name),
-        };
-        move_to(&dir.join(&row.file), &dest)?;
+    }
+    for row in renames {
+        move_to(&dir.join(&row.file), &dir.join(&row.name))?;
         changed += 1;
     }
     let mut chained = Vec::new();
