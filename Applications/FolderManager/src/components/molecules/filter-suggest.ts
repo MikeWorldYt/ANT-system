@@ -64,7 +64,7 @@ export function attachFilterSuggest(field: HTMLElement, input: HTMLInputElement,
     mark();
   }
 
-  attachFilterGhost(field, input, null, () => void suggest());
+  const ghost = attachFilterGhost(field, input, null, () => void suggest());
 
   async function suggest(): Promise<void> {
     const mine = ++latest;
@@ -157,7 +157,9 @@ export function attachFilterSuggest(field: HTMLElement, input: HTMLInputElement,
     } else return;
     ev.preventDefault();
     ev.stopPropagation();
-    if (ev.key.startsWith("Arrow")) mark();
+    if (!ev.key.startsWith("Arrow")) return;
+    ghost.hide();
+    mark();
   });
   // Mousedown on a suggestion would blur the input and close the list before the click lands.
   // The date picker's own controls must take focus, so only the plain rows keep it in the input.

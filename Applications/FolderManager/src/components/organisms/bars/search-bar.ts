@@ -48,7 +48,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
   const icon = el("button", { type: "button", class: "search-advanced", "aria-label": "Open Advanced Search", title: "Advanced Search" }, guiIcon("search"));
   const field = el("div", { class: "search-field" }, input, icon);
   // The bar searches folders, so it completes only the filters that narrow folders.
-  attachFilterGhost(field, input, ["in", "from", "exclude", "name", "depth", "status", "owner", "client", "holder", "tag"], () => void run());
+  const ghost = attachFilterGhost(field, input, ["in", "from", "exclude", "name", "depth", "status", "owner", "client", "holder", "tag"], () => void run());
   const list = el("ul", { class: "search-results", id: "search-results", role: "listbox", "aria-label": "Search results" });
   list.hidden = true;
   const live = el("div", { role: "status", "aria-live": "polite" });
@@ -67,6 +67,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
   // Indexes where a divider goes: before the slow-pass items and before the support folders.
   let dividers: number[] = [];
   let lastSuggest: { key: string; prefix: string; found: Suggestion[] } | null = null;
+  // -1 while a filter completion is offered, so Enter has one meaning at a time.
   let active = 0;
   // Streaming batches rebuild the list, so a user's pick is followed by key and not by index.
   let chosen = false;
@@ -125,7 +126,10 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     activeKey = items[active]?.key ?? "";
     if (current) input.setAttribute("aria-activedescendant", current.id);
     else input.removeAttribute("aria-activedescendant");
-    if (scroll) current?.scrollIntoView({ block: "nearest" });
+    if (chosen) ghost.hide();
+    if (!scroll) return;
+    if (current) current.scrollIntoView({ block: "nearest" });
+    else list.scrollTop = 0;
   }
 
   // Stops a running search for good: late hits are dropped and the list stays shut until the user comes back.
@@ -166,7 +170,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     list.hidden = false;
     input.setAttribute("aria-expanded", "true");
     const kept = chosen ? items.findIndex((item) => item.key === activeKey) : -1;
-    active = kept >= 0 ? kept : 0;
+    active = kept >= 0 ? kept : ghost.pending() ? -1 : 0;
     if (kept < 0) chosen = false;
     if (!wasHidden) list.scrollTop = top;
     mark(wasHidden || kept < 0);
@@ -342,6 +346,11 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
   input.addEventListener("input", () => {
     window.clearTimeout(timer);
     if (confirmWithSpace()) return;
+    if (ghost.pending()) {
+      active = -1;
+      chosen = false;
+      mark(false);
+    }
     timer = window.setTimeout(() => void run(), DELAY_MS);
   });
   input.addEventListener("keydown", (ev) => {
@@ -352,9 +361,11 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     else if (ev.key === "ArrowDown" && isOpen) {
       active = (active + 1) % items.length;
       chosen = true;
-    } else if (ev.key === "ArrowUp" && isOpen && active === 0) {
+    } else if (ev.key === "ArrowUp" && isOpen && active <= 0) {
       // Up past the first hit goes back to the box instead of wrapping to the bottom.
+      chosen = false;
       close();
+      ghost.update();
     } else if (ev.key === "ArrowUp" && isOpen) {
       active -= 1;
       chosen = true;
