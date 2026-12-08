@@ -1,4 +1,4 @@
-// The batch grid's menu: one file can be opened, revealed, renamed to help the batch, or deleted; several can be unticked, tagged with a prefix or suffix, or deleted together.
+// The batch grid's menu: one file can be opened, revealed or renamed, several ticked together, and any of them tagged with a prefix or suffix, or deleted.
 import { closingItem, separator, submenu, type Submenu } from "../../molecules/menu";
 import { openMenuWith } from "../../organisms/menus/context-menu";
 import { startMultiRename } from "./batch-multi-rename";
@@ -55,15 +55,12 @@ function affix(scope: HTMLElement, all: string[][], side: Side, source?: "now" |
 function affixSubmenu(scope: HTMLElement, all: string[][], side: Side, close: () => void): Submenu {
   // The menu hands focus back as it closes, so the names open after that.
   const pick = (label: string, source?: "now" | "created" | "modified") => closingItem(close)(label, true, () => setTimeout(() => affix(scope, all, side, source)));
-  const choices = [
-    pick("Custom text"),
-    pick("Current date", "now"),
-    pick("Created date", "created"),
-    pick("Last modified date", "modified"),
-  ];
+  const dates = [pick("Current date", "now"), pick("Created date", "created"), pick("Last modified date", "modified")];
+  // For a single file, custom text is what Rename already does.
+  const choices = all.length > 1 ? [pick("Custom text"), ...dates] : dates;
   const sub = submenu(side === "prefix" ? "Add prefix" : "Add suffix", choices, true);
   // submenu() lays out only its choices, so the divider is slotted into the flyout afterwards.
-  choices[1]?.before(separator());
+  if (all.length > 1) dates[0]?.before(separator());
   return sub;
 }
 
@@ -88,6 +85,9 @@ export function tileMenu(ev: MouseEvent, scope: HTMLElement, picked: { parts: st
   openMenuWith(
     (close) => {
       const action = closingItem(close);
+      const all = picked.map((p) => p.parts);
+      const prefix = affixSubmenu(scope, all, "prefix", close);
+      const suffix = affixSubmenu(scope, all, "suffix", close);
       if (picked.length > 1) {
         // The larger side decides: mostly ticked offers Deselect, otherwise Select; a tie selects.
         const live = picked.filter((p) => !p.row.box.disabled);
@@ -99,9 +99,6 @@ export function tileMenu(ev: MouseEvent, scope: HTMLElement, picked: { parts: st
             p.row.box.dispatchEvent(new Event("change"));
           }),
         );
-        const all = picked.map((p) => p.parts);
-        const prefix = affixSubmenu(scope, all, "prefix", close);
-        const suffix = affixSubmenu(scope, all, "suffix", close);
         const del = action("Delete selected", true, () => void change(() => remove(all)));
         return { items: [untick, prefix.trigger, suffix.trigger, del], subs: [prefix, suffix], content: [untick, separator(), prefix.element, suffix.element, separator(), del] };
       }
@@ -114,8 +111,8 @@ export function tileMenu(ev: MouseEvent, scope: HTMLElement, picked: { parts: st
           if (tile) renameTile(tile, one.parts);
         }),
       );
-      const del = action("Delete", true, () => void change(() => remove([one.parts])));
-      return { items: [open, reveal, renameItem, del], subs: [], content: [open, reveal, renameItem, separator(), del] };
+      const del = action("Delete", true, () => void change(() => remove(all)));
+      return { items: [open, reveal, renameItem, prefix.trigger, suffix.trigger, del], subs: [prefix, suffix], content: [open, reveal, separator(), renameItem, prefix.element, suffix.element, separator(), del] };
     },
     picked.length > 1 ? `${picked.length} files` : one.row.file.file,
     ev.clientX,
