@@ -5,7 +5,6 @@ import { actedNodes } from "../../../services/store/state";
 import { fadeIn, toggleBox } from "../../../services/motion";
 import { previewImage } from "../../../services/ipc/api";
 import { reportError } from "./status-line";
-import { SELF_DRAWN } from "../../../services/file-images";
 import { pdfPages } from "./pdf-pages";
 import type { TreeNode } from "../../../services/ipc/types";
 
@@ -15,9 +14,6 @@ const AUDIO = /\.(mp3|wav|m4a|aac|ogg|oga|flac)$/i;
 // Sound turned on stays on for the next previews this long, then they start muted again.
 const SOUND_MS = 5 * 60 * 1000;
 let soundUntil = 0;
-// Thumbnails kept for the session, so a file shown again skips the shell; a new modified time misses it.
-const thumbs = new Map<string, string>();
-const THUMB_CAP = 100;
 
 export interface PreviewPanel {
   element: HTMLElement;
@@ -62,7 +58,7 @@ export function createPreviewPanel(): PreviewPanel {
       return;
     }
     if (kind === "image") {
-      // A shell thumbnail sized for the panel, not the full picture; a pulsing box stands in until it is decoded.
+      // Drawn from the file, as a Windows thumbnail can be missing or take seconds to fail; a pulsing box stands in until it is decoded.
       const img = el("img", { alt: n.name, draggable: "false", hidden: "" });
       const loading = el("div", { class: "preview-loading", role: "status", "aria-label": `Loading ${n.name}` });
       const done = () => {
@@ -75,27 +71,8 @@ export function createPreviewPanel(): PreviewPanel {
       }, { once: true });
       img.addEventListener("error", () => (loading.hidden = true), { once: true });
       frame.replaceChildren(loading, img);
-      if (SELF_DRAWN.test(n.name)) {
-        img.src = convertFileSrc(key, "fmmedia");
-        return;
-      }
-      const thumbKey = `${key}|${n.stamps.modified ?? ""}`;
-      const cached = thumbs.get(thumbKey);
-      if (cached) {
-        img.src = cached;
-        return;
-      }
-      previewImage(n.relParts)
-        .then((url) => {
-          if (!url) return void (loading.hidden = true);
-          if (thumbs.size >= THUMB_CAP) thumbs.delete(thumbs.keys().next().value ?? "");
-          thumbs.set(thumbKey, url);
-          if (shownKey === key) img.src = url;
-        })
-        .catch((e: unknown) => {
-          loading.hidden = true;
-          reportError("warning", e);
-        });
+      // The date makes an edited picture a new address, so the webview does not reuse the old one.
+      img.src = `${convertFileSrc(key, "fmmedia")}?v=${encodeURIComponent(n.stamps.modified ?? "")}`;
       return;
     }
     if (kind === "pdf") {
