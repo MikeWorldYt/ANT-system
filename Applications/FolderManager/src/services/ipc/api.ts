@@ -32,6 +32,7 @@ import type {
   DictionaryIssue,
   ItemFacts,
   ItemTotals,
+  MenuScreen,
   OutcomeDefaults,
   SupportRow,
 } from "./types";
@@ -271,6 +272,13 @@ export const planAutomations = (folder: string[], only: string[], picks: Picks) 
 export const openDictionaryWindow = (folder: string[]) => call<void>("open_dictionary_window", { folder });
 export const openPropertiesWindow = (relParts: string[], icon: string) => call<void>("open_properties_window", { relParts, icon });
 export const growPropertiesWindow = (animate: boolean) => call<void>("grow_properties_window", { animate });
+export const prepareMenuPopup = () => call<void>("prepare_menu_popup");
+// The anchor is in physical pixels from the main window's client corner.
+export const menuPopupScreen = (x: number, y: number) => call<MenuScreen>("menu_popup_screen", { x, y });
+export const placeMenuPopup = (r: { x: number; y: number; width: number; height: number }, show: boolean) => call<void>("place_menu_popup", { ...r, show });
+export const hideMenuPopup = () => call<void>("hide_menu_popup");
+export const passMenuClicks = (through: boolean) => call<void>("pass_menu_clicks", { through });
+export const focusMainWindow = () => call<void>("focus_main_window");
 export const itemProperties =(relParts: string[]) => call<ItemFacts>("item_properties", { relParts });
 // Null when the window closed before the walk ended; partial totals arrive as events meanwhile.
 export const itemTotals = (relParts: string[]) => call<ItemTotals | null>("item_totals", { relParts });

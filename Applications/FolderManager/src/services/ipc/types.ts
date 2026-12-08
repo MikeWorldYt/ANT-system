@@ -394,3 +394,11 @@ export interface TransferProgress {
   finished: boolean;
   failed: number;
 }
+
+// Physical pixels: the menu's anchor on screen and the work area of the monitor under it.
+export interface MenuScreen {
+  x: number;
+  y: number;
+  area: { x: number; y: number; width: number; height: number };
+  scale: number;
+}

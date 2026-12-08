@@ -26,6 +26,7 @@ import { readPref, savePref } from "./services/store/prefs";
 import { startExtensions } from "./extensions/host";
 import { plural } from "./services/plural";
 import { onTourStart } from "./components/organisms/tour/onboarding-tour";
+import { returningFromMenu } from "./components/organisms/menus/menu-popup-host";
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) throw new Error("Missing #app mount point");
@@ -122,7 +123,8 @@ document.addEventListener("visibilitychange", () => {
 const FOCUS_GAP_MS = 5_000;
 let lastFocusAt = 0;
 onWindowFocus(() => {
-  const quick = Date.now() - lastFocusAt < FOCUS_GAP_MS;
+  // Coming back from the context menu's own window is not coming back from another app.
+  const quick = returningFromMenu() || Date.now() - lastFocusAt < FOCUS_GAP_MS;
   lastFocusAt = Date.now();
   void (quick ? Promise.resolve() : relistLevels(null)).finally(restoreFocus);
 }).catch((e) => reportError("warning", e, "Refresh on focus unavailable"));

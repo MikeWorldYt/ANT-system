@@ -38,6 +38,7 @@
 @import "./extensions/panel.css";
 @import "./components/molecules/manage-row.css";
 @import "./components/organisms/menus/context-menu.css";
+@import "./components/organisms/menus/menu-popup.css";
 @import "./components/molecules/virtual-entry.css";
 @import "./components/organisms/dialogs/dialog-shell.css";
 @import "./components/organisms/dialogs/action-dialog.css";

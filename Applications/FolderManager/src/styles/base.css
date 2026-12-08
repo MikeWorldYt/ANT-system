@@ -1,6 +1,7 @@
 /* Page reset, base text and the focus ring every control falls back to. */
 * { box-sizing: border-box; }
 html, body, #app { height: 100%; margin: 0; }
+html, body { overflow: hidden; }
 body {
   background: var(--window-bg);
   color: var(--text);

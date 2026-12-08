@@ -142,15 +142,19 @@ export function submenu(label: string, choices: HTMLButtonElement[], enabled: bo
     flyout.hidden = true;
     trigger.setAttribute("aria-expanded", "false");
   }
-  function onKey(ev: KeyboardEvent): void {
+  return { element, trigger, flyout, choices, open, close, onKey: flyoutKeys(trigger, choices, close) };
+}
+
+// Left or Escape steps back to the trigger; the other arrows rove the choices.
+export function flyoutKeys(trigger: HTMLButtonElement, choices: HTMLButtonElement[], close: () => void): (ev: KeyboardEvent) => void {
+  return (ev) => {
     if (ev.key === "ArrowLeft" || ev.key === "Escape") {
       close();
       trigger.focus();
     } else if (!rove(choices, ev)) return;
     ev.preventDefault();
     ev.stopPropagation();
-  }
-  return { element, trigger, flyout, choices, open, close, onKey };
+  };
 }
 
 // Shows a popup that belongs to its anchor; the returned close runs once, and an outside press or a resize also calls it.

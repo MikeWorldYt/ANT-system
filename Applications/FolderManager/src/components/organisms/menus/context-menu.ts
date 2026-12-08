@@ -1,9 +1,6 @@
 // Context menu shared by every view; item enablement comes only from node.actions.
-import { el } from "../../dom";
-import { popIn, popOut } from "../../../services/motion";
 import { guiIcon } from "../../atoms/gui-icons";
 import { kindIcon } from "../../atoms/icons";
-import { menuKeys } from "../tooltip/tooltip";
 import { statusIcon } from "../../atoms/status-mark";
 import { importantLabel, isWorknode, ownerOf, STATUSES, TYPES } from "../../../services/store/node-info";
 import { hideMany, hideNode, remove, removeDownloads, removeMany, setDetails, setFavorite, setFavorites, setImportant, setLinkHidden, setManyDetails, setType } from "../../../hooks/ops";
@@ -15,7 +12,9 @@ import { copyPath, openFolder, openInApp, openInSplit } from "../../../hooks/pat
 import { showProperties } from "../../../hooks/properties";
 import { isSelected, keyOf, selectedNodes, startEdit, state, virtualRoot } from "../../../services/store/state";
 import { menuItems, runMenuItem } from "../../../extensions/host";
-import { autoDismiss, menuIcon, focusInitial, closingItem, menuItem, place, quickRow, rove, roveRow, separator, submenu, type Submenu } from "../../molecules/menu";
+import { menuIcon, closingItem, menuItem, separator, submenu, type Submenu } from "../../molecules/menu";
+import { installMenuPopup } from "./menu-popup-host";
+import { openMenuWith } from "./open-menu";
 import { boardMenu, type MenuParts } from "./board-menu";
 import { nativeBackgroundMenu } from "./native-menu";
 import { folderFlagItems } from "./folder-flags";
@@ -44,8 +43,6 @@ declare global {
     "fm:native-menu": CustomEvent<NativeMenuRequest>;
   }
 }
-
-let dismissOpen: (() => void) | null = null;
 
 function dispatch(host: Element, detail: MenuRequest): void {
   host.dispatchEvent(new CustomEvent<MenuRequest>("fm:node-menu", { bubbles: true, detail }));
@@ -82,6 +79,8 @@ export function folderContextMenu(ev: MouseEvent, folder: TreeNode | null, host:
   // The background menu acts on its folder without selecting it, so the open columns stay put.
   dispatch(host, { node: folder, x: ev.clientX, y: ev.clientY, folderOnly: true });
 }
+
+export { openMenuWith };
 
 export const isMenuKey = (ev: KeyboardEvent) => ev.key === "ContextMenu" || (ev.key === "F10" && ev.shiftKey);
 
@@ -307,67 +306,6 @@ function openMenu({ node, nodes, x, y, folderOnly }: MenuRequest, restoreFocus: 
   );
 }
 
-export function openMenuWith(build: (close: (restore?: boolean) => void) => MenuParts, label: string, x: number, y: number, restoreFocus: () => void): void {
-  dismissOpen?.();
-  // The item a right-click marked keeps its outline only while its own menu is open.
-  const marked = [...document.querySelectorAll(".menu-target")];
-  const { items, subs, content, quick = [] } = build(close);
-  for (const item of [...items, ...subs.flatMap((s) => s.choices)]) {
-    const keys = subs.some((s) => s.trigger === item) ? [] : menuKeys(item.textContent?.trim() ?? "");
-    if (keys.length > 0) item.append(el("span", { class: "app-tooltip-keys ctx-keys", "aria-hidden": "true" }, ...keys.map((k) => el("kbd", {}, k))));
-  }
-  const flyouts = subs.map((s) => s.flyout);
-  flyouts.forEach((f) => f.classList.add("ctx-glass"));
-  const inMenu = (t: Node | null) => t !== null && (menu.contains(t) || flyouts.some((f) => f.contains(t)));
-  const closeSubs = () => subs.filter((s) => !s.element.contains(document.activeElement) && !s.flyout.contains(document.activeElement)).forEach((s) => s.close());
-  // Crossing from the menu into a flyout, now a sibling, must not count as leaving.
-  const leave = (ev: MouseEvent) => {
-    if (!inMenu(ev.relatedTarget as Node | null)) closeSubs();
-  };
-  [...quick, ...items].forEach((item) => item.addEventListener("mouseenter", closeSubs));
-  subs.forEach((s) => s.trigger.addEventListener("mouseenter", s.open));
-  const menu = el("div", { class: "ctx-menu ctx-node ctx-glass", role: "menu", "aria-label": label }, ...(quick.length > 0 ? [quickRow(quick)] : []), ...content);
-  [menu, ...flyouts].forEach((m) => m.addEventListener("mouseleave", leave));
-  // Up and Down treat the quick row as one stop, the button last focused there.
-  let rowStop = quick[0];
-  quick.forEach((q) => q.addEventListener("focus", () => (rowStop = q)));
-
-  function close(restore = true): void {
-    popOut(menu);
-    flyouts.forEach((f) => (f.hidden ? f.remove() : popOut(f)));
-    marked.forEach((t) => t.classList.remove("menu-target"));
-    stopWatching();
-    dismissOpen = null;
-    if (restore) restoreFocus();
-  }
-
-  const onKey = (ev: KeyboardEvent) => {
-    if (ev.key !== "Tab") {
-      const inside = subs.find((s) => s.flyout.contains(document.activeElement));
-      if (inside) {
-        inside.onKey(ev);
-        return;
-      }
-      const current = subs.find((s) => s.trigger === document.activeElement);
-      if (current && (ev.key === "ArrowRight" || ev.key === "Enter" || ev.key === " ")) {
-        current.open();
-        focusInitial(current.choices);
-      } else if (ev.key !== "Escape" && !roveRow(quick, ev) && !rove(rowStop ? [rowStop, ...items] : items, ev)) return;
-    }
-    if (ev.key === "Tab" || ev.key === "Escape") close();
-    ev.preventDefault();
-    ev.stopPropagation();
-  };
-  [menu, ...flyouts].forEach((m) => m.addEventListener("keydown", onKey));
-
-  document.body.append(menu, ...flyouts);
-  place(menu, x, y);
-  popIn(menu, x, y);
-  const stopWatching = autoDismiss(inMenu, close, true);
-  dismissOpen = () => close(false);
-  (items[0] ?? quick[0])?.focus();
-}
-
 // The navigation pane only moves around, so its menu offers where to open a folder, never changes to it.
 function navMenu(node: TreeNode, close: (restore?: boolean) => void): MenuParts {
   const action = closingItem(close);
@@ -393,6 +331,7 @@ export function installNavMenu(nav: HTMLElement, restoreFocus: () => void): void
 }
 
 export function installContextMenu(host: HTMLElement, restoreFocus: () => void, views: ViewPicker): void {
+  installMenuPopup();
   // Suppresses the WebView2 default menu everywhere except text fields, which keep copy and paste.
   document.addEventListener("contextmenu", (ev) => {
     const t = ev.target;
