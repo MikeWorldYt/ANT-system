@@ -261,6 +261,7 @@ pub fn run() {
             commands::check_extra_reviews,
             commands::merge_extra_review,
             commands::drop_files,
+            commands::drop_copies,
             commands::paste_files,
             commands::start_drag_out,
             commands::create_shortcut_in,

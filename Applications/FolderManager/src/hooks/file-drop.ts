@@ -1,7 +1,9 @@
 // Files dragged in from Explorer: highlight the folder under the pointer and hand the drop to the backend.
+import * as api from "../services/ipc/api";
 import { dropFiles } from "./ops";
-import { announceDrop, DROP_TARGET, folderMoveActive } from "./folder-move";
-import { setStatus } from "../components/organisms/bars/status-line";
+import { announceDrop, DROP_TARGET, folderMoveActive, moveDragged } from "./folder-move";
+import { reportError, setStatus } from "../components/organisms/bars/status-line";
+import { findNode, state } from "../services/store/state";
 import type { DragDropEvent } from "@tauri-apps/api/webview";
 import { takesFiles } from "../services/store/system-folders";
 import { batch } from "./automations/batch";
@@ -51,5 +53,36 @@ export function handleFileDrag(e: DragDropEvent): void {
   if (key === undefined) return setStatus("warning", "Drop onto a folder");
   // The storage root has the empty key; "".split("/") would be [""], so it maps to an empty target for the backend to refuse.
   const target = key === "" ? [] : key.split("/");
-  void dropFiles(target, e.paths).then(() => announceDrop(target, e.paths.length, null));
+  void dropFrom(target, e.paths);
+}
+
+// Explorer can hand back folders the storage already holds; moved, they go through the in-app move so their record follows them.
+async function dropFrom(target: string[], paths: string[]): Promise<void> {
+  const inside = await storageFolders(paths);
+  const rest = paths.filter((p) => !inside.has(p));
+  if (inside.size > 0) await moveDragged([...inside.values()], target, false);
+  if (rest.length > 0) await dropFiles(target, rest).then(() => announceDrop(target, rest.length, null));
+}
+
+// A Ctrl drop stays a copy, which drop_files already makes, so only a plain drop is taken over.
+async function storageFolders(paths: string[]): Promise<Map<string, string[]>> {
+  const found = new Map<string, string[]>();
+  const root = (state.tree?.root ?? "").replace(/\//g, "\\").replace(/\\+$/, "");
+  if (!root) return found;
+  const prefix = `${root.toLowerCase()}\\`;
+  for (const p of paths) {
+    const path = p.replace(/\//g, "\\");
+    if (!path.toLowerCase().startsWith(prefix)) continue;
+    const parts = path.slice(prefix.length).split("\\").filter(Boolean);
+    const node = findNode(parts);
+    if (node && !node.file) found.set(p, parts);
+  }
+  if (found.size === 0) return found;
+  try {
+    if (await api.dropCopies()) found.clear();
+  } catch (e) {
+    reportError("warning", e, "Drop");
+    found.clear();
+  }
+  return found;
 }

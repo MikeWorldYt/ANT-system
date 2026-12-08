@@ -136,7 +136,7 @@ fn place_all(
     }
     // A worknode sits directly in the node it was dropped on, unlike files, which go to its review folder.
     let node_dir = resolve(root, target)?;
-    let boards = WorknodeDrop { root, dest_rel: target, dest: &node_dir, copy, recycle };
+    let boards = WorknodeDrop { root, dest_rel: target, dest: &node_dir, copy, inside: placement == Placement::MoveUntracked, recycle };
     for src in folders {
         match boards.place(&mut data, src, replace.contains(src), &mut journal) {
             Ok(Worknode::Placed(name, note)) => {

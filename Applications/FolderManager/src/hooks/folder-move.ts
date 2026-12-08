@@ -54,9 +54,8 @@ export async function moveDragged(sources: string[][], target: string[], copy: b
     });
   // Plain folders have no record to move, so they travel like files, straight on disk.
   const files = nodes.filter(({ node }) => node.file || isPlain(node)).map(({ parts }) => parts);
-  // A folder dropped on a review folder lands in its owner, so a drop where it already sits is a cancel, not an error.
-  const folderTarget = findNode(target)?.nodeType?.base === "REV" ? target.slice(0, -1) : target;
-  const folders = nodes.filter(({ node, parts }) => !node.file && !isPlain(node) && (copy || keyOf(parts.slice(0, -1)) !== keyOf(folderTarget)));
+  // A drop on the folder it already sits in is a cancel, not an error.
+  const folders = nodes.filter(({ node, parts }) => !node.file && !isPlain(node) && (copy || keyOf(parts.slice(0, -1)) !== keyOf(target)));
   if (files.length > 0) await moveFiles(files, target, copy);
   if (folders.length > 0) await moveFolders(folders.map(({ parts }) => parts), target, copy);
   if (files.length > 0 || external.length > 0) announceDrop(target, files.length + external.length, files[0]?.slice(0, -1) ?? (external.length > 0 ? (sources.find(inSystem)?.slice(0, 1) ?? null) : null));
