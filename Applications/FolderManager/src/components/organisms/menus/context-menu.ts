@@ -15,7 +15,7 @@ import { copyPath, openFolder, openInApp, openInSplit } from "../../../hooks/pat
 import { showProperties } from "../../../hooks/properties";
 import { isSelected, keyOf, selectedNodes, startEdit, state, virtualRoot } from "../../../services/store/state";
 import { menuItems, runMenuItem } from "../../../extensions/host";
-import { autoDismiss, menuIcon, focusInitial, closingItem, menuItem, place, rove, separator, submenu, type Submenu } from "../../molecules/menu";
+import { autoDismiss, menuIcon, focusInitial, closingItem, menuItem, place, quickRow, rove, roveRow, separator, submenu, type Submenu } from "../../molecules/menu";
 import { boardMenu, type MenuParts } from "./board-menu";
 import { nativeBackgroundMenu } from "./native-menu";
 import { folderFlagItems } from "./folder-flags";
@@ -102,16 +102,19 @@ function downloadsMenu(nodes: TreeNode[], close: (restore?: boolean) => void): M
     void removeDownloads(nodes);
   }, "ctx-item danger");
   del.prepend(guiIcon("trash"));
-  if (!one) return { items: [copy, cut, del], subs: [], content: [copy, cut, separator(), del] };
+  copy.prepend(guiIcon("duplicate"));
+  cut.prepend(guiIcon("cut"));
+  if (!one) return { items: [], subs: [], content: [], quick: [cut, copy, del] };
   const open = action(one.file ? "Open" : "Open folder location", one.actions.open, () => void openFolder(one));
   const copyPathItem = action("Copy path", one.actions.copyPath, () => void copyPath(one));
   const rename = menuItem("Rename", "menuitem", one.actions.rename, () => {
     close(false);
     startEdit(one.relParts);
   });
+  rename.prepend(guiIcon("pencil"));
   const locate = one.file ? [revealItem(one, action)] : [];
   const properties = action("Properties", true, () => showProperties(one));
-  return { items: [open, ...locate, copyPathItem, copy, cut, rename, del, properties], subs: [], content: [open, ...locate, copyPathItem, separator(), copy, cut, rename, separator(), del, separator(), properties] };
+  return { items: [open, ...locate, copyPathItem, properties], subs: [], content: [open, ...locate, copyPathItem, separator(), properties], quick: [cut, copy, rename, del] };
 }
 
 // Shows the file in the system explorer with it selected inside its folder.
@@ -148,7 +151,8 @@ function nodeMenu(node: TreeNode, close: (restore?: boolean) => void): MenuParts
   const properties = action("Properties", true, () => showProperties(node));
   // A review link only opens its owner folder, so the actions that change the folder do not apply.
   if (node.linked) {
-    return { items: [open, copyPathItem, favorite, ...hideItems, copy, properties], subs: [], content: [open, copyPathItem, favorite, ...hideItems, separator(), copy, separator(), properties] };
+    copy.prepend(guiIcon("duplicate"));
+    return { items: [open, copyPathItem, favorite, ...hideItems, properties], subs: [], content: [open, copyPathItem, favorite, ...hideItems, separator(), properties], quick: [copy] };
   }
   const shortcut = action("Create shortcut", true, () => void createShortcut(node));
   for (const [item, icon] of [[rename, "pencil"], [copy, "duplicate"], [cut, "cut"], [shortcut, "link"]] as const) item.prepend(guiIcon(icon));
@@ -195,9 +199,10 @@ function nodeMenu(node: TreeNode, close: (restore?: boolean) => void): MenuParts
   if (node.file) {
     const revealFile = revealItem(node, action);
     return {
-      items: [open, revealFile, copyPathItem, rename, copy, cut, shortcut, del, properties],
+      items: [open, revealFile, copyPathItem, shortcut, properties],
       subs: [],
-      content: [open, revealFile, copyPathItem, separator(), rename, copy, cut, shortcut, separator(), del, separator(), properties],
+      content: [open, revealFile, copyPathItem, separator(), shortcut, separator(), properties],
+      quick: [cut, copy, rename, del],
     };
   }
 
@@ -206,21 +211,21 @@ function nodeMenu(node: TreeNode, close: (restore?: boolean) => void): MenuParts
   );
 
   return {
-    items: [openHere, open, openIn.trigger, copyPathItem, favorite, ...importantItems, ...hideItems, rename, copy, cut, ...shareItems, ...subs.map((s) => s.trigger), ...fileItems, hideElement, del, ...extras, properties],
+    items: [openHere, open, openIn.trigger, copyPathItem, favorite, ...importantItems, ...hideItems, ...shareItems, ...subs.map((s) => s.trigger), ...fileItems, hideElement, ...extras, properties],
     subs: [openIn, ...subs],
     content: [
       openHere, open, openIn.element, copyPathItem, favorite, ...importantItems, ...hideItems, separator(),
-      rename, copy, cut, ...shareItems, separator(),
+      ...(shareItems.length > 0 ? [...shareItems, separator()] : []),
       ...subs.map((s) => s.element), ...fileItems, separator(),
-      hideElement, del, ...(extras.length > 0 ? [separator(), ...extras] : []), separator(), properties,
+      hideElement, ...(extras.length > 0 ? [separator(), ...extras] : []), separator(), properties,
     ],
+    quick: [cut, copy, rename, del],
   };
 }
 
 // Owners come from the index asynchronously, so the flyout fills in after the menu is shown.
 function ownerSubmenu(nodes: TreeNode[], close: () => void, enabled: boolean): Submenu {
   const sub = submenu("Change owner", [], enabled);
-  const flyout = sub.element.querySelector(".ctx-flyout");
   suggestSearch("owner", "")
     .then((owners) => {
       const items = owners.map((o) =>
@@ -230,7 +235,7 @@ function ownerSubmenu(nodes: TreeNode[], close: () => void, enabled: boolean): S
         }, "ctx-item", nodes.every((n) => ownerOf(n) === o.value)),
       );
       sub.choices.push(...items);
-      flyout?.append(...items);
+      sub.flyout.append(...items);
     })
     .catch((e: unknown) => reportError("warning", e));
   return sub;
@@ -274,16 +279,18 @@ function selectionMenu(nodes: TreeNode[], close: (restore?: boolean) => void): M
     void removeMany(nodes);
   }, "ctx-item danger");
   del.prepend(guiIcon("trash"));
+  copy.prepend(guiIcon("duplicate"));
+  cut.prepend(guiIcon("cut"));
   const subItems = wkb.subs.map((s) => s.trigger);
   return {
-    items: [favorite, ...wkb.items, copy, cut, ...subItems, hideElement, del],
+    items: [favorite, ...wkb.items, ...subItems, hideElement],
     subs: wkb.subs,
     content: [
       favorite, ...wkb.items, separator(),
-      copy, cut, separator(),
       ...(wkb.subs.length > 0 ? [...wkb.subs.map((s) => s.element), separator()] : []),
-      hideElement, del,
+      hideElement,
     ],
+    quick: [cut, copy, del],
   };
 }
 
@@ -304,28 +311,39 @@ export function openMenuWith(build: (close: (restore?: boolean) => void) => Menu
   dismissOpen?.();
   // The item a right-click marked keeps its outline only while its own menu is open.
   const marked = [...document.querySelectorAll(".menu-target")];
-  const { items, subs, content } = build(close);
+  const { items, subs, content, quick = [] } = build(close);
   for (const item of [...items, ...subs.flatMap((s) => s.choices)]) {
     const keys = subs.some((s) => s.trigger === item) ? [] : menuKeys(item.textContent?.trim() ?? "");
     if (keys.length > 0) item.append(el("span", { class: "app-tooltip-keys ctx-keys", "aria-hidden": "true" }, ...keys.map((k) => el("kbd", {}, k))));
   }
-  const closeSubs = () => subs.filter((s) => !s.element.contains(document.activeElement)).forEach((s) => s.close());
-  items.forEach((item) => item.addEventListener("mouseenter", closeSubs));
+  const flyouts = subs.map((s) => s.flyout);
+  flyouts.forEach((f) => f.classList.add("ctx-glass"));
+  const inMenu = (t: Node | null) => t !== null && (menu.contains(t) || flyouts.some((f) => f.contains(t)));
+  const closeSubs = () => subs.filter((s) => !s.element.contains(document.activeElement) && !s.flyout.contains(document.activeElement)).forEach((s) => s.close());
+  // Crossing from the menu into a flyout, now a sibling, must not count as leaving.
+  const leave = (ev: MouseEvent) => {
+    if (!inMenu(ev.relatedTarget as Node | null)) closeSubs();
+  };
+  [...quick, ...items].forEach((item) => item.addEventListener("mouseenter", closeSubs));
   subs.forEach((s) => s.trigger.addEventListener("mouseenter", s.open));
-  const menu = el("div", { class: "ctx-menu ctx-node", role: "menu", "aria-label": label }, ...content);
-  menu.addEventListener("mouseleave", closeSubs);
+  const menu = el("div", { class: "ctx-menu ctx-node ctx-glass", role: "menu", "aria-label": label }, ...(quick.length > 0 ? [quickRow(quick)] : []), ...content);
+  [menu, ...flyouts].forEach((m) => m.addEventListener("mouseleave", leave));
+  // Up and Down treat the quick row as one stop, the button last focused there.
+  let rowStop = quick[0];
+  quick.forEach((q) => q.addEventListener("focus", () => (rowStop = q)));
 
   function close(restore = true): void {
     popOut(menu);
+    flyouts.forEach((f) => (f.hidden ? f.remove() : popOut(f)));
     marked.forEach((t) => t.classList.remove("menu-target"));
     stopWatching();
     dismissOpen = null;
     if (restore) restoreFocus();
   }
 
-  menu.addEventListener("keydown", (ev) => {
+  const onKey = (ev: KeyboardEvent) => {
     if (ev.key !== "Tab") {
-      const inside = subs.find((s) => s.element.contains(document.activeElement) && document.activeElement !== s.trigger);
+      const inside = subs.find((s) => s.flyout.contains(document.activeElement));
       if (inside) {
         inside.onKey(ev);
         return;
@@ -334,19 +352,20 @@ export function openMenuWith(build: (close: (restore?: boolean) => void) => Menu
       if (current && (ev.key === "ArrowRight" || ev.key === "Enter" || ev.key === " ")) {
         current.open();
         focusInitial(current.choices);
-      } else if (ev.key !== "Escape" && !rove(items, ev)) return;
+      } else if (ev.key !== "Escape" && !roveRow(quick, ev) && !rove(rowStop ? [rowStop, ...items] : items, ev)) return;
     }
     if (ev.key === "Tab" || ev.key === "Escape") close();
     ev.preventDefault();
     ev.stopPropagation();
-  });
+  };
+  [menu, ...flyouts].forEach((m) => m.addEventListener("keydown", onKey));
 
-  document.body.append(menu);
+  document.body.append(menu, ...flyouts);
   place(menu, x, y);
   popIn(menu, x, y);
-  const stopWatching = autoDismiss((t) => menu.contains(t), close, true);
+  const stopWatching = autoDismiss(inMenu, close, true);
   dismissOpen = () => close(false);
-  items[0]?.focus();
+  (items[0] ?? quick[0])?.focus();
 }
 
 // The navigation pane only moves around, so its menu offers where to open a folder, never changes to it.

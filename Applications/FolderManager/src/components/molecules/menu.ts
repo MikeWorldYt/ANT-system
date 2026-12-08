@@ -44,6 +44,21 @@ export function rove(items: HTMLElement[], ev: KeyboardEvent): boolean {
   return true;
 }
 
+export function roveRow(items: HTMLElement[], ev: KeyboardEvent): boolean {
+  const i = items.indexOf(document.activeElement as HTMLElement);
+  const step = ev.key === "ArrowRight" ? 1 : ev.key === "ArrowLeft" ? -1 : 0;
+  if (i < 0 || step === 0) return false;
+  items[(i + step + items.length) % items.length]?.focus();
+  ev.preventDefault();
+  return true;
+}
+
+// The everyday actions sit as icons in one row above the list, as in Windows 11; the tooltip names each with its shortcut.
+export function quickRow(items: HTMLButtonElement[]): HTMLElement {
+  for (const b of items) if (!b.hasAttribute("title")) b.dataset.tip = b.textContent?.trim() ?? "";
+  return el("div", { class: "ctx-quick", role: "group", "aria-label": "Quick actions" }, ...items);
+}
+
 export const focusInitial = (items: HTMLElement[]) => (items.find((b) => b.getAttribute("aria-checked") === "true") ?? items[0])?.focus();
 
 // A window pushed past the screen's work area hides its lower part, so a menu only counts the part the user can see.
@@ -86,11 +101,14 @@ export function autoDismiss(inside: (target: Node) => boolean, dismiss: (restore
 export interface Submenu {
   element: HTMLElement;
   trigger: HTMLButtonElement;
+  flyout: HTMLElement;
   choices: HTMLButtonElement[];
   open(): void;
   close(): void;
   onKey(ev: KeyboardEvent): void;
 }
+
+let flyoutCount = 0;
 
 // A trigger row that opens its choices in a flyout beside it, so long option lists stay out of the main menu.
 export function submenu(label: string, choices: HTMLButtonElement[], enabled: boolean): Submenu {
@@ -98,9 +116,11 @@ export function submenu(label: string, choices: HTMLButtonElement[], enabled: bo
   trigger.setAttribute("aria-haspopup", "menu");
   trigger.setAttribute("aria-expanded", "false");
   trigger.append(guiIcon("chevronRight"));
-  const flyout = el("div", { class: "ctx-menu ctx-flyout", role: "menu", "aria-label": label }, ...choices);
+  const flyout = el("div", { id: `ctx-flyout-${++flyoutCount}`, class: "ctx-menu ctx-flyout", role: "menu", "aria-label": label }, ...choices);
   flyout.hidden = true;
-  const element = el("div", { class: "ctx-sub" }, trigger, flyout);
+  // The flyout is placed beside the menu, not inside it, so a blurred menu neither clips nor offsets it; aria-owns keeps the tree.
+  const element = el("div", { class: "ctx-sub", "aria-owns": flyout.id }, trigger);
+  trigger.setAttribute("aria-controls", flyout.id);
 
   function open(): void {
     if (!enabled) return;
@@ -122,7 +142,7 @@ export function submenu(label: string, choices: HTMLButtonElement[], enabled: bo
     ev.preventDefault();
     ev.stopPropagation();
   }
-  return { element, trigger, choices, open, close, onKey };
+  return { element, trigger, flyout, choices, open, close, onKey };
 }
 
 // Shows a popup that belongs to its anchor; the returned close runs once, and an outside press or a resize also calls it.

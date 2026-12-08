@@ -15,6 +15,7 @@ export interface MenuParts {
   items: HTMLButtonElement[];
   subs: Submenu[];
   content: HTMLElement[];
+  quick?: HTMLButtonElement[];
 }
 
 // The folder's contents are sorted under its own key, not under the column its row stands in.

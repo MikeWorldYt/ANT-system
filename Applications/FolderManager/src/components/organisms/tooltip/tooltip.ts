@@ -75,7 +75,8 @@ function place(target: HTMLElement): void {
 function show(target: HTMLElement): void {
   const text = textOf(target);
   if (!text || !target.isConnected) return;
-  const keys = keysFor(text);
+  // Menu buttons go by the menu's own shortcut list, so the quick row's icons show Ctrl+C and the like.
+  const keys = target.closest(".ctx-menu") ? menuKeys(text) : keysFor(text);
   tip.replaceChildren(el("span", { class: "app-tooltip-text" }, text), ...(keys.length > 0 ? [el("span", { class: "app-tooltip-keys" }, ...keys.map((k) => el("kbd", {}, k)))] : []));
   tip.classList.add("shown");
   place(target);

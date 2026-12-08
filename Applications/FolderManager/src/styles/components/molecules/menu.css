@@ -5,7 +5,15 @@
   box-shadow: var(--elev-2);
 }
 .see-through .ctx-menu { background: color-mix(in srgb, var(--input-bg) var(--overlay-a), transparent); backdrop-filter: blur(12px); }
-.ctx-node, .ctx-node .ctx-flyout { border-radius: var(--radius-sm); }
+/* Context menus and their flyouts take the modals' glass; dropdowns and pickers stay solid. Flyouts are siblings, so the blur neither clips nor offsets them. */
+.ctx-menu.ctx-glass { background: color-mix(in srgb, var(--input-bg) var(--dialog-a), transparent); backdrop-filter: blur(12px); border-radius: var(--radius-sm); }
+.ctx-quick { display: flex; gap: 2px; padding: 0 4px 4px; }
+.ctx-quick:not(:last-child) { margin-bottom: 3px; border-bottom: 1px solid var(--border); }
+.ctx-quick > .ctx-item {
+  display: flex; flex: 1 1 0; flex-direction: column; align-items: center; gap: 3px; min-width: max-content;
+  padding: 6px 6px 4px; border-radius: var(--radius-xs); font-size: var(--fs-caption); text-align: center;
+}
+.ctx-quick > .ctx-item > .gui-icon { width: 18px; height: 18px; }
 /* Room on the left of the node menu for an icon, kept free on rows without one so the labels line up. */
 .ctx-node > .ctx-item, .ctx-node > .ctx-sub > .ctx-item { padding-left: 34px; }
 .ctx-node > .ctx-item > .gui-icon { position: absolute; left: 10px; top: 50%; width: 16px; height: 16px; transform: translateY(-50%); }
