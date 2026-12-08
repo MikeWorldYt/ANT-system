@@ -3,9 +3,9 @@ import { el } from "../../../dom";
 import { cancelButton, dialogButton } from "../../../atoms/button";
 import { checkbox } from "../../../atoms/checkbox";
 import { openDialog } from "../dialog-shell";
-import { readPref, savePref } from "../../../../services/store/prefs";
+import { readPref, savePref, WARNING_SKIPS } from "../../../../services/store/prefs";
 
-const SKIP_KEY = "fm.automationWarningSkipped";
+const SKIP_KEY = WARNING_SKIPS.automation;
 
 export async function confirmAutomation(): Promise<boolean> {
   if (readPref(SKIP_KEY) === "1") return true;

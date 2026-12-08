@@ -4,6 +4,7 @@ import { checkbox } from "../../atoms/checkbox";
 import { textButton } from "../../atoms/button";
 import { guiIcon } from "../../atoms/gui-icons";
 import { confirmAutomation } from "../dialogs/action-dialog/automation-warning";
+import { confirmRun } from "../dialogs/action-dialog/run-warning";
 import { AUTOMATIONS, autoKinds, batch, closeBatch, labelsOf, openBatchFrom, replanBatch, runBatch, savePicks, setAuto } from "../../../hooks/automations/batch";
 import { isDownloads, reviewScope, type ReviewScope } from "../../../hooks/automations/scope/review-scope";
 import { iconButton } from "../../atoms/icon-button";
@@ -58,8 +59,11 @@ export function createReviewAutomations(): { element: HTMLElement; render(): voi
     savePicks(picks());
     void openBatchFrom(scope);
   });
+  enter.title = "Open batch";
   // A run can take a while across drives, so the button says it is working until the files are moved.
-  const run = action("Run now", "play", () => {
+  const run = action("Run now", "play", () => void runNow());
+  async function runNow(): Promise<void> {
+    if (!(await confirmRun())) return;
     const label = run.querySelector(".side-action-label");
     if (label) label.textContent = "Running…";
     run.disabled = true;
@@ -69,7 +73,7 @@ export function createReviewAutomations(): { element: HTMLElement; render(): voi
       run.disabled = false;
       run.classList.remove("running");
     });
-  });
+  }
   // Unlike Run now, this keeps the ticked automations running on every file that lands later.
   const runAuto = action("Run automatically", "play", () => void startAuto());
   runAuto.classList.add("automation-run-auto");

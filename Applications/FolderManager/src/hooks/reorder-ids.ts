@@ -3,7 +3,7 @@ import * as api from "../services/ipc/api";
 import { warningConfirmDialog } from "../components/organisms/dialogs/info-dialog/info-dialog";
 import { checkbox } from "../components/atoms/checkbox";
 import { el } from "../components/dom";
-import { readPref, savePref } from "../services/store/prefs";
+import { readPref, savePref, WARNING_SKIPS } from "../services/store/prefs";
 import { reorderDialog } from "../components/organisms/dialogs/action-dialog/reorder-dialog";
 import { reportError, setStatus } from "../components/organisms/bars/status-line";
 import { reorderChildren } from "./ops";
@@ -12,7 +12,7 @@ import { isTracked } from "../services/store/id-order";
 import { inSystem, type ReorderPlan, type TreeNode } from "../services/ipc/types";
 
 const WARNING = "Renaming the ids changes these folders' paths. Shortcuts, links or programs using the old paths will stop working.";
-const SKIP_PREF = "fm.reorderWarningSkip";
+const SKIP_PREF = WARNING_SKIPS.reorder;
 
 // The backend marks the slot nodes a move may swap; those are the nodes a reorder renumbers.
 const numbered = (nodes: TreeNode[]): number => nodes.filter((n) => n.actions.moveUp || n.actions.moveDown).length;

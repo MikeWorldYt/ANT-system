@@ -1,6 +1,7 @@
 // User operations: call the backend, patch or replace the tree, report errors in the status line.
 import { noteDeleted, noteFileMoves, noteFolderMoves } from "./undo";
 import * as api from "../services/ipc/api";
+import { showWarningsAgain } from "../services/store/prefs";
 import { choiceDialog, warningConfirmDialog } from "../components/organisms/dialogs/info-dialog/info-dialog";
 import { hideScopeDialog } from "../components/organisms/dialogs/info-dialog/hide-scope-dialog";
 import { el } from "../components/dom";
@@ -264,6 +265,7 @@ export const resetPreferences = () =>
   run(async () => {
     const wasLogging = state.settings.debugLogging;
     await api.resetSettings();
+    showWarningsAgain();
     applySettings({});
     if (wasLogging) await api.stopDebugLog();
     await reload();

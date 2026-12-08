@@ -64,7 +64,7 @@ export const advancedPage: SettingsPage = {
         buttonControl(
           "Reset",
           async () => {
-            if (!(await confirmDialog("Reset preferences", "Every setting in this window goes back to its default. Your Worknodes are not touched.", "Reset"))) return;
+            if (!(await confirmDialog("Reset preferences", "Every setting in this window goes back to its default, and the warnings you chose not to see again come back. Your Worknodes are not touched.", "Reset"))) return;
             if (await resetPreferences()) ctx.refresh();
           },
           "danger",
