@@ -3,7 +3,7 @@ use std::fs;
 
 use proptest::prelude::*;
 
-use super::{plan, Picks, PlannedFile};
+use super::{apply, plan, Picks, PlannedFile};
 use crate::infra::fs_safe::validate_component;
 use crate::test_support::{rel, TempDir};
 
@@ -208,6 +208,54 @@ fn an_entry_affix_wins_over_the_dictionary_one() {
 "));
     let rows = run(&dir, &[], Picks { group: true, ..Picks::default() });
     assert_eq!(names(&rows), [("loose.png", "X_loose.png"), ("sensei-a.png", "X_a_fan.png")]);
+}
+
+const REVIEW: &[&str] = &["100.WORK", "98.Rev"];
+
+fn sorted_batch(tag: &str) -> (TempDir, Vec<PlannedFile>) {
+    let dir = crate::test_support::work(tag);
+    for f in ["Alpha Beta Gamma v1.pdf", "Alpha Beta Gamma v2.pdf", "Delta Sigma Omega v1.pdf", "Delta Sigma Omega v2.pdf"] {
+        fs::write(dir.path().join("100.WORK/98.Rev").join(f), "x").unwrap();
+    }
+    let rows = plan(dir.path(), &rel(REVIEW), &[], Picks { sort: true, ..Picks::default() }).unwrap();
+    assert!(rows.len() == 4 && rows.iter().all(|r| r.project.is_some()) && rows[0].project != rows[2].project, "{rows:?}");
+    (dir, rows)
+}
+
+#[test]
+fn projects_renamed_to_one_name_keep_every_file_and_can_be_undone() {
+    let (dir, mut rows) = sorted_batch("plan-rename");
+    let review = dir.path().join("100.WORK/98.Rev");
+    for bad in ["Trip", "PJ_", "PJ_a/b"] {
+        rows[0].project_name = Some(bad.to_string());
+        assert!(apply(dir.path(), &rel(REVIEW), &rows).is_err(), "{bad}");
+    }
+    rows.iter_mut().for_each(|r| r.project_name = Some("PJ_My trip".to_string()));
+    assert_eq!(apply(dir.path(), &rel(REVIEW), &rows).unwrap(), 4);
+    assert!(review.join("PJ_My trip/Alpha Beta Gamma v1.pdf").is_file() && review.join("PJ_My trip-2/Delta Sigma Omega v2.pdf").is_file());
+    crate::services::mutations::undo_project_sort(dir.path()).unwrap();
+    assert!(rows.iter().all(|r| review.join(&r.file).is_file()) && !review.join("PJ_My trip").exists());
+}
+
+#[test]
+fn a_project_sent_elsewhere_makes_one_worknode_and_a_refused_parent_moves_nothing() {
+    let (dir, mut rows) = sorted_batch("plan-send");
+    let send = |rows: &mut [PlannedFile], parent: &[&str]| {
+        for r in rows.iter_mut().take(2) {
+            r.folder = Some("elsewhere".to_string());
+            r.target = Some([rel(parent), rel(&["PJ.*_My trip"])].concat());
+            r.create = true;
+        }
+    };
+    send(&mut rows, REVIEW);
+    assert!(apply(dir.path(), &rel(REVIEW), &rows).is_err());
+    assert!(rows.iter().all(|r| dir.path().join("100.WORK/98.Rev").join(&r.file).is_file()));
+    send(&mut rows, &["100.WORK", "02.B"]);
+    assert_eq!(apply(dir.path(), &rel(REVIEW), &rows).unwrap(), 4);
+    for r in &rows[..2] {
+        assert!(dir.path().join("100.WORK/02.B/PJ.001_My-trip").join(&r.file).is_file());
+    }
+    assert!(dir.path().join("100.WORK/98.Rev").join(rows[2].project.as_ref().unwrap()).join(&rows[2].file).is_file());
 }
 
 #[test]

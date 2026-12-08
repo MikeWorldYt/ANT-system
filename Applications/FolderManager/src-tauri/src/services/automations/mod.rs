@@ -9,6 +9,7 @@ pub mod pins;
 pub mod dictionary_lint;
 mod plan;
 pub mod reduce_name;
+pub mod rename_entry;
 #[cfg(test)]
 mod dict_tests;
 #[cfg(test)]

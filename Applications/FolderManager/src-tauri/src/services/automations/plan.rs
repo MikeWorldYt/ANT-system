@@ -1,5 +1,5 @@
 // The dry run of a review folder's automations, and the run of the rows the user kept from it.
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -7,10 +7,12 @@ use serde::{Deserialize, Serialize};
 use super::dict_match::{classify, cut_globals, renamed};
 use super::dictionary;
 use super::reduce_name::{affixed, dated_name, new_name, unbracketed_name, undated_name, unique_name};
-use crate::domain::error::R;
+use crate::domain::error::{FmError, R};
+use crate::domain::names::untracked_parts;
 use crate::domain::project_group::{self, Tier};
 use crate::infra::fs_safe::{dir_entries, join_rel, validate_component};
 use crate::services::mutations::{self, ProjectPlan};
+use crate::services::tree::tree_store;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,6 +34,17 @@ pub struct PlannedFile {
     // The dictionary heading that placed the file, so a drop on its group can pin more files to it.
     #[serde(default)]
     pub entry: Option<String>,
+    // The name the user gave the project's folder; `project` stays as planned, since it finds the owner and date.
+    #[serde(default)]
+    pub project_name: Option<String>,
+}
+
+impl PlannedFile {
+    // The folder the project sort makes for the file; a destination wins over it.
+    pub(super) fn sorted_into(&self) -> Option<&str> {
+        let project = self.project.as_deref().filter(|_| self.folder.is_none() && self.target.is_none())?;
+        Some(self.project_name.as_deref().unwrap_or(project))
+    }
 }
 
 fn folder_files(root: &Path, folder: &[String]) -> R<Vec<String>> {
@@ -120,7 +133,7 @@ pub(super) fn plan_with(root: &Path, folder: &[String], only: &[String], picks: 
                 name = unique_name(&wanted, &taken);
                 taken.insert(name.to_lowercase());
             }
-            PlannedFile { file: file.clone(), name, project: None, sure: false, folder: None, target: None, create: false, entry: None }
+            PlannedFile { file: file.clone(), name, project: None, sure: false, folder: None, target: None, create: false, entry: None, project_name: None }
         })
         .collect();
     if picks.group {
@@ -215,7 +228,30 @@ fn send_to_node(root: &Path, folder: &[String], row: &PlannedFile, made: &mut Ha
     Ok(())
 }
 
+// A refused destination stops the run while every file is still in its place.
+pub(super) fn check_targets(root: &Path, rows: &[PlannedFile]) -> R<()> {
+    let targets: BTreeSet<(&Vec<String>, bool)> = rows.iter().filter_map(|r| r.target.as_ref().map(|t| (t, r.create))).collect();
+    if targets.is_empty() {
+        return Ok(());
+    }
+    let data = tree_store::load(root)?;
+    targets.into_iter().try_for_each(|(target, create)| super::node_path::check(root, &data, target, create).map(|_| ()))
+}
+
+fn check_projects(rows: &[PlannedFile]) -> R<()> {
+    for row in rows {
+        let Some(name) = row.sorted_into() else { continue };
+        validate_component(name)?;
+        if untracked_parts(name).is_none_or(|(_, title)| row.project_name.is_some() && title.trim().is_empty()) {
+            return Err(FmError::InvalidName { name: name.to_string(), reason: "a project in a review folder is named like PJ_Title".to_string() });
+        }
+    }
+    Ok(())
+}
+
 pub fn apply(root: &Path, folder: &[String], rows: &[PlannedFile]) -> R<usize> {
+    check_projects(rows)?;
+    check_targets(root, rows)?;
     let mut changed = 0;
     let moves: Vec<(String, String, String)> = rows.iter().filter(|r| r.target.is_none()).filter_map(|r| r.folder.clone().map(|sub| (r.file.clone(), sub, r.name.clone()))).collect();
     if !moves.is_empty() {
@@ -227,27 +263,30 @@ pub fn apply(root: &Path, folder: &[String], rows: &[PlannedFile]) -> R<usize> {
         send_to_node(root, folder, row, &mut made)?;
         changed += 1;
     }
-    for row in rows.iter().filter(|r| r.folder.is_none() && r.name != r.file) {
+    for row in rows.iter().filter(|r| r.folder.is_none() && r.target.is_none() && r.name != r.file) {
         mutations::rename_file(root, &[folder, std::slice::from_ref(&row.file)].concat(), &row.name)?;
         changed += 1;
     }
-    let mut picked: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    let mut picked: BTreeMap<(&str, &str), Vec<String>> = BTreeMap::new();
     for row in rows {
-        if let (Some(project), None) = (&row.project, &row.folder) {
-            picked.entry(project).or_default().push(row.name.clone());
+        if let (Some(project), Some(name)) = (row.project.as_deref(), row.sorted_into()) {
+            picked.entry((project, name)).or_default().push(row.name.clone());
         }
     }
     if picked.is_empty() {
         return Ok(changed);
     }
     // Owner and date come from the grouping of the folder as it now reads, after the renames.
-    let plans: Vec<ProjectPlan> = mutations::preview_project_groups(root, folder)?
+    let groups = mutations::preview_project_groups(root, folder)?;
+    let plans: Vec<ProjectPlan> = picked
         .into_iter()
-        .filter_map(|g| picked.remove(g.name.as_str()).map(|files| ProjectPlan { name: g.name, files, owner: g.owner, created: g.created }))
+        .map(|((project, name), files)| {
+            // Files sent elsewhere by this run can change how the rest groups, so a title that is gone falls back to the group its first file is in now.
+            let group = groups.iter().find(|g| g.name == project).or_else(|| groups.iter().find(|g| g.files.contains(&files[0])));
+            ProjectPlan { name: name.to_string(), owner: group.and_then(|g| g.owner.clone()), created: group.and_then(|g| g.created.clone()), files }
+        })
         .collect();
     changed += plans.iter().map(|p| p.files.len()).sum::<usize>();
-    if !plans.is_empty() {
-        mutations::apply_project_groups(root, folder, &plans)?;
-    }
+    mutations::apply_project_groups(root, folder, &plans)?;
     Ok(changed)
 }

@@ -2,12 +2,15 @@
 use std::collections::HashMap;
 use std::path::Path;
 
+use serde_yaml::Mapping;
+
 use crate::domain::config::NewKind;
 use crate::domain::error::{FmError, R};
-use crate::domain::names::editable_part;
-use crate::infra::fs_safe::join_rel;
+use crate::domain::names::{editable_part, sanitize_train_case};
+use crate::infra::fs_safe::{join_rel, validate_component};
 use crate::infra::scan::list_tracked_subdirs;
 use crate::services::mutations;
+use crate::services::tree::tree_node::is_reserved;
 
 pub const ABS_PREFIX: &str = "@/";
 
@@ -50,6 +53,24 @@ pub fn segment_matches(folder: &str, segment: &str) -> bool {
         return glob(segment, folder) || glob(segment, &folder.replacen(". ", ".", 1));
     }
     folder.eq_ignore_ascii_case(segment) || key(editable_part(folder)) == key(segment)
+}
+
+// The folder a run made from this segment, whose title was cleaned ("*.My Notes" made "03.My-Notes") and has no id past the depth limit.
+fn made_from(folder: &str, segment: &str) -> bool {
+    let (kind, title) = new_folder(segment);
+    let cleaned = sanitize_train_case(&title);
+    if title.contains('*') || cleaned.is_empty() {
+        return false;
+    }
+    let head = segment.trim().strip_suffix(title.as_str()).unwrap_or_default();
+    segment_matches(folder, &format!("{head}{cleaned}")) || (kind == NewKind::Node && folder.to_lowercase() == cleaned.to_lowercase())
+}
+
+// A whole folder name wins over a title, so the path of "Notes" never ends in "01.Notes".
+fn find_child(dir: &Path, segment: &str) -> R<Option<String>> {
+    let names = list_tracked_subdirs(dir)?;
+    let find = |matches: &dyn Fn(&str) -> bool| names.iter().find(|n| matches(n.as_str())).cloned();
+    Ok(find(&|n| n == segment).or_else(|| find(&|n| segment_matches(n, segment))).or_else(|| find(&|n| made_from(n, segment))))
 }
 
 // What a missing segment creates: a tracker before the number (`PJ.*_Kestrel`, `PJ.006_Kestrel`) makes a worknode, anything else a node.
@@ -100,7 +121,7 @@ pub fn resolve_from(root: &Path, base: &[String], path: &str) -> R<Option<NodePa
     let segments: Vec<&str> = path.split('/').map(str::trim).filter(|s| !s.is_empty()).collect();
     let mut rel: Vec<String> = base.to_vec();
     for (i, segment) in segments.iter().enumerate() {
-        let found = list_tracked_subdirs(&join_rel(root, &rel))?.into_iter().find(|n| segment_matches(n, segment));
+        let found = find_child(&join_rel(root, &rel), segment)?;
         match found {
             Some(name) => rel.push(name),
             // A wildcard left in the title names no folder to make, so `REC.*` only reaches a support folder that already exists.
@@ -114,6 +135,33 @@ pub fn resolve_from(root: &Path, base: &[String], path: &str) -> R<Option<NodePa
     Ok((rel.len() > base.len()).then_some(NodePath { rel, create: false }))
 }
 
+// Asks for the refusals of the create and the drop before any file moves, and gives the folder the files would end in when it is known.
+pub fn check(root: &Path, data: &Mapping, target: &[String], create: bool) -> R<Option<Vec<String>>> {
+    if !create {
+        return mutations::landing(data, target);
+    }
+    let Some((last, parent)) = target.split_last().filter(|(_, parent)| !parent.is_empty()) else {
+        return Err(FmError::InvalidPath { rel_parts: target.to_vec(), reason: "a run creates no folder at the storage root".to_string() });
+    };
+    let at = mutations::locate(root, data, parent)?;
+    if at.ghost {
+        return Err(FmError::GhostNotAllowed { op: "add node".to_string() });
+    }
+    if let Some(existing) = find_child(&at.abs, last)? {
+        return mutations::landing(data, &[parent, std::slice::from_ref(&existing)].concat());
+    }
+    if is_reserved(&parent[..1]) {
+        return Err(FmError::Reserved { rel_parts: parent.to_vec() });
+    }
+    mutations::guard_frozen(parent, &at.node_type)?;
+    let title = sanitize_train_case(&new_folder(last).1);
+    if title.is_empty() {
+        return Err(FmError::InvalidName { name: last.clone(), reason: "name cannot be empty".to_string() });
+    }
+    validate_component(&format!("PJ.000_{title}"))?;
+    Ok(None)
+}
+
 // Creates the planned folder once per run, and reuses one that appeared since the dry run; `made` keeps what this run created.
 pub fn ensure(root: &Path, target: &[String], made: &mut HashMap<Vec<String>, Vec<String>>) -> R<Vec<String>> {
     if let Some(done) = made.get(target) {
@@ -121,7 +169,7 @@ pub fn ensure(root: &Path, target: &[String], made: &mut HashMap<Vec<String>, Ve
     }
     let (parent, last) = target.split_at(target.len().saturating_sub(1));
     let last = last.first().ok_or_else(|| FmError::Internal { message: "empty dictionary target".to_string() })?;
-    if let Some(existing) = list_tracked_subdirs(&join_rel(root, parent))?.into_iter().find(|n| segment_matches(n, last)) {
+    if let Some(existing) = find_child(&join_rel(root, parent), last)? {
         let rel = [parent, std::slice::from_ref(&existing)].concat();
         made.insert(target.to_vec(), rel.clone());
         return Ok(rel);
@@ -166,6 +214,33 @@ mod tests {
         assert_eq!(up.rel, vec!["100.WORK".to_string(), "02.B".to_string()]);
         assert!(resolve_relative(dir.path(), &base, "./Missing/Deeper").unwrap().is_none());
         assert!(resolve_relative(dir.path(), &[], "../x").unwrap().is_none());
+    }
+
+    #[test]
+    fn a_full_folder_name_resolves_and_wins_over_a_title() {
+        let dir = crate::test_support::work("node-path-full");
+        for d in ["400. WORK/01. My Notes", "100.WORK/01.Notes", "100.WORK/Notes"] {
+            dir.mkdir(d);
+        }
+        let found = resolve(dir.path(), "@/400. WORK/01. My Notes").unwrap().unwrap();
+        assert_eq!((found.rel, found.create), (vec!["400. WORK".to_string(), "01. My Notes".to_string()], false));
+        assert_eq!(resolve(dir.path(), "@/100.WORK/Notes").unwrap().unwrap().rel[1], "Notes");
+        let new = resolve(dir.path(), "@/400. WORK/*.Plans").unwrap().unwrap();
+        assert_eq!((new.rel, new.create), (vec!["400. WORK".to_string(), "*.Plans".to_string()], true));
+    }
+
+    #[test]
+    fn a_title_the_app_cleans_is_found_again_instead_of_made_twice() {
+        let dir = crate::test_support::work("node-path-clean");
+        for title in ["PJ.*_My  odd - (v1.2) ñ: title", "*.12.Angry_Men & co", "*.lab notes"] {
+            let heading = format!("@/100.WORK/02.B/{title}");
+            let planned = resolve(dir.path(), &heading).unwrap().unwrap();
+            assert!(planned.create, "{title}");
+            let made = ensure(dir.path(), &planned.rel, &mut HashMap::new()).unwrap();
+            let again = resolve(dir.path(), &heading).unwrap().unwrap();
+            assert_eq!((again.rel, again.create), (made, false), "{title}");
+        }
+        assert!(made_from("Lab-notes", "*.lab notes") && !made_from("Lab-notes", "PJ.*_lab notes") && !made_from("REC.x", "REC.*"));
     }
 
     #[test]

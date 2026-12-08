@@ -87,6 +87,7 @@ fn row() -> Value {
         "properties": {
             "file": { "type": "string" }, "name": { "type": "string" }, "project": { "type": ["string", "null"] }, "sure": { "type": "boolean" },
             "folder": { "type": ["string", "null"] }, "target": { "type": ["array", "null"], "items": { "type": "string" } }, "create": { "type": "boolean" },
+            "projectName": { "type": ["string", "null"], "description": "The folder name the user chose instead of `project`, which stays as planned; in a review folder it keeps the tracker, like PJ_Title" },
         },
         "required": ["file", "name"],
     })

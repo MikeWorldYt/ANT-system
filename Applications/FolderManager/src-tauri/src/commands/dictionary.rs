@@ -3,7 +3,7 @@ use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 use super::{log_failure, off_thread, run_locked, run_unlocked};
 use crate::domain::error::{FmError, R};
-use crate::services::automations::{dictionary, downloads};
+use crate::services::automations::{dictionary, downloads, rename_entry};
 use crate::services::automations::dictionary_lint::{lint, Issue};
 use crate::services::dictionary_ai;
 
@@ -56,6 +56,23 @@ pub async fn pin_dictionary_file(app: AppHandle, folder: Vec<String>, entry: Opt
         return Ok(());
     }
     run_locked(app, move |root| crate::services::automations::pins::pin_in_storage(root, &folder, entry.as_deref(), &file)).await
+}
+
+// Sends a batch group elsewhere by renaming the entry that places it, in the dictionary that holds it.
+#[tauri::command]
+pub async fn rename_dictionary_entry(app: AppHandle, folder: Vec<String>, entry: String, to: String) -> R<()> {
+    let in_downloads = super::downloads::below_downloads(&folder).is_some();
+    run_locked(app.clone(), move |root| if in_downloads { rename_entry::rename_in_downloads(root, &downloads::dictionary_path(), &entry, &to) } else { rename_entry::rename_in_storage(root, &folder, &entry, &to) }).await?;
+    if let Err(e) = app.emit("fm://downloads-dictionary", ()) {
+        eprintln!("Could not send fm://downloads-dictionary: {e}");
+    }
+    Ok(())
+}
+
+// A project group has no entry to refuse, so the batch asks before it keeps a destination picked for one.
+#[tauri::command]
+pub async fn check_batch_target(app: AppHandle, folder: Vec<String>, target: Vec<String>, create: bool) -> R<()> {
+    run_locked(app, move |root| rename_entry::check_target(root, &folder, &target, create)).await
 }
 
 #[tauri::command]

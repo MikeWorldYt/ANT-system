@@ -6,12 +6,21 @@ use crate::domain::config::DATA_FLAG;
 use crate::domain::error::{FmError, R};
 use crate::services::intake::{node_type, review_child};
 use crate::services::mutations::child_rel;
+use crate::services::tree::review_links::is_link_path;
 use crate::services::tree::tree_node::is_reserved;
-use crate::services::tree::tree_store::is_locked_type;
+use crate::services::tree::tree_store::{get_node, is_locked_type};
 
 // A plain node that keeps no files and has no review folder yet, which a drop on it makes first.
 pub(crate) fn lacks_review(rel: &[String], node: &Mapping) -> bool {
     type_base(node_type(node)) == "NODE" && !flags_in(node).iter().any(|f| f == DATA_FLAG) && review_child(rel, node).is_none()
+}
+
+// The folder a drop on `rel` would end in, or its refusal; None when only the drop itself can tell, after it syncs the tree.
+pub(crate) fn landing(data: &Mapping, rel: &[String]) -> R<Option<Vec<String>>> {
+    match get_node(data, rel) {
+        Some(node) if !is_link_path(rel) && !node_type(node).is_empty() && !lacks_review(rel, node) => destination(rel, node).map(Some),
+        _ => Ok(None),
+    }
 }
 
 pub(crate) fn destination(rel: &[String], node: &Mapping) -> R<Vec<String>> {

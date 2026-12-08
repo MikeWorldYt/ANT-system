@@ -2,12 +2,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::chain::ApplyOutcome;
 use super::dictionary::{compile, node_name, parse, parse_globals, render, Globals, DICTIONARY_FILE};
 use super::node_path;
-use super::plan::{plan_with, Picks, PlannedFile};
+use super::plan::{check_targets, plan_with, Picks, PlannedFile};
 use crate::domain::error::{FmError, R};
 use crate::infra::fs_safe::{io_err, resolve, validate_component, write_atomic};
 use crate::services::mutations;
@@ -86,15 +86,35 @@ fn send_to_node(storage: &Path, dir: &Path, row: &PlannedFile, target: &[String]
     Ok(outcome.placed.into_iter().next().map(|p| (p.folder, p.name)))
 }
 
-pub fn apply(storage: &Path, base: &Path, sub: &[String], rows: &[PlannedFile]) -> R<ApplyOutcome> {
-    let dir = resolve(base, sub)?;
-    let mut changed = 0;
-    let mut made = HashMap::new();
-    let mut landed: BTreeMap<Vec<String>, Vec<String>> = BTreeMap::new();
+fn subfolder(row: &PlannedFile) -> Option<&str> {
+    row.folder.as_deref().filter(|_| row.target.is_none()).or_else(|| row.sorted_into())
+}
+
+// Two groups given one name share its folder, so a name taken there is refused before any file moves.
+fn check_rows(dir: &Path, rows: &[PlannedFile]) -> R<()> {
+    let mut landing = HashSet::new();
     for row in rows {
         validate_component(&row.file)?;
         validate_component(&row.name)?;
         // A node target is a storage path, checked as parts when it is resolved; only a Downloads subfolder is one name.
+        let Some(folder) = subfolder(row) else { continue };
+        validate_component(folder)?;
+        let dest = Path::new(folder).join(&row.name);
+        if dir.join(&dest).exists() || !landing.insert(dest.to_string_lossy().to_lowercase()) {
+            return Err(FmError::AlreadyExists { name: format!("{folder}/{}", row.name) });
+        }
+    }
+    Ok(())
+}
+
+pub fn apply(storage: &Path, base: &Path, sub: &[String], rows: &[PlannedFile]) -> R<ApplyOutcome> {
+    let dir = resolve(base, sub)?;
+    check_rows(&dir, rows)?;
+    check_targets(storage, rows)?;
+    let mut changed = 0;
+    let mut made = HashMap::new();
+    let mut landed: BTreeMap<Vec<String>, Vec<String>> = BTreeMap::new();
+    for row in rows {
         if let Some(target) = &row.target {
             if let Some((folder, name)) = send_to_node(storage, &dir, row, target, &mut made)? {
                 landed.entry(folder).or_default().push(name);
@@ -102,10 +122,7 @@ pub fn apply(storage: &Path, base: &Path, sub: &[String], rows: &[PlannedFile]) 
             changed += 1;
             continue;
         }
-        let into = row.folder.as_ref().or(row.project.as_ref());
-        if let Some(folder) = into {
-            validate_component(folder)?;
-        }
+        let into = subfolder(row);
         if into.is_none() && row.name == row.file {
             continue;
         }
@@ -138,7 +155,7 @@ mod tests {
         fs::write(dir.path().join("a.txt"), "a").unwrap();
         fs::write(dir.path().join("b.txt"), "b").unwrap();
         fs::write(dir.path().join("c.txt"), "c").unwrap();
-        let row = |file: &str, name: &str, folder: Option<&str>| PlannedFile { file: file.into(), name: name.into(), project: None, sure: false, folder: folder.map(str::to_string), target: None, create: false, entry: None };
+        let row = |file: &str, name: &str, folder: Option<&str>| PlannedFile { file: file.into(), name: name.into(), project: None, sure: false, folder: folder.map(str::to_string), target: None, create: false, entry: None, project_name: None };
         let storage = dir.path();
         assert_eq!(apply(storage, dir.path(), &[], &[row("a.txt", "A.txt", None), row("b.txt", "b.txt", Some("Docs"))]).unwrap().changed, 2);
         assert!(dir.path().join("A.txt").is_file() && dir.path().join("Docs/b.txt").is_file());
@@ -148,11 +165,26 @@ mod tests {
     }
 
     #[test]
+    fn a_renamed_project_names_its_subfolder_and_a_shared_name_merges_or_refuses() {
+        let dir = TempDir::new("downloads-project");
+        for f in ["a.txt", "b.txt", "c.txt"] {
+            fs::write(dir.path().join(f), f).unwrap();
+        }
+        let row = |file: &str, name: &str, project: &str| PlannedFile { file: file.into(), name: name.into(), project: Some(project.into()), sure: true, folder: None, target: None, create: false, entry: None, project_name: Some("My trip".into()) };
+        assert!(apply(dir.path(), dir.path(), &[], &[row("a.txt", "x.txt", "PJ_A"), row("b.txt", "X.txt", "PJ_B")]).is_err());
+        assert!(dir.path().join("a.txt").is_file() && !dir.path().join("My trip").exists());
+        assert_eq!(apply(dir.path(), dir.path(), &[], &[row("a.txt", "a.txt", "PJ_A"), row("b.txt", "b.txt", "PJ_B")]).unwrap().changed, 2);
+        assert!(dir.path().join("My trip/a.txt").is_file() && dir.path().join("My trip/b.txt").is_file());
+        let bad = PlannedFile { project_name: Some("../x".into()), ..row("c.txt", "c.txt", "PJ_C") };
+        assert!(apply(dir.path(), dir.path(), &[], &[bad]).is_err());
+    }
+
+    #[test]
     fn a_file_sent_to_a_node_leaves_downloads_for_its_review_folder() {
         let storage = crate::test_support::work("downloads-to-node");
         let downloads = TempDir::new("downloads-send");
         fs::write(downloads.path().join("3° SEMANA-2024.zip"), "z").unwrap();
-        let row = PlannedFile { file: "3° SEMANA-2024.zip".into(), name: "24_3° T.zip".into(), project: None, sure: false, folder: Some("100.WORK/x".into()), target: Some(vec!["100.WORK".into()]), create: false, entry: None };
+        let row = PlannedFile { file: "3° SEMANA-2024.zip".into(), name: "24_3° T.zip".into(), project: None, sure: false, folder: Some("100.WORK/x".into()), target: Some(vec!["100.WORK".into()]), create: false, entry: None, project_name: None };
         assert_eq!(apply(storage.path(), downloads.path(), &[], &[row]).unwrap().changed, 1);
         assert!(!downloads.path().join("24_3° T.zip").exists());
     }
