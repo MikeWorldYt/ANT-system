@@ -1,4 +1,4 @@
-use super::drag_plan;
+use super::{drag_plan, native_plan};
 use crate::platform::drag_out::ALLOWED_EFFECTS;
 use crate::domain::error::FmError;
 use crate::test_support::{academic, rel, yaml};
@@ -29,6 +29,16 @@ fn reserved_and_missing_folders_cannot_be_dragged_out() {
     assert!(matches!(reserved, FmError::Reserved { .. }), "{reserved:?}");
     let ghost = drag_plan(storage.path(), &data, &rel(&["100.ACADEMIC", "03.Ghost"])).unwrap_err();
     assert!(matches!(ghost, FmError::GhostNotAllowed { .. }), "{ghost:?}");
+}
+
+#[test]
+fn native_items_drag_out_but_their_folder_does_not() {
+    let storage = academic("drag-out-native");
+    let base = |_: &str| Ok(storage.path().to_path_buf());
+    assert_eq!(native_plan(&rel(&["::Downloads", "100.ACADEMIC"]), base).unwrap(), storage.path().join("100.ACADEMIC"));
+    assert!(native_plan(&rel(&["::Downloads"]), base).is_err());
+    assert!(native_plan(&rel(&["::Downloads", "missing.png"]), base).is_err());
+    assert!(native_plan(&rel(&["::Downloads", ".."]), base).is_err());
 }
 
 #[cfg(windows)]
