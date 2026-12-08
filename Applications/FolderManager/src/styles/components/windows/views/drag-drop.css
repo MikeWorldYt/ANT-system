@@ -12,5 +12,5 @@
 .drag-ghost-mode { margin: 2px 0 0 36px; padding: 1px 6px; color: #1f5fbf; background: #fff; border: 1px solid #8a8a8a; font-size: var(--fs-label); white-space: nowrap; }
 .marquee {
   position: fixed; z-index: 1000; pointer-events: none; box-sizing: border-box;
-  border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent);
+  border: 1px dashed var(--accent); border-radius: var(--radius-xs); background: color-mix(in srgb, var(--accent) 15%, transparent);
 }
