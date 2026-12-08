@@ -1,7 +1,7 @@
 // Dragging on empty space draws a band that selects every item it touches, as in Explorer.
 import { el } from "../components/dom";
 import { selectKeys, state } from "../services/store/state";
-import { ITEM } from "./drag-out";
+import { ITEM, onRowBlank } from "./drag-out";
 import { mousePress, pastThreshold, pointOf, released, type Point } from "./pointer";
 
 interface Box {
@@ -17,6 +17,8 @@ interface Band {
   // The anchor in the scroller's content space, so scrolling never moves it.
   start: Point;
   scroller: HTMLElement;
+  // In Columns the band may reach the neighbour columns, each scrolled on its own.
+  wide: HTMLElement | null;
   scrollerClass: string;
   scrollerKey: string | undefined;
   pointer: Point;
@@ -75,12 +77,17 @@ function edgeStep(pos: number, lo: number, hi: number): number {
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(Math.max(v, lo), hi);
 
-function hits(scroller: HTMLElement, band: Box): string[] {
-  return [...scroller.querySelectorAll<HTMLElement>(ITEM)].flatMap((item) => {
+const overlaps = (r: Box, b: Box): boolean => r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top;
+
+function hits(scroller: HTMLElement, band: Box, wide: HTMLElement | null): string[] {
+  return [...(wide ?? scroller).querySelectorAll<HTMLElement>(ITEM)].flatMap((item) => {
     const rect = item.getBoundingClientRect();
+    // A row scrolled out of another column's view is not under the band, whatever its rect says.
+    const own = item.closest<HTMLElement>(".column");
+    if (wide && own && own !== scroller && !overlaps(rect, clientBox(own))) return [];
     const key = item.dataset.key;
     // Level 1 folders are the fixed frame of the storage, so a band never takes them.
-    return key && key.includes("/") && rect.left < band.right && rect.right > band.left && rect.top < band.bottom && rect.bottom > band.top ? [key] : [];
+    return key && key.includes("/") && overlaps(rect, band) ? [key] : [];
   });
 }
 
@@ -111,16 +118,18 @@ export function installMarquee(host: HTMLElement): void {
     if (!b?.box) return;
     const scroller = resolve(host, b);
     if (!scroller) return end();
-    const view = clientBox(scroller);
-    scroller.scrollLeft += edgeStep(b.pointer.x, view.left, view.right);
+    const own = clientBox(scroller);
+    const across = b.wide?.isConnected ? clientBox(b.wide) : null;
+    const view = across ? { ...own, left: across.left, right: across.right } : own;
+    (across && b.wide ? b.wide : scroller).scrollLeft += edgeStep(b.pointer.x, view.left, view.right);
     scroller.scrollTop += edgeStep(b.pointer.y, view.top, view.bottom);
     // Held inside the scroller, so the band grows with the scroll instead of past the edge.
     const x = clamp(b.pointer.x, view.left, view.right);
     const y = clamp(b.pointer.y, view.top, view.bottom);
-    const seen = `${x}|${y}|${scroller.scrollLeft}|${scroller.scrollTop}`;
+    const seen = `${x}|${y}|${own.left}|${scroller.scrollLeft}|${scroller.scrollTop}`;
     if (seen === b.seen) return;
     b.seen = seen;
-    const shiftX = view.left - scroller.scrollLeft;
+    const shiftX = own.left - scroller.scrollLeft;
     const shiftY = view.top - scroller.scrollTop;
     const nowX = x - shiftX;
     const nowY = y - shiftY;
@@ -131,7 +140,7 @@ export function installMarquee(host: HTMLElement): void {
       bottom: Math.max(b.start.y, nowY) + shiftY,
     };
     place(b.box, area, view);
-    const keys = [...new Set([...b.base, ...hits(scroller, area)])];
+    const keys = [...new Set([...b.base, ...hits(scroller, area, b.wide?.isConnected ? b.wide : null)])];
     if (!sameKeys(keys, state.selectedKeys)) selectKeys(keys);
   };
   // Runs every frame so the scroll goes on while the pointer rests at the edge.
@@ -143,7 +152,7 @@ export function installMarquee(host: HTMLElement): void {
     end();
     swallowClick = false;
     const target = mousePress(ev);
-    if (!target || target.closest(NOT_EMPTY)) return;
+    if (!target || (target.closest(NOT_EMPTY) && !onRowBlank(target, ev.clientX))) return;
     const scroller = scrollerOf(target, host);
     const view = clientBox(scroller);
     // A press on the scrollbar drags the scrollbar, not a band.
@@ -154,6 +163,7 @@ export function installMarquee(host: HTMLElement): void {
       origin,
       start,
       scroller,
+      wide: scroller.classList.contains("column") ? scroller.closest<HTMLElement>(".columns") : null,
       scrollerClass: scroller.classList[0] ?? "",
       scrollerKey: scroller.dataset.key,
       pointer: origin,

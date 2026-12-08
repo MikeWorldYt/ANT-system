@@ -1,7 +1,7 @@
 // Folders and files dragged inside the window move onto a folder, or copy with Ctrl; HTML5 drag events never reach the webview.
 import { dropFiles, moveFiles, moveFolders } from "./ops";
 import { dwell, redwell, stopDwell } from "./drag-dwell";
-import { dragSources, ITEM } from "./drag-out";
+import { dragSources, ITEM, onRowBlank } from "./drag-out";
 import { cancelOnEscape, leftWindow, modsOf, mousePress, moveGhost, pastThreshold, pointOf, released, type Mods, type Point } from "./pointer";
 import { findNode, keyOf, outermost } from "../services/store/state";
 import { el } from "../components/dom";
@@ -139,7 +139,7 @@ export function installFolderMove(host: HTMLElement): void {
     if (!target || target.closest("input, textarea")) return;
     const item = target.closest<HTMLElement>(ITEM);
     const parts = partsOf(item?.dataset.key);
-    if (!item || !parts || !canMove(findNode(parts))) return;
+    if (!item || !parts || onRowBlank(target, ev.clientX) || !canMove(findNode(parts))) return;
     drag = { key: keyOf(parts), mods: modsOf(ev), sources: [], start: pointOf(ev), ghost: null, target: null };
   });
   host.addEventListener("pointermove", (ev) => {

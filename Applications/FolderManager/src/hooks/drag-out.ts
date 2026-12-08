@@ -9,6 +9,14 @@ import { setStatus, reportError } from "../components/organisms/bars/status-line
 // Explorer's drop effect for a move.
 const DROPEFFECT_MOVE = 2;
 export const ITEM = ".row, .col-item, .grid-item, .graph-file";
+
+// A Columns row fills its column, so the space past its name is where a band starts, as Explorer's Details rows allow.
+export function onRowBlank(target: Element, x: number): boolean {
+  const row = target.closest(".col-item");
+  if (!row || target.closest(".chevron, button, input")) return false;
+  const parts = [...row.querySelectorAll(".name > *")];
+  return parts.length > 0 && x > Math.max(...parts.map((p) => p.getBoundingClientRect().right)) + 8;
+}
 const onWindows = navigator.userAgent.includes("Windows");
 
 // A pick inside the selection drags all of it; any other item drags alone and becomes the selection.
@@ -49,7 +57,7 @@ export function installDragOut(host: HTMLElement): void {
     if (!target) return;
     const item = target.closest<HTMLElement>(ITEM);
     const key = item?.dataset.key;
-    if (!item || !key || item.matches(".reserved, .ghost") || !canDragOut(key.split("/")) || findNode(key.split("/"))?.flags.includes("main")) return;
+    if (!item || !key || onRowBlank(target, ev.clientX) || item.matches(".reserved, .ghost") || !canDragOut(key.split("/")) || findNode(key.split("/"))?.flags.includes("main")) return;
     gesture = { key, mods: modsOf(ev), start: pointOf(ev) };
   });
   host.addEventListener("pointermove", (ev) => {
