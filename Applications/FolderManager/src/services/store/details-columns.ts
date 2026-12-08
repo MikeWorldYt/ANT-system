@@ -58,13 +58,25 @@ const persist = (): void => {
 };
 
 export const onColumnsChange = (l: () => void): void => void listeners.add(l);
-export const shownColumns = (): ColumnDef[] => COLUMNS.filter((c) => saved.shown.includes(c.id));
+// The saved list is also the order the user dragged the columns into.
+export const shownColumns = (): ColumnDef[] => saved.shown.flatMap((id) => COLUMNS.filter((c) => c.id === id));
 export const isShown = (id: ColumnId): boolean => saved.shown.includes(id);
 export const widthOf = (folder: string, id: ColumnId): number => saved.widths[folder]?.[id] ?? COLUMNS.find((c) => c.id === id)?.width ?? MIN_WIDTH;
 
 export function toggleColumn(id: ColumnId): void {
   if (id === "name") return;
-  saved.shown = isShown(id) ? saved.shown.filter((c) => c !== id) : COLUMNS.filter((c) => c.id === id || saved.shown.includes(c.id)).map((c) => c.id);
+  saved.shown = isShown(id) ? saved.shown.filter((c) => c !== id) : [...saved.shown, id];
+  persist();
+}
+
+// Name stays the first column: every row draws its icon and name there.
+export function moveColumn(id: ColumnId, before: ColumnId | null): void {
+  if (id === "name" || id === before || before === "name") return;
+  const rest = saved.shown.filter((c) => c !== id);
+  const at = before === null ? rest.length : rest.indexOf(before);
+  if (at < 0) return;
+  rest.splice(at, 0, id);
+  saved.shown = rest;
   persist();
 }
 

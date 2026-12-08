@@ -50,6 +50,9 @@
 .detail-grip { position: absolute; top: -4px; bottom: -4px; right: -8px; width: 8px; cursor: col-resize; touch-action: none; z-index: 1; }
 .detail-grip::after { content: ""; position: absolute; left: 50%; top: 2px; bottom: 2px; width: 1px; background: var(--border); }
 .detail-grip:hover::after { width: 2px; background: var(--tab-outline); }
+.details-head .dragging { opacity: 0.6; background: var(--state-hover); }
+.details-head .drop-before { box-shadow: inset 2px 0 0 var(--button); }
+.details-head .drop-after { box-shadow: inset -2px 0 0 var(--button); }
 .grid > .details-head, .batch-scroll > .details-head { position: sticky; top: -12px; z-index: 1; display: flex; gap: 8px; padding: 4px 8px; background: var(--tree-bg); border-bottom: 1px solid var(--border); }
 .grid .details-head .detail-cell, .batch-scroll .details-head .detail-cell { color: var(--muted); font-weight: 600; }
 .detail-sort { padding: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
