@@ -34,8 +34,8 @@ const ACCENT_VALUES: [&str; 5] = ["green", "blue", "purple", "coral", "gold"];
 const TEXT_SIZE_VALUES: [&str; 3] = ["small", "medium", "large"];
 const WINDOW_EFFECT_VALUES: [&str; 3] = ["none", "blur", "acrylic"];
 const BACKUP_FREQUENCIES: [&str; 3] = ["day", "week", "month"];
-const SHORTCUT_ACTIONS: [&str; 11] =
-    ["focusSearch", "searchFiles", "editPath", "newNode", "newWorknode", "openSettings", "goUp", "toggleSidePanel", "moveDown", "toggleFavorite", "editDetails"];
+const SHORTCUT_ACTIONS: [&str; 14] =
+    ["focusSearch", "searchFiles", "editPath", "newNode", "newWorknode", "openSettings", "goUp", "toggleSidePanel", "toggleNavPane", "moveDown", "toggleFavorite", "editDetails", "splitTab", "duplicateTab"];
 // Keys the folder views own, so a shortcut can never take them: (code, mod, alt).
 const FIXED_KEYS: [(&str, bool, bool); 2] = [("Delete", false, false), ("Enter", false, false)];
 
@@ -237,6 +237,9 @@ mod tests {
         assert!(check("shortcuts", "{}").is_ok());
         assert!(check("shortcuts", r#"{"goUp": {"code": "ArrowUp", "mod": false, "alt": true}}"#).is_ok());
         assert!(check("shortcuts", r#"{"goUp": {"code": "ArrowUp"}}"#).is_err());
+        for action in ["toggleNavPane", "splitTab", "duplicateTab"] {
+            assert!(check("shortcuts", &format!(r#"{{"{action}": {{"code": "KeyJ", "mod": true}}}}"#)).is_ok(), "{action}");
+        }
         assert!(check("shortcuts", r#"{"nope": {"code": "KeyJ", "mod": true}}"#).is_err());
         assert!(check("shortcuts", r#"{"goUp": {"code": "Delete"}}"#).is_err());
         let twice = r#"{"goUp": {"code": "KeyJ", "mod": true}, "editPath": {"code": "KeyJ", "mod": true}}"#;
