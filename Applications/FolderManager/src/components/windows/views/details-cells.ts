@@ -175,7 +175,8 @@ function reorderer(c: ColumnDef, cell: HTMLElement, head: HTMLElement): void {
 }
 
 function header(folder: string, cells: (c: ColumnDef) => HTMLElement): HTMLElement {
-  const head: HTMLElement = el("div", { class: "details-head", role: "presentation" }, ...shownColumns().map((c) => {
+  const head = el("div", { class: "details-head", role: "presentation" });
+  head.append(...shownColumns().map((c) => {
     const cell = cells(c);
     cell.append(resizer(c, cell, folder));
     reorderer(c, cell, head);
