@@ -15,6 +15,5 @@
 .side-action.is-important .side-action-icon { color: var(--accent); }
 .side-action.danger, .side-action.danger .side-action-icon { color: var(--delete-hover); }
 .side-action[aria-disabled="true"], .side-action[aria-disabled="true"] .side-action-icon, .side-action:disabled, .side-action:disabled .side-action-icon { color: var(--disabled-text); cursor: default; opacity: 1; }
-.side-action[hidden] { display: none; }
 .automation-run:disabled { color: var(--disabled-text); cursor: default; }
 .automation-row input { margin: 0; flex: none; }

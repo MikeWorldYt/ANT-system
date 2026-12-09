@@ -28,7 +28,6 @@
 .ctx-item.danger { color: var(--delete-hover); }
 .ctx-item[aria-disabled="true"] { color: var(--disabled-text); cursor: default; background: transparent; }
 .ctx-group .ctx-item, .ctx-flyout .ctx-item { padding-left: 30px; }
-.ctx-flyout[hidden] { display: none; }
 .ctx-sub-trigger { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .ctx-sub-trigger[aria-expanded="true"] { background: var(--highlight); }
 .ctx-sub-trigger .gui-icon { width: 12px; height: 12px; color: var(--muted); }

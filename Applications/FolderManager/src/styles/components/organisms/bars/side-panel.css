@@ -19,7 +19,6 @@
 .side-foot :focus-visible { outline-offset: -2px; }
 .side-foot-tools { display: block; }
 .side-foot-tools:not([hidden]):has(> :not([hidden]) + :not([hidden])) { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
-.side-foot-tools[hidden] { display: none; }
 .side-foot-app { display: flex; justify-content: flex-end; gap: 4px; padding-top: 4px; border-top: 1px solid var(--border); }
 /* Only Settings keeps its box, so it stands out from the two quieter app entries. */
 .side-foot-app .icon-btn:not(:last-child) { background: transparent; }
@@ -32,7 +31,6 @@
 .side-rail .is-favorite { color: var(--st-progress); }
 .side-rail-end { margin-top: auto; }
 .side-rail .danger:not([aria-disabled="true"]) { color: var(--delete-hover); }
-.details-panel[hidden], .side-rail[hidden], .side-section[hidden] { display: none; }
 .side-preview { min-width: 0; overflow: hidden; }
 .side-preview img, .side-preview video { display: block; width: 100%; max-width: 100%; height: auto; max-height: 240px; object-fit: contain; border-radius: var(--radius-md); background: var(--input-bg); }
 .side-preview-note { margin: 6px 0 0; font-size: var(--fs-caption); opacity: 0.75; }
@@ -50,20 +48,16 @@
 .automation-build[aria-busy="true"] .gui-icon { animation: automation-build-busy 1.2s ease-in-out infinite; }
 @keyframes automation-build-busy { 0%, 100% { opacity: 0.45; transform: scale(0.85); } 50% { opacity: 1; transform: scale(1.1); } }
 @media (prefers-reduced-motion: reduce) { .automation-build[aria-busy="true"] .gui-icon { animation: none; } }
-.automation-auto[hidden] { display: none; }
 .automation-batch { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; padding: 6px; border: 1px solid var(--border); border-radius: var(--radius-md); }
-.automation-batch[hidden] { display: none; }
 .automation-batch .side-action.automation-run-small { padding: 3px 6px; font-size: var(--fs-caption); }
 .automation-batch .automation-run-small .side-action-icon .gui-icon { width: 12px; height: 12px; }
 .automation-batch label:last-of-type { margin-bottom: 4px; }
 .side-preview audio { display: block; width: 100%; }
 .pdf-pages { display: grid; gap: 6px; }
 .preview-loading { aspect-ratio: 4 / 3; border-radius: var(--radius-md); background: linear-gradient(90deg, var(--input-bg) 25%, color-mix(in srgb, var(--input-bg) 70%, var(--text, #fff)) 50%, var(--input-bg) 75%) 0 0 / 200% 100%; animation: preview-loading 1.2s linear infinite; }
-.preview-loading[hidden], .side-preview img[hidden] { display: none; }
 @keyframes preview-loading { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .preview-loading { animation: none; } }
 .pdf-bar { display: flex; align-items: center; justify-content: center; gap: 12px; }
-.pdf-bar[hidden] { display: none; }
 .pdf-turn { min-width: 28px; padding: 2px 8px; border: 1px solid var(--border, #444); border-radius: var(--radius-md); background: var(--input-bg); color: inherit; font-size: 16px; line-height: 1; cursor: pointer; }
 .pdf-turn:disabled { opacity: 0.4; cursor: default; }
 .pdf-count { font-size: var(--fs-label); min-width: 48px; text-align: center; }

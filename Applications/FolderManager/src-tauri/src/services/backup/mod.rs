@@ -20,7 +20,7 @@ use serde::Serialize;
 use crate::domain::config::{BACKUP_FOLDER, SETTINGS_FOLDER};
 use crate::services::debug_log::valid_stamp;
 use crate::domain::validation::{remote_backup_folder, valid_backup_folder};
-use crate::domain::error::{FmError, R};
+use crate::domain::error::{internal as fail, R};
 use crate::infra::fs_safe::{dir_entries, io_err, is_link, rename_no_replace, StorageLock};
 use crate::infra::storage::db::{db_path, Store};
 use crate::infra::storage::recovery::prepare_scan;
@@ -35,10 +35,6 @@ pub const DEFAULT_KEEP: usize = 5;
 pub struct BackupEntry {
     name: String,
     path: String,
-}
-
-fn fail(message: String) -> FmError {
-    FmError::Internal { message }
 }
 
 pub fn settings(root: &Path) -> R<HashMap<String, String>> {

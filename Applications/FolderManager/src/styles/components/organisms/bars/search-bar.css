@@ -18,7 +18,6 @@
   margin: 0; padding: 4px 0; list-style: none; background: var(--input-bg); border: 1px solid var(--border);
   box-shadow: var(--elev-2);
 }
-.search-results[hidden] { display: none; }
 .search-hit { display: flex; align-items: center; gap: 8px; padding: 4px 12px; cursor: default; }
 .search-hit[aria-selected="true"], .search-hit:hover { background: var(--highlight); }
 .hit-name { white-space: nowrap; }

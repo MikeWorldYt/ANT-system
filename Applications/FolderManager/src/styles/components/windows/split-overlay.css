@@ -1,7 +1,6 @@
 /* Floating chrome over each split half: the place chip and the empty half's tab picker. */
 .panes { position: relative; }
 .pane-chrome { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
-.pane-chrome[hidden], .pane-chip[hidden], .pane-picker[hidden], .pane-chip-name[hidden] { display: none; }
 .pane-chip { position: absolute; box-sizing: border-box; display: flex; align-items: center; gap: 2px; height: 24px; padding: 0 3px 0 10px; border: 1px solid var(--border); border-width: 1px 0 0 1px; border-radius: var(--radius-sm) 0 0 0; background: var(--bg-solid); color: var(--muted); font-size: var(--fs-caption); line-height: 1; pointer-events: auto; }
 .pane-chip.empty { padding-left: 3px; }
 .pane-chip:hover, .pane-chip:focus-within { color: var(--text); }

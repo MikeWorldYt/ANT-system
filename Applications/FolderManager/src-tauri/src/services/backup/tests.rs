@@ -4,6 +4,7 @@ use std::time::{Duration, SystemTime};
 
 use super::*;
 use crate::domain::config::{DATA_DIR, DB_FILENAME};
+use crate::domain::error::FmError;
 use crate::infra::storage::db::db_path;
 use crate::infra::fs_safe::LOCK_FILE;
 use crate::test_support::{academic, names, remove_db, TempDir};

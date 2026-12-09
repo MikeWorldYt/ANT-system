@@ -1,12 +1,9 @@
 // One tooltip for the whole app, in GitHub's style: it takes over every `title`, so the native one never shows, and adds the button's shortcut keys.
-import { el } from "../../dom";
+import { el, hideTipOn, tipSpot, TIP_DELAY_MS } from "../../dom";
 import { comboKeys } from "../../../services/key-label";
 import { comboOf } from "../../../hooks/shortcuts";
 import { countItems } from "../../../hooks/item-count";
 import type { KeyCombo } from "../../../services/store/state";
-
-const DELAY_MS = 400;
-const GAP = 6;
 
 // The buttons whose action has a shortcut, by their label; editable ones follow what the user set in Settings.
 const SHORTCUTS: Record<string, string | KeyCombo> = {
@@ -66,10 +63,8 @@ function textOf(target: HTMLElement): string {
 function place(target: HTMLElement): void {
   const r = target.getBoundingClientRect();
   const t = tip.getBoundingClientRect();
-  const below = r.bottom + GAP + t.height <= window.innerHeight;
-  const top = below ? r.bottom + GAP : r.top - GAP - t.height;
-  const left = Math.min(Math.max(4, r.left + r.width / 2 - t.width / 2), window.innerWidth - t.width - 4);
-  Object.assign(tip.style, { top: `${Math.max(4, top)}px`, left: `${left}px` });
+  const { top, left } = tipSpot(r, t, window.innerWidth, window.innerHeight);
+  Object.assign(tip.style, { top: `${top}px`, left: `${left}px` });
 }
 
 function show(target: HTMLElement): void {
@@ -103,7 +98,7 @@ function enter(target: HTMLElement | null): void {
   if (!target) return;
   owner = target;
   textOf(target);
-  timer = window.setTimeout(() => show(target), DELAY_MS);
+  timer = window.setTimeout(() => show(target), TIP_DELAY_MS);
 }
 
 const tipped = (node: EventTarget | null): HTMLElement | null => (node instanceof Element ? node.closest<HTMLElement>("[title], [data-tip]") : null);
@@ -120,9 +115,5 @@ export function installTooltips(): void {
     const t = tipped(ev.target);
     if (t?.matches(":focus-visible")) enter(t);
   });
-  document.addEventListener("focusout", hide);
-  document.addEventListener("pointerdown", hide, true);
-  document.addEventListener("keydown", hide, true);
-  document.addEventListener("scroll", hide, true);
-  document.documentElement.addEventListener("mouseleave", hide);
+  hideTipOn(hide);
 }

@@ -12,5 +12,4 @@
 .status-dismiss { flex: none; align-self: center; width: 24px; height: 24px; margin: -4px 0; padding: 0; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
 .status-dismiss:hover { color: var(--text); background: var(--field-bg); }
 .status-dismiss:focus-visible { outline: 2px solid var(--button); outline-offset: -2px; }
-.status-dismiss[hidden] { display: none; }
 .status-count { color: var(--accent); white-space: nowrap; }

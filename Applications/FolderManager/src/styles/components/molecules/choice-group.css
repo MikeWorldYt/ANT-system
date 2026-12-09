@@ -10,4 +10,3 @@
 .sw-hex { width: 76px; padding: 3px 6px; font: inherit; color: var(--text); background: var(--field-bg); border: 1px solid transparent; border-radius: var(--radius-sm); }
 .sw-hex[aria-invalid="true"] { border-color: var(--delete-hover); }
 .sw-hex-note { font-size: 12px; color: var(--delete-hover); }
-.sw-seg button:focus-visible, .sw-dots button:focus-visible { outline: 2px solid var(--button); outline-offset: 2px; }

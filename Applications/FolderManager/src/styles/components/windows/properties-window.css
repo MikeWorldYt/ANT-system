@@ -14,7 +14,6 @@ html:has(.prop-window), body:has(.prop-window) { background: transparent; }
 .prop-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .prop-group { margin: 0; padding: 5px 0; border-top: 1px solid var(--border); }
 .prop-row { display: flex; gap: 10px; padding: 1px 0; }
-.prop-row[hidden] { display: none; }
 .prop-row dt { flex: none; width: 84px; color: var(--muted); }
 .prop-value { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; user-select: text; }
 .prop-location { display: block; width: 100%; padding: 0; font: inherit; color: inherit; background: none; border: 0; border-radius: 0; text-overflow: clip; white-space: nowrap; }
@@ -59,7 +58,6 @@ select.prop-input { appearance: none; padding-right: 22px; background: var(--fie
 .prop-support-head { display: flex; align-items: center; justify-content: space-between; padding: 0 0 3px; }
 .prop-support-head .prop-support-title { padding: 0; }
 .prop-section-actions { display: flex; justify-content: flex-end; padding: 6px 0 2px; }
-.prop-section-actions[hidden], .prop-setting [hidden], .prop-support-head [hidden] { display: none; }
 .prop-setting-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .prop-sn-check { color: var(--disabled-text); }
 .prop-support-title { display: flex; flex: 1; align-items: center; gap: 8px; }
