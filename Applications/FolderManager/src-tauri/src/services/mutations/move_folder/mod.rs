@@ -12,7 +12,7 @@ use std::path::Path;
 use serde_yaml::Mapping;
 
 use super::{child_rel, ensure_free, finish, load_synced_at, locate, parent_of, persist, scope, split, subtrees, sync_branch_drift, Mutation};
-use crate::domain::names::with_next_slot;
+use crate::domain::names::{same_slot, with_next_slot};
 use crate::domain::tree_types::child_entries;
 use crate::domain::error::{FmError, R};
 use crate::infra::fs_safe::{Journal, StorageLock};
@@ -24,7 +24,7 @@ pub fn move_folder(root: &Path, source: &[String], destination: &[String], copy:
     move_folder_as(root, source, destination, copy, None)
 }
 
-// An undone move passes `keep`, the original name, taken when it is free and differs from the source only by its id.
+// An undone move passes `keep`, the original name, taken when its slot is free and it differs from the source only by its id.
 pub fn move_folder_as(root: &Path, source: &[String], destination: &[String], copy: bool, keep: Option<&str>) -> R<Mutation> {
     let _lock = StorageLock::acquire(root)?;
     let (mut data, mut synced) = load_synced_at(root, parent_of(source))?;
@@ -43,7 +43,7 @@ pub fn move_folder_as(root: &Path, source: &[String], destination: &[String], co
         let mut siblings = siblings_of(&data, destination);
         siblings.extend(list_subdirs(&to.abs)?);
         match keep {
-            Some(k) if with_next_slot(k, &[]) == with_next_slot(source_name, &[]) && !siblings.iter().any(|s| s.eq_ignore_ascii_case(k)) => k.to_string(),
+            Some(k) if with_next_slot(k, &[]) == with_next_slot(source_name, &[]) && !siblings.iter().any(|s| same_slot(k, s)) => k.to_string(),
             _ => with_next_slot(source_name, &siblings),
         }
     };
