@@ -1,9 +1,11 @@
 // Files dragged in from Explorer: highlight the folder under the pointer and hand the drop to the backend.
-import { dropFiles } from "./ops";
-import { announceDrop, DROP_TARGET, folderMoveActive } from "./folder-move";
-import { setStatus } from "../components/organisms/bars/status-line";
+import * as api from "../services/ipc/api";
+import { dropFiles, placeInNative } from "./ops";
+import { announceDrop, DROP_TARGET, folderMoveActive, moveDragged, targetAt } from "./folder-move";
+import { reportError, setStatus } from "../components/organisms/bars/status-line";
+import { findNode, state } from "../services/store/state";
 import type { DragDropEvent } from "@tauri-apps/api/webview";
-import { takesFiles } from "../services/store/system-folders";
+import { inSystem } from "../services/ipc/types";
 import { batch } from "./automations/batch";
 import { dropIntoBatch, groupAt } from "./automations/batch-drop";
 
@@ -40,10 +42,16 @@ export function handleFileDrag(e: DragDropEvent): void {
       return;
     }
   }
+  const native = targetAt({ x: e.position.x / window.devicePixelRatio, y: e.position.y / window.devicePixelRatio });
+  if (native && inSystem(native.parts)) {
+    if (e.type !== "drop") return mark(native.el);
+    mark(null);
+    void dropOnNative(native.parts, e.paths);
+    return;
+  }
   const hit = dialogOpen() ? null : nodeElementAt(e.position);
   // Reserved, missing and locked folders take no files, except review folders; a refused drop still reaches the backend for its message.
-  const accepts = takesFiles(hit?.dataset.key?.replace(/#files$/, "").split("/") ?? []);
-  if (e.type !== "drop") return mark(hit && accepts && !hit.matches(".reserved, .ghost, .locked:not(.rev)") && hit.dataset.key !== "" ? hit : null);
+  if (e.type !== "drop") return mark(hit && !hit.matches(".reserved, .ghost, .locked:not(.rev)") && hit.dataset.key !== "" ? hit : null);
   mark(null);
   if (dialogOpen()) return;
   // A graph box carries its folder's key with "#files" after it; the files land in that folder.
@@ -51,5 +59,43 @@ export function handleFileDrag(e: DragDropEvent): void {
   if (key === undefined) return setStatus("warning", "Drop onto a folder");
   // The storage root has the empty key; "".split("/") would be [""], so it maps to an empty target for the backend to refuse.
   const target = key === "" ? [] : key.split("/");
-  void dropFiles(target, e.paths).then(() => announceDrop(target, e.paths.length, null));
+  void dropFrom(target, e.paths);
+}
+
+// What already sits in the folder was dragged out and back, so dropping it there changes nothing.
+async function dropOnNative(target: string[], paths: string[]): Promise<void> {
+  const here = new Set((target.length === 1 ? (state.system[target[0] ?? ""] ?? []) : (findNode(target)?.children ?? [])).map((n) => n.absPath.toLowerCase()));
+  const coming = paths.filter((p) => !here.has(p.toLowerCase()));
+  if (coming.length > 0) await placeInNative(target, [], coming, true);
+}
+
+// Explorer can hand back folders the storage already holds; moved, they go through the in-app move so their record follows them.
+async function dropFrom(target: string[], paths: string[]): Promise<void> {
+  const inside = await storageFolders(paths);
+  const rest = paths.filter((p) => !inside.has(p));
+  if (inside.size > 0) await moveDragged([...inside.values()], target, false);
+  if (rest.length > 0) await dropFiles(target, rest).then(() => announceDrop(target, rest.length, null));
+}
+
+// A Ctrl drop stays a copy, which drop_files already makes, so only a plain drop is taken over.
+async function storageFolders(paths: string[]): Promise<Map<string, string[]>> {
+  const found = new Map<string, string[]>();
+  const root = (state.tree?.root ?? "").replace(/\//g, "\\").replace(/\\+$/, "");
+  if (!root) return found;
+  const prefix = `${root.toLowerCase()}\\`;
+  for (const p of paths) {
+    const path = p.replace(/\//g, "\\");
+    if (!path.toLowerCase().startsWith(prefix)) continue;
+    const parts = path.slice(prefix.length).split("\\").filter(Boolean);
+    const node = findNode(parts);
+    if (node && !node.file) found.set(p, parts);
+  }
+  if (found.size === 0) return found;
+  try {
+    if (await api.dropCopies()) found.clear();
+  } catch (e) {
+    reportError("warning", e, "Drop");
+    found.clear();
+  }
+  return found;
 }

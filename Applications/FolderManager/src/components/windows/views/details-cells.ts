@@ -3,7 +3,7 @@ import { el } from "../../dom";
 import { keyOf, notify, setColumnSort, sortOf } from "../../../services/store/state";
 import { folderSizeOf } from "../../../services/store/folder-size";
 import { fileTypeName, ownerOf, statusLabel, typeName } from "../../../services/store/node-info";
-import { COLUMNS, isShown, MIN_WIDTH, onColumnsChange, setWidths, shownColumns, toggleColumn, widthOf, type ColumnDef, type ColumnId } from "../../../services/store/details-columns";
+import { COLUMNS, isShown, MIN_WIDTH, moveColumn, onColumnsChange, setWidths, shownColumns, toggleColumn, widthOf, type ColumnDef, type ColumnId } from "../../../services/store/details-columns";
 import { closingItem, menuItem, separator } from "../../molecules/menu";
 import { openMenuWith } from "../../organisms/menus/context-menu";
 import type { TreeNode } from "../../../services/ipc/types";
@@ -134,10 +134,51 @@ function resizer(c: ColumnDef, cell: HTMLElement, folder: string): HTMLElement {
   return grip;
 }
 
+// Dragging a header past a few pixels moves its column, as in Explorer; the click that ends the drag must not sort.
+function reorderer(c: ColumnDef, cell: HTMLElement, head: HTMLElement): void {
+  if (c.id === "name") return;
+  cell.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0) return;
+    const startX = ev.clientX;
+    let dragging = false;
+    let before: ColumnId | null = null;
+    const others = (): HTMLElement[] => [...head.children].filter((x): x is HTMLElement => x instanceof HTMLElement && x !== cell);
+    const clear = (): void => others().forEach((x) => x.classList.remove("drop-before", "drop-after"));
+    const move = (e: PointerEvent): void => {
+      if (!dragging && Math.abs(e.clientX - startX) < 5) return;
+      if (!dragging) {
+        dragging = true;
+        cell.setPointerCapture(e.pointerId);
+        cell.classList.add("dragging");
+      }
+      clear();
+      const cols = shownColumns().filter((x) => x.id !== c.id);
+      const cells = others();
+      const i = cells.findIndex((x) => e.clientX < x.getBoundingClientRect().left + x.getBoundingClientRect().width / 2);
+      const slot = Math.max(1, i < 0 ? cells.length : i);
+      before = cols[slot]?.id ?? null;
+      if (slot < cells.length) cells[slot]?.classList.add("drop-before");
+      else cells[cells.length - 1]?.classList.add("drop-after");
+    };
+    const end = (): void => {
+      cell.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      clear();
+      cell.classList.remove("dragging");
+      if (!dragging) return;
+      cell.addEventListener("click", (e) => e.stopImmediatePropagation(), { capture: true, once: true });
+      moveColumn(c.id, before);
+    };
+    cell.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+  });
+}
+
 function header(folder: string, cells: (c: ColumnDef) => HTMLElement): HTMLElement {
-  const head = el("div", { class: "details-head", role: "presentation" }, ...shownColumns().map((c) => {
+  const head: HTMLElement = el("div", { class: "details-head", role: "presentation" }, ...shownColumns().map((c) => {
     const cell = cells(c);
     cell.append(resizer(c, cell, folder));
+    reorderer(c, cell, head);
     cell.addEventListener("contextmenu", (ev) => {
       ev.stopPropagation();
       columnMenu(ev, head.closest(".grid, .batch-scroll") ?? head, folder, c);

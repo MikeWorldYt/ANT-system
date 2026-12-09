@@ -44,9 +44,26 @@ fn hold_in(root: &Path, path: &Path) -> Result<(), String> {
         if let Err(r) = fs::remove_dir_all(&entry) {
             eprintln!("Could not remove the empty trash entry {}: {r}", entry.display());
         }
+        drop_if_empty(root);
         return Err(io_err("move to the trash", path, &e).to_string());
     }
     Ok(())
+}
+
+// An empty .ant-trash is clutter, so whatever empties it removes it; a missing or non-empty one is left alone.
+fn drop_if_empty(root: &Path) {
+    let bin = trash(root);
+    match fs::read_dir(&bin) {
+        Ok(mut it) => {
+            if it.next().is_none() {
+                if let Err(e) = fs::remove_dir(&bin) {
+                    eprintln!("Could not remove the empty trash {}: {e}", bin.display());
+                }
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => eprintln!("Could not inspect the trash {}: {e}", bin.display()),
+    }
 }
 
 struct Entry {
@@ -92,6 +109,7 @@ pub fn undo_last(root: &Path) -> R<Option<PathBuf>> {
     if let Err(e) = fs::remove_dir_all(&last.dir) {
         eprintln!("Could not remove the trash entry {}: {e}", last.dir.display());
     }
+    drop_if_empty(root);
     Ok(Some(last.origin))
 }
 
@@ -111,6 +129,7 @@ pub fn flush(root: &Path, older_than: Option<Duration>, recycle: impl Fn(&Path) 
             Err(why) => failures.push(format!("{}: {why}", e.item.display())),
         }
     }
+    drop_if_empty(root);
     failures
 }
 
@@ -140,5 +159,20 @@ mod tests {
         assert_eq!(sent.borrow().len(), 1);
         assert_eq!(pending(root), 0);
         assert_eq!(undo_last(root).unwrap(), None);
+        assert!(!root.join(TRASH_DIR).exists(), "an emptied trash removes itself");
+    }
+
+    #[test]
+    fn undoing_the_last_held_item_removes_the_trash() {
+        let dir = TempDir::new("held-trash-undo");
+        let root = dir.path();
+        fs::create_dir_all(root.join("100.A")).unwrap();
+        hold(root, &root.join("100.A")).unwrap();
+        assert!(root.join(TRASH_DIR).is_dir());
+        undo_last(root).unwrap();
+        assert!(!root.join(TRASH_DIR).exists());
+        fs::create_dir_all(root.join(TRASH_DIR).join("keep")).unwrap();
+        assert!(flush(root, None, |_| Ok(())).is_empty());
+        assert!(root.join(TRASH_DIR).join("keep").is_dir(), "a non-empty trash stays");
     }
 }

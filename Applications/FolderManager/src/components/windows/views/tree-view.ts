@@ -14,10 +14,12 @@ import { goToPlace, openVirtual, unfoldEntry } from "../../../hooks/virtual-nav"
 import { leadEntries, tailEntries, virtualEntry, type VirtualEntry } from "../../molecules/virtual-entry";
 import { markNodeItem } from "../../molecules/node-item";
 import type { TreeNode } from "../../../services/ipc/types";
+import { createTreeMotion, type Part } from "./tree-motion";
 import type { ViewMode } from "./view-mode";
 
 // Files stay in the views; the pane only charts where they live.
 const isFolder = (n: TreeNode): boolean => !n.file;
+const foldsOf = (n: TreeNode): boolean => n.hasChildren && (n.children === null ? n.hasFolders : n.children.some(isFolder));
 // A second click on the marked row after the double-click window, and before this, is a slow double click.
 const DOUBLE_MS = 500;
 const SLOW_MS = 1600;
@@ -88,7 +90,7 @@ export function createTreeView(): ViewMode {
     const key = keyOf(n.relParts);
     const id = idOf(it);
     // Once its contents are known, a folder holding only files has nothing to unfold here.
-    const folds = n.hasChildren && (n.children === null || n.children.some(isFolder));
+    const folds = foldsOf(n);
     const expanded = state.expanded.has(key);
     const caret = el("span", { class: "caret", "aria-hidden": "true" }, ...(folds ? [guiIcon(expanded ? "chevronDown" : "chevronRight")] : []));
     const icon = folderIcon(n, expanded && folds);
@@ -206,6 +208,7 @@ export function createTreeView(): ViewMode {
   }
 
   let revealed: string | null = null;
+  const motion = createTreeMotion();
 
   return {
     id: "tree",
@@ -221,7 +224,12 @@ export function createTreeView(): ViewMode {
       items = [...leadEntries().flatMap(group), ...own, ...tailEntries().flatMap(group)];
       const scroller = tree.parentElement;
       const top = scroller?.scrollTop ?? 0;
-      tree.replaceChildren(...items.flatMap((it, i) => ("entry" in it ? [buildEntry(it.entry, i), ...listLegend(it.entry)] : [buildRow(it, i), ...emptyLegend(it.node, it.depth)])));
+      const parts = items.map((it, i): Part =>
+        "entry" in it
+          ? { id: idOf(it), nodes: [buildEntry(it.entry, i), ...listLegend(it.entry)], open: isUnfolded(it.entry.id) }
+          : { id: idOf(it), nodes: [buildRow(it, i), ...emptyLegend(it.node, it.depth)], open: foldsOf(it.node) ? state.expanded.has(keyOf(it.node.relParts)) : null },
+      );
+      tree.replaceChildren(...motion.arrange(parts));
       if (scroller) scroller.scrollTop = top;
       const i = current();
       if (i >= 0) {
@@ -233,6 +241,9 @@ export function createTreeView(): ViewMode {
       } else {
         tree.removeAttribute("aria-activedescendant");
       }
+      const row = i >= 0 ? tree.querySelector<HTMLElement>(`#row-${i}`) : null;
+      const at = items[i];
+      motion.play(scroller, row && at ? { id: idOf(at), row } : null);
     },
     focus() {
       tree.focus({ preventScroll: true });

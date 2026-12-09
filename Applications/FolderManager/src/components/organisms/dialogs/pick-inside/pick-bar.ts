@@ -19,12 +19,12 @@ export interface PickBar {
   clearSearch(): void;
 }
 
-export function pickBar(events: BarEvents): PickBar {
+export function pickBar(events: BarEvents, where = "worknode"): PickBar {
   const back = iconButton("Back", "back", events.back);
   const forward = iconButton("Forward", "forward", events.forward);
   const up = iconButton("Up one folder", "up", events.up);
   const crumbs = el("div", { class: "pick-crumbs" });
-  const typed = textInput({ class: "pick-typed", "aria-label": "Folder path inside the worknode" });
+  const typed = textInput({ class: "pick-typed", "aria-label": `Folder path inside the ${where}` });
   typed.hidden = true;
   const address = el("div", { class: "pick-address" }, crumbs, typed);
   const search = textInput({ class: "pick-search-input", type: "search", "aria-label": "Search in this folder" });
@@ -56,7 +56,7 @@ export function pickBar(events: BarEvents): PickBar {
       const parts = typed.value.split(/[\\/]+/).map((p) => p.trim()).filter(Boolean);
       void events.go(parts).then((ok) => {
         if (ok) closeEdit();
-        else typed.setCustomValidity("No such folder in this worknode");
+        else typed.setCustomValidity(`No such folder in this ${where}`);
         typed.reportValidity();
       });
     }

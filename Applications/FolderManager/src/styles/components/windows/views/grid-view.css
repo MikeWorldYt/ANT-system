@@ -4,12 +4,17 @@
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); align-content: start; gap: 8px; height: 100%; overflow-y: auto; padding: 12px; }
 .grid-item { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 4px; border-radius: var(--radius-sm); cursor: default; user-select: none; }
 .grid-item:hover { background: var(--state-hover); }
+.grid-spacer { grid-column: 1 / -1; flex: none; }
 .grid-item.selected { background: var(--highlight); box-shadow: inset 0 0 0 1px var(--button); }
 .grid-item:focus-visible { outline: 2px solid var(--button); outline-offset: -2px; }
 .grid-item.ghost { opacity: 0.7; }
 .concealed { opacity: 0.5; }
 .grid-item.ghost .name { color: var(--ghost-text); font-style: italic; }
 .grid-art { position: relative; display: inline-flex; }
+@media (prefers-reduced-motion: no-preference) {
+  .grid-art, .grid-item .virtual-icon { transition: transform 120ms ease-out; transform-origin: center; }
+  .grid-item:is(:hover, :focus-visible) :is(.grid-art, .virtual-icon) { transform: scale(1.1); }
+}
 .grid-art .icon { width: 56px; height: 56px; }
 .grid-art .status-mark { position: absolute; right: -6px; bottom: -4px; }
 .grid-art .fav-mark { position: absolute; left: -6px; top: -4px; }
@@ -19,7 +24,14 @@
 .grid.list { display: flex; flex-direction: column; gap: 0; }
 .grid.list .grid-item { flex-direction: row; gap: 8px; padding: 2px 8px; }
 .grid.list .grid-art .icon, .grid.list .grid-art .thumb, .grid.list .grid-item .virtual-icon .gui-icon { width: 18px; height: 18px; }
-.grid.list .grid-art .status-mark { position: static; }
+.grid.list .grid-art :is(.status-mark, .fav-mark, .imp-mark) { position: static; }
+/* A ring of the page color separates the marks from the folder art they overlap. */
+.grid:not(.list, .cards) .grid-art :is(.status-mark, .fav-mark, .imp-mark) { border-radius: 50%; background: var(--bg-solid); box-shadow: 0 0 0 2px var(--bg-solid); }
+.grid:not(.list, .cards) .grid-art .status-mark .gui-icon { width: 18px; height: 18px; }
+.grid:not(.list, .cards) .grid-art .fav-mark .gui-icon { width: 14px; height: 14px; }
+/* Important gets a filled warm disc so it never reads as the green Done check. */
+.grid:not(.list, .cards) .grid-art .imp-mark { background: var(--delete-hover); color: var(--bg-solid); }
+.grid:not(.list, .cards) .grid-art .imp-mark .gui-icon { width: 14px; height: 14px; stroke-width: 3; }
 .grid.list .grid-item .name { justify-content: flex-start; }
 .grid.list .name-input.wrap { text-align: left; }
 .grid.list .grid-item .name-text { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
@@ -38,6 +50,9 @@
 .detail-grip { position: absolute; top: -4px; bottom: -4px; right: -8px; width: 8px; cursor: col-resize; touch-action: none; z-index: 1; }
 .detail-grip::after { content: ""; position: absolute; left: 50%; top: 2px; bottom: 2px; width: 1px; background: var(--border); }
 .detail-grip:hover::after { width: 2px; background: var(--tab-outline); }
+.details-head .dragging { opacity: 0.6; background: var(--state-hover); }
+.details-head .drop-before { box-shadow: inset 2px 0 0 var(--button); }
+.details-head .drop-after { box-shadow: inset -2px 0 0 var(--button); }
 .grid > .details-head, .batch-scroll > .details-head { position: sticky; top: -12px; z-index: 1; display: flex; gap: 8px; padding: 4px 8px; background: var(--tree-bg); border-bottom: 1px solid var(--border); }
 .grid .details-head .detail-cell, .batch-scroll .details-head .detail-cell { color: var(--muted); font-weight: 600; }
 .detail-sort { padding: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
@@ -59,9 +74,11 @@
 .batch-scroll .detail-owner { width: var(--col-owner); }
 .batch-scroll .details-head .detail-name { flex: 1; min-width: 0; }
 .grid.details > .details-head { top: -10px; }
+/* See-through, rows scrolled under the sticky header would show through it, so they are blurred. */
+.see-through :is(.grid, .batch-scroll) > .details-head { backdrop-filter: blur(12px); }
 .jump-selection {
   position: fixed; z-index: 50; display: grid; place-items: center; width: 30px; height: 30px; border: 2px solid var(--accent); border-radius: 50%;
-  background: var(--bg); color: var(--accent); box-shadow: var(--elev-2); cursor: pointer;
+  background: var(--bg-solid); color: var(--accent); box-shadow: var(--elev-2); cursor: pointer;
 }
 .jump-selection[hidden] { display: none; }
 .jump-selection:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

@@ -1,12 +1,13 @@
 // What the Properties window shows: an item's own facts at once, and a folder's totals from a walk that reports as it goes.
-use std::fs::Metadata;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
+use crate::domain::config::is_meta_dir;
 use crate::domain::error::R;
 use crate::infra::fs_safe::{io_err, is_link};
+use crate::platform::hidden::is_hidden;
 
 #[derive(Serialize, Default, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -47,7 +48,7 @@ pub fn walk(dir: &Path, cluster: u64, tick: &mut dyn FnMut(&Totals) -> bool) -> 
         let Ok(entries) = std::fs::read_dir(&next) else { continue };
         for entry in entries.flatten() {
             let Ok(meta) = entry.metadata() else { continue };
-            if is_link(&meta) {
+            if is_link(&meta) || meta.is_dir() && is_meta_dir(&entry.file_name().to_string_lossy()) {
                 continue;
             }
             if meta.is_dir() {
@@ -75,17 +76,6 @@ fn millis(time: std::io::Result<SystemTime>) -> Option<i64> {
 fn plain(path: &Path) -> String {
     let text = path.display().to_string();
     text.strip_prefix(r"\\?\").map(str::to_string).unwrap_or(text)
-}
-
-#[cfg(windows)]
-fn is_hidden(_path: &Path, meta: &Metadata) -> bool {
-    use std::os::windows::fs::MetadataExt;
-    meta.file_attributes() & 0x2 != 0
-}
-
-#[cfg(not(windows))]
-fn is_hidden(path: &Path, _meta: &Metadata) -> bool {
-    path.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'))
 }
 
 fn kind_of(path: &Path, folder: bool, system_root: bool) -> String {
@@ -140,6 +130,17 @@ mod tests {
         let totals = walk(dir.path(), 4096, &mut |_| true).unwrap();
         assert_eq!(totals, Totals { size: 5040, on_disk: 4096 + 8192 + 4096, files: 3, folders: 2 });
         assert_eq!(walk(&dir.path().join("missing"), 4096, &mut |_| true), Some(Totals::default()));
+    }
+
+    #[test]
+    fn walk_skips_ant_folders_at_any_depth() {
+        let dir = TempDir::new("properties-ant");
+        dir.mkdir(".ant");
+        dir.mkdir("a/.ant");
+        std::fs::write(dir.path().join(".ant/ant.db"), [0u8; 100]).unwrap();
+        std::fs::write(dir.path().join("a/.ant/info.json"), [0u8; 100]).unwrap();
+        std::fs::write(dir.path().join("a/y.bin"), [0u8; 7]).unwrap();
+        assert_eq!(walk(dir.path(), 4096, &mut |_| true).unwrap(), Totals { size: 7, on_disk: 4096, files: 1, folders: 1 });
     }
 
     #[test]

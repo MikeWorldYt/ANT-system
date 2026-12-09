@@ -2,19 +2,21 @@
 use std::path::Path;
 
 use serde_yaml::Mapping;
+use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::{off_thread, review_emitter, run_locked, run_unlocked};
 use crate::app::storage_session::Storage;
 use crate::services::tree::media;
 use crate::domain::model::Copies;
-use crate::domain::error::R;
+use crate::domain::error::{FmError, R};
 use crate::infra::fs_safe::resolve;
 use crate::services::index::{reindex_data, review_index, Emit};
 use crate::services::snapshot::{snapshot, snapshot_data};
 use crate::services::tree::root_check::{self, RootCheck};
 use crate::services::tree::level;
-use crate::services::tree::tree_node::{lists_files, TreeNode, TreeSnapshot};
+use crate::services::listing::{self, Ticket};
+use crate::services::tree::tree_node::{lists_files, NodeMoves, TreeNode, TreeSnapshot};
 
 // Refresh only syncs the database with the disk (renames and review folders are the intake's); a manual one (`full`) also rebuilds the indexes.
 pub(super) fn refresh_flow(root: &Path, emit: Emit, rebuild: impl FnOnce(&Path, &Mapping) -> Vec<String>, full: bool) -> R<TreeSnapshot> {
@@ -54,6 +56,38 @@ pub async fn check_root(app: AppHandle) -> R<RootCheck> {
 #[tauri::command]
 pub async fn list_children(app: AppHandle, rel_parts: Vec<String>) -> R<Vec<TreeNode>> {
     run_unlocked(app, move |_, root| level::children(root, &rel_parts)).await
+}
+
+#[derive(serde::Serialize, Clone)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ListingEvent {
+    Batch { nodes: Vec<TreeNode> },
+    Done { moves: Vec<NodeMoves> },
+}
+
+// Rows arrive in chunks and end with Done; a cancelled listing just stops, since the window has moved on.
+#[tauri::command]
+pub async fn stream_children(app: AppHandle, request: u32, rel_parts: Vec<String>, on_event: Channel<ListingEvent>) -> R<()> {
+    let ticket = Ticket::take(request);
+    off_thread(move || {
+        let lost = |e: tauri::Error| FmError::Internal { message: format!("Could not send the listed rows: {e}") };
+        let send = |nodes| on_event.send(ListingEvent::Batch { nodes }).map_err(lost);
+        let cancelled = || ticket.cancelled();
+        let moves = match crate::services::downloads::split_root(&rel_parts) {
+            Some((root, rest)) => crate::services::downloads::stream(&super::downloads::base_of(&app, root)?, root, rest, cancelled, send)?.then(Vec::new),
+            None => level::stream_children(&app.state::<Storage>().root()?, &rel_parts, cancelled, send)?,
+        };
+        match moves {
+            Some(moves) => on_event.send(ListingEvent::Done { moves }).map_err(lost),
+            None => Ok(()),
+        }
+    })
+    .await?
+}
+
+#[tauri::command]
+pub async fn cancel_listing(request: u32) {
+    listing::cancel(request);
 }
 
 #[derive(serde::Serialize)]
@@ -100,24 +134,26 @@ struct FolderSize {
     size: u64,
 }
 
-// Each folder's total is emitted as soon as it is walked, so the rows fill in one by one while the call runs; a folder that cannot be resolved or read just never answers.
+// Each folder's total is emitted as soon as it is walked, so the rows fill in one by one while the call runs; a folder that cannot be resolved or read just never answers, and a newer call stops this one.
 #[tauri::command]
 pub async fn folder_sizes(app: AppHandle, targets: Vec<Vec<String>>) -> R<()> {
+    let ticket = crate::services::folder_size::supersede();
     off_thread(move || {
-        for rel_parts in targets {
-            let path = match super::downloads::system_path(&app, &rel_parts) {
-                Some(path) => path,
-                None => app.state::<Storage>().root().and_then(|root| resolve(&root, &rel_parts)),
-            };
-            let Ok(path) = path else { continue };
-            if !path.is_dir() {
-                continue;
-            }
-            let size = crate::services::folder_size::total(&path);
-            if let Err(e) = app.emit("fm://folder-size", FolderSize { rel_parts, size }) {
+        let jobs: Vec<(Vec<String>, std::path::PathBuf)> = targets
+            .into_iter()
+            .filter_map(|rel_parts| {
+                let path = match super::downloads::system_path(&app, &rel_parts) {
+                    Some(path) => path,
+                    None => app.state::<Storage>().root().and_then(|root| resolve(&root, &rel_parts)),
+                };
+                path.ok().filter(|p| p.is_dir()).map(|p| (rel_parts, p))
+            })
+            .collect();
+        crate::services::folder_size::run(&jobs, ticket, |rel_parts, size| {
+            if let Err(e) = app.emit("fm://folder-size", FolderSize { rel_parts: rel_parts.clone(), size }) {
                 eprintln!("Could not report a folder size: {e}");
             }
-        }
+        });
     })
     .await
 }

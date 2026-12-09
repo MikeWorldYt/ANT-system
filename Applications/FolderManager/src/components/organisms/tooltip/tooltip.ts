@@ -2,6 +2,7 @@
 import { el } from "../../dom";
 import { comboKeys } from "../../../services/key-label";
 import { comboOf } from "../../../hooks/shortcuts";
+import { countItems } from "../../../hooks/item-count";
 import type { KeyCombo } from "../../../services/store/state";
 
 const DELAY_MS = 400;
@@ -12,10 +13,13 @@ const SHORTCUTS: Record<string, string | KeyCombo> = {
   "New tab": { code: "KeyT", mod: true, alt: false },
   Add: "newNode",
   Settings: "openSettings",
+  Back: { code: "ArrowLeft", mod: false, alt: true },
+  Forward: { code: "ArrowRight", mod: false, alt: true },
   "Up one level": "goUp",
   "Collapse side panel": "toggleSidePanel",
   "Expand side panel": "toggleSidePanel",
   "Edit details": "editDetails",
+  "Open batch": "openBatch",
   Delete: { code: "Delete", mod: false, alt: false },
 };
 
@@ -32,6 +36,7 @@ const MENU_SHORTCUTS: Record<string, string | KeyCombo> = {
   Paste: { code: "KeyV", mod: true, alt: false },
   "Add to favorites": "toggleFavorite",
   "Remove from favorites": "toggleFavorite",
+  "Open in batch": "openBatch",
   "New node": "newNode",
   "New folder": "newNode",
   "New worknode": "newWorknode",
@@ -50,6 +55,7 @@ const keysFor = (text: string): string[] => {
 const tip = el("div", { class: "app-tooltip", role: "tooltip", "aria-hidden": "true" });
 let owner: HTMLElement | null = null;
 let timer: number | undefined;
+let stopCount: (() => void) | null = null;
 
 // The text moves to data-tip, so the browser has no title left to show; a title set again later is taken over the same way.
 function textOf(target: HTMLElement): string {
@@ -75,14 +81,24 @@ function place(target: HTMLElement): void {
 function show(target: HTMLElement): void {
   const text = textOf(target);
   if (!text || !target.isConnected) return;
-  const keys = keysFor(text);
-  tip.replaceChildren(el("span", { class: "app-tooltip-text" }, text), ...(keys.length > 0 ? [el("span", { class: "app-tooltip-keys" }, ...keys.map((k) => el("kbd", {}, k)))] : []));
+  // Menu buttons go by the menu's own shortcut list, so the quick row's icons show Ctrl+C and the like.
+  // A dialog's own Back and Forward have no keys: global shortcuts rest while it is open.
+  const keys = target.closest(".ctx-menu") ? menuKeys(text) : target.closest("dialog") ? [] : keysFor(text);
+  const label = el("span", { class: "app-tooltip-text" }, text);
+  tip.replaceChildren(label, ...(keys.length > 0 ? [el("span", { class: "app-tooltip-keys" }, ...keys.map((k) => el("kbd", {}, k)))] : []));
   tip.classList.add("shown");
   place(target);
+  // The count joins once it is read, so a slow disk never delays the tip.
+  stopCount = countItems(target, (count) => {
+    label.textContent = `${text} · ${count}`;
+    place(target);
+  });
 }
 
 function hide(): void {
   window.clearTimeout(timer);
+  stopCount?.();
+  stopCount = null;
   owner = null;
   tip.classList.remove("shown");
 }
@@ -100,7 +116,12 @@ const tipped = (node: EventTarget | null): HTMLElement | null => (node instanceo
 
 export function installTooltips(): void {
   document.body.append(tip);
-  document.addEventListener("mouseover", (ev) => enter(tipped(ev.target)));
+  // Content drawn under a still cursor (startup, repaints) fires mouseover too, so a tip waits for the pointer to really move.
+  document.addEventListener("mouseover", (ev) => {
+    const t = tipped(ev.target);
+    if (t === null) enter(null);
+  });
+  document.addEventListener("mousemove", (ev) => enter(tipped(ev.target)), { passive: true });
   document.addEventListener("focusin", (ev) => {
     const t = tipped(ev.target);
     if (t?.matches(":focus-visible")) enter(t);

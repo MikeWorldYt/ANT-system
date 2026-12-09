@@ -7,7 +7,8 @@ use std::path::Path;
 
 use serde_yaml::{Mapping, Value};
 
-use super::{child_rel, ensure_free, finish, guard_frozen, load_synced_at, locate, persist, register_ids, scope, Mutation};
+use super::save::register_ids_at;
+use super::{child_rel, ensure_free, finish, guard_frozen, load_synced_at, locate, persist, scope, Mutation};
 use crate::domain::names::{editable_part, next_available_id, next_main_category_id, next_track_number, sanitize_train_case, sanitize_upper};
 use crate::infra::scan::list_subdirs;
 use crate::domain::tree_types::{child_entries, META_KEYS};
@@ -138,8 +139,8 @@ pub fn add_node_named(root: &Path, parent: &[String], kind: NewKind, name: Optio
             warnings.push(format!("Could not apply the Outcomes defaults: {e}"));
         }
     }
-    let moved = register_ids(root, &mut data, &mut warnings);
     let new_rel = child_rel(parent, &new_name);
+    let moved = register_ids_at(root, &mut data, std::slice::from_ref(&new_rel), &mut warnings);
     Ok(finish(root, &data, false, Some(new_rel.clone()), warnings, scope(&synced.or_unscoped(moved), vec![new_rel])))
 }
 

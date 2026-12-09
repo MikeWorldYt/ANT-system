@@ -1,9 +1,12 @@
 /* Tree view rows, indented by depth, and the legend of an empty folder. */
-.tree { min-height: 100%; outline-offset: -2px; padding: 12px 0; }
-.row { padding: 3px 8px 3px calc(8px + var(--depth, 0) * 18px); }
+.tree { position: relative; isolation: isolate; min-height: 100%; outline-offset: -2px; padding: 12px 0; }
+.row { position: relative; padding: 3px 8px 3px calc(8px + var(--depth, 0) * 18px); }
 .tree:focus-visible .row.selected { outline: 2px solid var(--button); outline-offset: -2px; }
 .row:hover { background: var(--state-hover); }
-.row.selected { background: var(--highlight); box-shadow: inset 3px 0 0 var(--button); }
+/* The highlight is a layer under the row's content so it can glide to a new row on its own. */
+.row.selected, .row.marked:not(.selected) { background: transparent; }
+.row.selected::before, .row.marked::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.row.selected::before { background: var(--highlight); box-shadow: inset 3px 0 0 var(--button); }
 .row.ghost .name { color: var(--ghost-text); font-style: italic; }
 .tree-legend { padding: 3px 8px 3px calc(8px + var(--depth, 0) * 18px); color: var(--muted); font-size: var(--fs-label); }
-.row.marked:not(.selected) { background: color-mix(in srgb, var(--highlight) 55%, transparent); }
+.row.marked:not(.selected)::before { background: color-mix(in srgb, var(--highlight) 55%, transparent); }

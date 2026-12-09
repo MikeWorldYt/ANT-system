@@ -2,6 +2,7 @@
 import { el } from "../../dom";
 import { nameIcon } from "../../atoms/icons";
 import { ended, type ReplayClock } from "../../../hooks/automations/replay-clock";
+import { localHome } from "../../../hooks/automations/batch-groups";
 import type { PlannedFile } from "../../../services/ipc/types";
 
 const TYPE_MS = 11;
@@ -19,7 +20,7 @@ export interface Stage {
 const folderTile = (name: string) => el("div", { class: "grid-item replay-folder", "data-folder": name }, el("span", { class: "grid-art" }, nameIcon(name)), el("span", { class: "name" }, el("span", { class: "name-text" }, name)));
 
 // The group a file joins: a folder inside Downloads, or the node it leaves for.
-const groupOf = (r: PlannedFile): string | null => (r.target ? `@${r.target.join("/")}` : (r.folder ?? r.project));
+const groupOf = (r: PlannedFile): string | null => (r.target ? `@${r.target.join("/")}` : localHome(r));
 
 // The rest of the grid slides into the room the moved tiles left, the way the real view closes up.
 function closeUp(clock: ReplayClock, grid: HTMLElement, gone: HTMLElement[], change: () => void): Promise<void> {
@@ -49,7 +50,7 @@ export function createStage(view: HTMLElement | null, folder: string[], rows: Pl
     const t = tileOf(r.file);
     if (t) tiles.set(r, t);
   }
-  const inside = new Set(rows.filter((r) => !r.target).map((r) => r.folder ?? r.project).filter((f): f is string => !!f));
+  const inside = new Set(rows.filter((r) => !r.target).map(localHome).filter((f): f is string => !!f));
   const folders = new Map<string, HTMLElement>();
   for (const f of inside) {
     const t = dirs.has(f.toLowerCase()) ? tileOf(f) : null;

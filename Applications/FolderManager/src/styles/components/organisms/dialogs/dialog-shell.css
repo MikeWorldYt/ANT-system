@@ -1,33 +1,50 @@
 /* Shared look of every modal built by the dialog shell, info and action dialogs alike. */
 dialog.confirm {
-  max-width: 380px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-md);
+  max-width: 380px; padding: 20px; border: 1px solid var(--border); border-radius: var(--radius-md);
   background: var(--input-bg); color: var(--text);
 }
+dialog.confirm:not(.dialog-wide) { width: calc(100vw - 48px); max-width: 400px; }
 dialog.confirm::backdrop { background: rgb(0 0 0 / 0.6); }
-dialog.confirm h2 { margin: 0 0 8px; font-size: var(--fs-title); color: var(--title); }
+dialog.confirm h2 { margin: 0 0 8px; font-size: var(--fs-title); line-height: 1.3; color: var(--title); }
+dialog.confirm form > p, .dialog-text { margin: 0 0 8px; line-height: 1.45; }
 dialog.dialog-wide { max-width: min(860px, calc(100vw - 32px)); border-radius: var(--radius-md); }
-dialog.warning-confirm {
-  position: relative; overflow: visible; width: calc(100vw - 48px); max-width: 460px; padding: 24px;
-  border-radius: var(--radius-md);
+dialog.confirm.warning-confirm {
+  position: relative; overflow: visible; max-width: 420px; padding: 20px 24px;
+  border-color: color-mix(in srgb, var(--st-review) 40%, var(--border));
 }
-dialog.warning-confirm form { position: relative; }
+dialog.warning-confirm form { position: relative; padding: 0 30px; }
+/* Offset past the padding so the icon pokes out of the top-left corner. */
 .warning-confirm-icon {
-  position: absolute; top: -36px; left: -36px; z-index: 1;
-  display: block; width: 72px; height: 68px;
-  filter: drop-shadow(0 3px 4px rgb(0 0 0 / 0.65));
+  position: absolute; top: -32px; left: -42px; z-index: 1;
+  display: block; width: 60px; height: 56px; pointer-events: none;
+  filter: drop-shadow(0 3px 4px rgb(0 0 0 / 0.6));
 }
 .warning-confirm-icon .gui-icon { width: 100%; height: 100%; }
-.warning-confirm h2 { padding-left: 40px; }
-.warning-confirm form > h2 { margin-bottom: 16px; }
-.warning-confirm-copy { display: grid; gap: 16px; }
+.warning-confirm form > h2 { margin-bottom: 12px; }
+.warning-confirm-copy { display: grid; gap: 8px; }
 .warning-confirm-copy p { margin: 0; line-height: 1.45; }
 .warning-confirm-copy a { color: var(--st-review); text-underline-offset: 2px; }
 .agent-confirm-items { max-height: 200px; margin: 0; padding-left: 20px; overflow: auto; overflow-wrap: anywhere; }
-.warning-confirm .btn { border-radius: var(--radius-sm); }
-.warning-confirm .dialog-buttons { margin-top: 24px; }
+.warning-confirm .dialog-buttons { margin-top: 20px; }
 .dialog-text { white-space: pre-line; }
 .dialog-input { width: 100%; padding: 8px; font: inherit; color: var(--text); background: var(--field-bg); border: 1px solid transparent; border-radius: var(--radius-sm); }
+.dialog-choices { display: grid; gap: 8px; margin-top: 4px; }
+.dialog-choice { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.dialog-choice input { margin: 0; accent-color: var(--accent); }
 .dialog-fields { display: grid; gap: 10px; }
 .dialog-field { display: grid; gap: 4px; font-size: var(--fs-label); color: var(--muted); }
 textarea.dialog-input { resize: vertical; }
 .dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+dialog:not(.picker-dialog) .dialog-buttons .btn { min-width: 84px; padding: 6px 14px; }
+/* Every modal drops in from just above with a fade; its backdrop fades with it. */
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open] { animation: dialog-drop 180ms ease-out; }
+  dialog[open]::backdrop { animation: dialog-fade 180ms ease-out; }
+}
+@keyframes dialog-drop { from { opacity: 0; transform: translateY(-16px); } }
+@keyframes dialog-fade { from { opacity: 0; } }
+/* Windows let the app show through, like the graph's file boxes; the page behind a modal blurs so the window stays the focus. */
+dialog.confirm, dialog.settings-window[open] { background: color-mix(in srgb, var(--input-bg) var(--dialog-a), transparent); backdrop-filter: blur(12px); }
+dialog.confirm::backdrop, dialog.settings-window::backdrop { backdrop-filter: blur(1px); }
+/* Text stays selectable for copying or translating; buttons do not. */
+dialog button { user-select: none; }

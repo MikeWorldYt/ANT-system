@@ -7,10 +7,13 @@
   pointer-events: none; color: var(--text); background: var(--input-bg); border: 1px solid var(--accent); border-radius: var(--radius-sm); box-shadow: var(--elev-2);
 }
 .drag-ghost-item { position: fixed; z-index: 1000; display: grid; justify-items: start; pointer-events: none; }
-.drag-ghost-icon { width: 48px; height: 48px; padding: 6px; background: color-mix(in srgb, var(--input-bg) 85%, transparent); border: 1px solid var(--accent); border-radius: var(--radius-sm); }
-.drag-ghost-count { position: absolute; top: -6px; left: 50px; min-width: 18px; padding: 0 5px; color: var(--on-accent); background: var(--accent); border-radius: var(--radius-md); font-size: var(--fs-caption); text-align: center; }
+.drag-ghost-art { position: relative; box-sizing: border-box; display: grid; place-items: center; width: 64px; height: 64px; padding: 5px; color: var(--text); background: color-mix(in srgb, var(--input-bg) 85%, transparent); border: 1px solid var(--accent); border-radius: var(--radius-sm); }
+.drag-ghost-art > img { width: 52px; height: 52px; object-fit: contain; border-radius: var(--radius-xs); }
+.drag-ghost-art > .gui-icon { width: 44px; height: 44px; }
+.drag-ghost-count { position: absolute; bottom: 0; left: 50%; min-width: 18px; box-sizing: border-box; padding: 0 5px; color: var(--on-accent); background: var(--accent); border-radius: var(--radius-md); font-size: var(--fs-caption); text-align: center; transform: translate(-50%, 50%); }
 .drag-ghost-mode { margin: 2px 0 0 36px; padding: 1px 6px; color: #1f5fbf; background: #fff; border: 1px solid #8a8a8a; font-size: var(--fs-label); white-space: nowrap; }
+.drag-ghost-art:has(.drag-ghost-count) + .drag-ghost-mode { margin-top: 12px; }
 .marquee {
   position: fixed; z-index: 1000; pointer-events: none; box-sizing: border-box;
-  border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent);
+  border: 1px dashed var(--accent); border-radius: var(--radius-xs); background: color-mix(in srgb, var(--accent) 15%, transparent);
 }

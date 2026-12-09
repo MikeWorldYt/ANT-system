@@ -7,7 +7,7 @@ import { keyOf, setColumnSort, sortOf, state, type ColumnSort } from "../../../s
 import { SORT_KEYS, orderedModes, type ViewPicker } from "../bars/toolbar";
 import { VIEW_ICONS } from "../../molecules/view-choice";
 import { folderFlagItems } from "./folder-flags";
-import { menuIcon, closingItem, menuItem, separator, submenu, type Submenu } from "../../molecules/menu";
+import { captioned, menuIcon, closingItem, menuItem, separator, submenu, type Submenu } from "../../molecules/menu";
 import { guiIcon, type GuiIcon } from "../../atoms/gui-icons";
 import type { TreeNode } from "../../../services/ipc/types";
 
@@ -15,6 +15,7 @@ export interface MenuParts {
   items: HTMLButtonElement[];
   subs: Submenu[];
   content: HTMLElement[];
+  quick?: HTMLButtonElement[];
 }
 
 // The folder's contents are sorted under its own key, not under the column its row stands in.
@@ -63,6 +64,8 @@ export function boardMenu(node: TreeNode, views: ViewPicker, close: (restore?: b
   const newWorknode = action("New worknode", canAdd, () => void addChild(node, "worknode"));
   // Like the toolbar's Add menu, a main category gets no worknode.
   const addItems = node.relParts.length === 1 ? [newNode] : [newNode, newWorknode];
+  captioned(newNode, node.actions.addFolder ? "Folder" : "Node");
+  captioned(newWorknode, "Worknode");
   paste.prepend(guiIcon("paste"));
   reload.prepend(guiIcon("refresh"));
   newNode.prepend(guiIcon("add"));
@@ -74,8 +77,9 @@ export function boardMenu(node: TreeNode, views: ViewPicker, close: (restore?: b
   const reorderItems = canReorderIds(node) ? [action("Reorder by id…", true, () => void reorderIds(node))] : [];
 
   return {
-    items: [open, ...pasteItems, ...subs.map((s) => s.trigger), reload, ...flagItems, manage, ...reorderItems, ...addItems, properties],
+    items: [open, ...subs.map((s) => s.trigger), reload, ...flagItems, manage, ...reorderItems, properties],
     subs,
-    content: [open, separator(), ...pasteItems, ...(pasteItems.length > 0 ? [separator()] : []), ...subs.map((s) => s.element), reload, separator(), ...flagItems, manage, ...reorderItems, separator(), ...addItems, separator(), properties],
+    content: [open, separator(), ...subs.map((s) => s.element), reload, separator(), ...flagItems, manage, ...reorderItems, separator(), properties],
+    quick: [...pasteItems, ...addItems],
   };
 }

@@ -1,4 +1,4 @@
-// Drags storage folders and files out to Explorer or the desktop, offered only as a move.
+// Drags storage and native-folder items out to Explorer and other apps; storage folders are offered only as a move.
 #[cfg(test)]
 mod tests;
 
@@ -8,24 +8,39 @@ use std::sync::mpsc;
 use serde_yaml::Mapping;
 use tauri::{AppHandle, Manager};
 
-use super::{off_thread, run_locked};
+use super::{base_of, off_thread, run_locked};
 use crate::domain::error::{FmError, R};
 use crate::domain::tree_types::flags_in;
 use crate::domain::config::MAIN_FLAG;
 use crate::infra::fs_safe::join_rel;
+use crate::services::downloads::{path_of, split_root};
 use crate::services::mutations::{self, locate, Target};
 use crate::platform::drag_out::{drag_folders, ALLOWED_EFFECTS, FILE_EFFECTS};
 use crate::services::tree::tree_node::is_reserved;
 use crate::services::tree::tree_store::{self, get_node};
 
+// The disk paths of what is leaving the storage or a native folder, each checked, in the order given, and the drop effects they allow.
+pub(super) async fn leaving(app: &AppHandle, targets: Vec<Vec<String>>) -> R<(Vec<PathBuf>, u32)> {
+    let (native, stored): (Vec<_>, Vec<_>) = targets.iter().cloned().partition(|t| split_root(t).is_some());
+    let stored_paths = if stored.is_empty() {
+        Vec::new()
+    } else {
+        run_locked(app.clone(), move |root| {
+            let data = tree_store::load_paths(root, &stored)?;
+            stored.iter().map(|target| drag_plan(root, &data, target)).collect::<R<Vec<PathBuf>>>()
+        })
+        .await?
+    };
+    let effects = if stored_paths.iter().all(|p| p.is_file()) { FILE_EFFECTS } else { ALLOWED_EFFECTS };
+    let native_paths = native.iter().map(|target| native_plan(target, |root| base_of(app, root))).collect::<R<Vec<PathBuf>>>()?;
+    let (mut stored_paths, mut native_paths) = (stored_paths.into_iter(), native_paths.into_iter());
+    let paths = targets.iter().filter_map(|t| if split_root(t).is_some() { native_paths.next() } else { stored_paths.next() }).collect();
+    Ok((paths, effects))
+}
+
 #[tauri::command]
 pub async fn start_drag_out(app: AppHandle, targets: Vec<Vec<String>>) -> R<u32> {
-    let paths = run_locked(app.clone(), move |root| {
-        let data = tree_store::load_paths(root, &targets)?;
-        targets.iter().map(|target| drag_plan(root, &data, target)).collect::<R<Vec<PathBuf>>>()
-    })
-    .await?;
-    let effects = if paths.iter().all(|p| p.is_file()) { FILE_EFFECTS } else { ALLOWED_EFFECTS };
+    let (paths, effects) = leaving(&app, targets).await?;
     let logged = paths.clone();
     let (tx, rx) = mpsc::channel();
     app.run_on_main_thread(move || {
@@ -45,6 +60,14 @@ pub async fn start_drag_out(app: AppHandle, targets: Vec<Vec<String>>) -> R<u32>
         }
     }
     effect
+}
+
+// The native folder itself stays put; only what is inside it can leave.
+pub(super) fn native_plan(target: &[String], base: impl Fn(&str) -> R<PathBuf>) -> R<PathBuf> {
+    let missing = || FmError::NotFound { rel_parts: target.to_vec() };
+    let (root, rest) = split_root(target).filter(|(_, rest)| !rest.is_empty()).ok_or_else(missing)?;
+    let path = path_of(&base(root)?, rest)?;
+    if path.exists() { Ok(path) } else { Err(missing()) }
 }
 
 pub(super) fn drag_plan(root: &Path, data: &Mapping, target: &[String]) -> R<PathBuf> {

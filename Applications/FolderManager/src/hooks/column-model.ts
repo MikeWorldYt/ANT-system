@@ -3,6 +3,7 @@ import { sortedForColumns } from "../services/store/sort";
 import { isReviewRoot } from "../services/store/node-info";
 import { findNode, keyOf, listed, sortOf, state } from "../services/store/state";
 import { virtualNodes } from "../services/store/virtual";
+import { partialRows } from "../services/store/listing";
 import type { TreeNode } from "../services/ipc/types";
 
 export interface Column {
@@ -43,7 +44,8 @@ export function buildColumns(opened: string | null, held: string | null = null):
     // The review folder's list stays open while it is selected, so its filter legend has a column to sit in.
     if (key === state.selectedKey && key !== opened && key !== held && !isReviewRoot(open)) break;
     if (open.children === null) {
-      cols.push({ nodes: [], loading: true, parent: open, listing: false, pathKey: null });
+      const rows = partialRows(key);
+      cols.push({ nodes: rows ? sorted(rows, open) : [], loading: rows === undefined, parent: open, listing: false, pathKey: null });
       break;
     }
     cols.push({ nodes: sorted(open.children, open), loading: false, parent: open, listing: false, pathKey: chain[i + 1] ?? null });

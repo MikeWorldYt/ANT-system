@@ -12,7 +12,7 @@ use super::{child_rel, ensure_free, finish, guard_frozen, load_synced_at, locate
 use crate::domain::config::DATA_DIR;
 use crate::domain::error::{FmError, R};
 use crate::domain::names::support_kind;
-use crate::domain::support_rules::{allowed_kinds, support_folder_name};
+use crate::domain::support_rules::{allowed_kinds, support_folder_name, LEGACY_KINDS};
 use crate::domain::tree_types::type_base;
 use crate::infra::fs_safe::{dir_entries, validate_component, Journal, StorageLock};
 use crate::infra::scan::list_subdirs;
@@ -81,6 +81,11 @@ pub fn support_rows(root: &Path, rel: &[String]) -> R<Option<Vec<SupportRow>>> {
             rows.push(SupportRow { kind, name: name.clone(), exists: true, empty: is_empty(&target.abs.join(name))? });
         }
     }
+    for name in &children {
+        if let Some(kind) = support_kind(name).filter(|k| LEGACY_KINDS.contains(k)) {
+            rows.push(SupportRow { kind, name: name.clone(), exists: true, empty: is_empty(&target.abs.join(name))? });
+        }
+    }
     Ok(Some(rows))
 }
 
@@ -122,7 +127,7 @@ pub fn remove_support(root: &Path, rel: &[String], name: &str, recycle: impl FnO
     let (mut data, synced) = load_synced_at(root, rel)?;
     let (target, kinds) = editable_holder(root, &data, rel)?;
     let child = child_rel(rel, name);
-    if !support_kind(name).is_some_and(|kind| kinds.contains(&kind)) {
+    if !support_kind(name).is_some_and(|kind| kinds.contains(&kind) || LEGACY_KINDS.contains(&kind)) {
         return Err(FmError::InvalidPath { rel_parts: child, reason: "not a support folder this node may hold".to_string() });
     }
     if !list_subdirs(&target.abs)?.iter().any(|existing| existing == name) {

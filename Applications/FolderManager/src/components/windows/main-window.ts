@@ -5,6 +5,7 @@ import { createSearchBar } from "../organisms/bars/search-bar";
 import { createSidePanel } from "../organisms/bars/side-panel";
 import { createStatusLine } from "../organisms/bars/status-line";
 import { createTabBar } from "../organisms/bars/tab-bar";
+import { createTitleBar } from "../organisms/bars/title-bar";
 import { createToolbar, type ViewPicker } from "../organisms/bars/toolbar";
 import { installContextMenu, installNavMenu } from "../organisms/menus/context-menu";
 import { installDragOut } from "../../hooks/drag-out";
@@ -81,7 +82,7 @@ export function createMainWindow(app: HTMLElement) {
   const batchViews = [createBatchView(panes, false), createBatchView(panes, true)];
   const batch = { render: () => batchViews.forEach((b) => b.render()) };
   const main = el("main", { class: "app-main" }, nav.element, nav.handle, stage, board.element, ...batchViews.map((b) => b.element), ...panel.elements);
-  app.append(tabBar.element, navigator.element, main, createStatusLine());
+  app.append(...createTitleBar(), tabBar.element, navigator.element, main, createStatusLine());
   installContextMenu(panes, () => views.current().focus(), viewPicker);
   installNavMenu(nav.element, () => nav.element.querySelector<HTMLElement>(".tree")?.focus({ preventScroll: true }));
   return { views, toolbar, navigator, tabBar, splitOverlay, search, panel, board, advanced, batch, nav, openSelected };

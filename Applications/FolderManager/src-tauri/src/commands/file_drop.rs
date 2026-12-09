@@ -29,6 +29,12 @@ pub async fn drop_files(app: AppHandle, target: Vec<String>, paths: Vec<String>,
     .await
 }
 
+// A drop the frontend turns into an in-app move still copies when Ctrl is held, as drop_files would.
+#[tauri::command]
+pub fn drop_copies() -> bool {
+    ctrl_held()
+}
+
 // Paste follows the clipboard's cut or copy, never the Ctrl key.
 #[tauri::command]
 pub async fn paste_files(app: AppHandle, target: Vec<String>) -> R<DropOutcome> {

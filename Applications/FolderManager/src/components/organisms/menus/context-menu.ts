@@ -1,8 +1,6 @@
 // Context menu shared by every view; item enablement comes only from node.actions.
-import { el } from "../../dom";
 import { guiIcon } from "../../atoms/gui-icons";
 import { kindIcon } from "../../atoms/icons";
-import { menuKeys } from "../tooltip/tooltip";
 import { statusIcon } from "../../atoms/status-mark";
 import { importantLabel, isWorknode, ownerOf, STATUSES, TYPES } from "../../../services/store/node-info";
 import { hideMany, hideNode, remove, removeDownloads, removeMany, setDetails, setFavorite, setFavorites, setImportant, setLinkHidden, setManyDetails, setType } from "../../../hooks/ops";
@@ -12,9 +10,13 @@ import { createShortcut, putOnClipboard } from "../../../hooks/folder-share";
 import { openTab } from "../../../hooks/tabs";
 import { copyPath, openFolder, openInApp, openInSplit } from "../../../hooks/path-actions";
 import { showProperties } from "../../../hooks/properties";
+import { batch, openBatchFrom } from "../../../hooks/automations/batch";
+import { reviewScope } from "../../../hooks/automations/scope/review-scope";
 import { isSelected, keyOf, selectedNodes, startEdit, state, virtualRoot } from "../../../services/store/state";
 import { menuItems, runMenuItem } from "../../../extensions/host";
-import { autoDismiss, menuIcon, focusInitial, closingItem, menuItem, place, rove, separator, submenu, type Submenu } from "../../molecules/menu";
+import { menuIcon, closingItem, menuItem, separator, submenu, type Submenu } from "../../molecules/menu";
+import { installMenuPopup } from "./menu-popup-host";
+import { openMenuWith } from "./open-menu";
 import { boardMenu, type MenuParts } from "./board-menu";
 import { nativeBackgroundMenu } from "./native-menu";
 import { folderFlagItems } from "./folder-flags";
@@ -43,8 +45,6 @@ declare global {
     "fm:native-menu": CustomEvent<NativeMenuRequest>;
   }
 }
-
-let dismissOpen: (() => void) | null = null;
 
 function dispatch(host: Element, detail: MenuRequest): void {
   host.dispatchEvent(new CustomEvent<MenuRequest>("fm:node-menu", { bubbles: true, detail }));
@@ -82,12 +82,24 @@ export function folderContextMenu(ev: MouseEvent, folder: TreeNode | null, host:
   dispatch(host, { node: folder, x: ev.clientX, y: ev.clientY, folderOnly: true });
 }
 
+export { openMenuWith };
+
 export const isMenuKey = (ev: KeyboardEvent) => ev.key === "ContextMenu" || (ev.key === "F10" && ev.shiftKey);
 
 export function nodeMenuFromKey(host: Element, node: TreeNode, anchor: Element | null): void {
   const r = (anchor ?? host).getBoundingClientRect();
   const nodes = isSelected(keyOf(node.relParts)) && state.selectedKeys.length > 1 ? selectedNodes() : undefined;
   dispatch(host, { node, nodes, x: r.left + 24, y: r.bottom });
+}
+
+// Several files of one review folder open its dry run, with the automations the folder runs ticked.
+function batchItems(nodes: TreeNode[], action: ReturnType<typeof closingItem>): HTMLButtonElement[] {
+  const scope = batch === null ? reviewScope() : null;
+  const parent = (n: TreeNode): string => n.relParts.slice(0, -1).join("/");
+  if (!scope?.review || scope.files.length !== nodes.length || !nodes.every((n) => n.file && parent(n) === parent(nodes[0] as TreeNode))) return [];
+  const item = action("Open in batch", !state.busy, () => void openBatchFrom(scope));
+  item.prepend(guiIcon("layout"));
+  return [item];
 }
 
 // Items in Downloads only open and copy: nothing there is a storage node, and the files are not ours to change.
@@ -101,16 +113,22 @@ function downloadsMenu(nodes: TreeNode[], close: (restore?: boolean) => void): M
     void removeDownloads(nodes);
   }, "ctx-item danger");
   del.prepend(guiIcon("trash"));
-  if (!one) return { items: [copy, cut, del], subs: [], content: [copy, cut, separator(), del] };
+  copy.prepend(guiIcon("duplicate"));
+  cut.prepend(guiIcon("cut"));
+  if (!one) {
+    const inBatch = batchItems(nodes, action);
+    return { items: inBatch, subs: [], content: inBatch, quick: [cut, copy, del] };
+  }
   const open = action(one.file ? "Open" : "Open folder location", one.actions.open, () => void openFolder(one));
   const copyPathItem = action("Copy path", one.actions.copyPath, () => void copyPath(one));
   const rename = menuItem("Rename", "menuitem", one.actions.rename, () => {
     close(false);
     startEdit(one.relParts);
   });
+  rename.prepend(guiIcon("pencil"));
   const locate = one.file ? [revealItem(one, action)] : [];
   const properties = action("Properties", true, () => showProperties(one));
-  return { items: [open, ...locate, copyPathItem, copy, cut, rename, del, properties], subs: [], content: [open, ...locate, copyPathItem, separator(), copy, cut, rename, separator(), del, separator(), properties] };
+  return { items: [open, ...locate, copyPathItem, properties], subs: [], content: [open, ...locate, copyPathItem, separator(), properties], quick: [cut, copy, rename, del] };
 }
 
 // Shows the file in the system explorer with it selected inside its folder.
@@ -147,7 +165,8 @@ function nodeMenu(node: TreeNode, close: (restore?: boolean) => void): MenuParts
   const properties = action("Properties", true, () => showProperties(node));
   // A review link only opens its owner folder, so the actions that change the folder do not apply.
   if (node.linked) {
-    return { items: [open, copyPathItem, favorite, ...hideItems, copy, properties], subs: [], content: [open, copyPathItem, favorite, ...hideItems, separator(), copy, separator(), properties] };
+    copy.prepend(guiIcon("duplicate"));
+    return { items: [open, copyPathItem, favorite, ...hideItems, properties], subs: [], content: [open, copyPathItem, favorite, ...hideItems, separator(), properties], quick: [copy] };
   }
   const shortcut = action("Create shortcut", true, () => void createShortcut(node));
   for (const [item, icon] of [[rename, "pencil"], [copy, "duplicate"], [cut, "cut"], [shortcut, "link"]] as const) item.prepend(guiIcon(icon));
@@ -194,9 +213,10 @@ function nodeMenu(node: TreeNode, close: (restore?: boolean) => void): MenuParts
   if (node.file) {
     const revealFile = revealItem(node, action);
     return {
-      items: [open, revealFile, copyPathItem, rename, copy, cut, shortcut, del, properties],
+      items: [open, revealFile, copyPathItem, shortcut, properties],
       subs: [],
-      content: [open, revealFile, copyPathItem, separator(), rename, copy, cut, shortcut, separator(), del, separator(), properties],
+      content: [open, revealFile, copyPathItem, separator(), shortcut, separator(), properties],
+      quick: [cut, copy, rename, del],
     };
   }
 
@@ -205,21 +225,21 @@ function nodeMenu(node: TreeNode, close: (restore?: boolean) => void): MenuParts
   );
 
   return {
-    items: [openHere, open, openIn.trigger, copyPathItem, favorite, ...importantItems, ...hideItems, rename, copy, cut, ...shareItems, ...subs.map((s) => s.trigger), ...fileItems, hideElement, del, ...extras, properties],
+    items: [openHere, open, openIn.trigger, copyPathItem, favorite, ...importantItems, ...hideItems, ...shareItems, ...subs.map((s) => s.trigger), ...fileItems, hideElement, ...extras, properties],
     subs: [openIn, ...subs],
     content: [
       openHere, open, openIn.element, copyPathItem, favorite, ...importantItems, ...hideItems, separator(),
-      rename, copy, cut, ...shareItems, separator(),
+      ...(shareItems.length > 0 ? [...shareItems, separator()] : []),
       ...subs.map((s) => s.element), ...fileItems, separator(),
-      hideElement, del, ...(extras.length > 0 ? [separator(), ...extras] : []), separator(), properties,
+      hideElement, ...(extras.length > 0 ? [separator(), ...extras] : []), separator(), properties,
     ],
+    quick: [cut, copy, rename, del],
   };
 }
 
 // Owners come from the index asynchronously, so the flyout fills in after the menu is shown.
 function ownerSubmenu(nodes: TreeNode[], close: () => void, enabled: boolean): Submenu {
   const sub = submenu("Change owner", [], enabled);
-  const flyout = sub.element.querySelector(".ctx-flyout");
   suggestSearch("owner", "")
     .then((owners) => {
       const items = owners.map((o) =>
@@ -229,7 +249,7 @@ function ownerSubmenu(nodes: TreeNode[], close: () => void, enabled: boolean): S
         }, "ctx-item", nodes.every((n) => ownerOf(n) === o.value)),
       );
       sub.choices.push(...items);
-      flyout?.append(...items);
+      sub.flyout.append(...items);
     })
     .catch((e: unknown) => reportError("warning", e));
   return sub;
@@ -264,6 +284,7 @@ function selectionMenu(nodes: TreeNode[], close: (restore?: boolean) => void): M
   favorite.prepend(guiIcon("starred"));
   favorite.classList.toggle("ctx-favorite-add", favOn);
   const wkb = worknodeItems(nodes, close);
+  const inBatch = batchItems(nodes, action);
   const hideElement = action("Hide elements", nodes.every((n) => n.actions.hide), () => void hideMany(nodes));
   hideElement.prepend(guiIcon("hide"));
   const copy = action("Copy", true, () => void putOnClipboard(nodes, false));
@@ -273,16 +294,18 @@ function selectionMenu(nodes: TreeNode[], close: (restore?: boolean) => void): M
     void removeMany(nodes);
   }, "ctx-item danger");
   del.prepend(guiIcon("trash"));
+  copy.prepend(guiIcon("duplicate"));
+  cut.prepend(guiIcon("cut"));
   const subItems = wkb.subs.map((s) => s.trigger);
   return {
-    items: [favorite, ...wkb.items, copy, cut, ...subItems, hideElement, del],
+    items: [favorite, ...inBatch, ...wkb.items, ...subItems, hideElement],
     subs: wkb.subs,
     content: [
-      favorite, ...wkb.items, separator(),
-      copy, cut, separator(),
+      favorite, ...inBatch, ...wkb.items, separator(),
       ...(wkb.subs.length > 0 ? [...wkb.subs.map((s) => s.element), separator()] : []),
-      hideElement, del,
+      hideElement,
     ],
+    quick: [cut, copy, del],
   };
 }
 
@@ -297,51 +320,6 @@ function openMenu({ node, nodes, x, y, folderOnly }: MenuRequest, restoreFocus: 
     y,
     restoreFocus,
   );
-}
-
-export function openMenuWith(build: (close: (restore?: boolean) => void) => MenuParts, label: string, x: number, y: number, restoreFocus: () => void): void {
-  dismissOpen?.();
-  const { items, subs, content } = build(close);
-  for (const item of [...items, ...subs.flatMap((s) => s.choices)]) {
-    const keys = subs.some((s) => s.trigger === item) ? [] : menuKeys(item.textContent?.trim() ?? "");
-    if (keys.length > 0) item.append(el("span", { class: "app-tooltip-keys ctx-keys", "aria-hidden": "true" }, ...keys.map((k) => el("kbd", {}, k))));
-  }
-  const closeSubs = () => subs.filter((s) => !s.element.contains(document.activeElement)).forEach((s) => s.close());
-  items.forEach((item) => item.addEventListener("mouseenter", closeSubs));
-  subs.forEach((s) => s.trigger.addEventListener("mouseenter", s.open));
-  const menu = el("div", { class: "ctx-menu ctx-node", role: "menu", "aria-label": label }, ...content);
-  menu.addEventListener("mouseleave", closeSubs);
-
-  function close(restore = true): void {
-    menu.remove();
-    stopWatching();
-    dismissOpen = null;
-    if (restore) restoreFocus();
-  }
-
-  menu.addEventListener("keydown", (ev) => {
-    if (ev.key !== "Tab") {
-      const inside = subs.find((s) => s.element.contains(document.activeElement) && document.activeElement !== s.trigger);
-      if (inside) {
-        inside.onKey(ev);
-        return;
-      }
-      const current = subs.find((s) => s.trigger === document.activeElement);
-      if (current && (ev.key === "ArrowRight" || ev.key === "Enter" || ev.key === " ")) {
-        current.open();
-        focusInitial(current.choices);
-      } else if (ev.key !== "Escape" && !rove(items, ev)) return;
-    }
-    if (ev.key === "Tab" || ev.key === "Escape") close();
-    ev.preventDefault();
-    ev.stopPropagation();
-  });
-
-  document.body.append(menu);
-  place(menu, x, y);
-  const stopWatching = autoDismiss((t) => menu.contains(t), close, true);
-  dismissOpen = () => close(false);
-  items[0]?.focus();
 }
 
 // The navigation pane only moves around, so its menu offers where to open a folder, never changes to it.
@@ -369,6 +347,7 @@ export function installNavMenu(nav: HTMLElement, restoreFocus: () => void): void
 }
 
 export function installContextMenu(host: HTMLElement, restoreFocus: () => void, views: ViewPicker): void {
+  installMenuPopup();
   // Suppresses the WebView2 default menu everywhere except text fields, which keep copy and paste.
   document.addEventListener("contextmenu", (ev) => {
     const t = ev.target;

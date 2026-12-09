@@ -4,14 +4,16 @@ import { confirmDialog } from "../../components/organisms/dialogs/info-dialog/in
 import { reportError, setStatus } from "../../components/organisms/bars/status-line";
 import { applyMutation, refresh } from "../ops";
 
-export async function undoProjectSort(): Promise<void> {
+// False only when the user cancels, so the sort stays the next thing to undo.
+export async function undoProjectSort(): Promise<boolean> {
   try {
-    if (!(await api.canUndoProjectSort())) return;
-    if (!(await confirmDialog("Undo last sort", "The files go back to the review folder and the new project folders are removed.", "Undo"))) return;
+    if (!(await api.canUndoProjectSort())) return true;
+    if (!(await confirmDialog("Undo last sort", "The files go back to the review folder and the new project folders are removed.", "Undo"))) return false;
     await applyMutation(await api.undoProjectSort());
     setStatus("info", "The last sort was undone.");
   } catch (e) {
     reportError("error", e);
     await refresh();
   }
+  return true;
 }

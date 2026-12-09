@@ -3,7 +3,7 @@ import { resetPreferences, changeSetting } from "../../../../hooks/ops";
 import { startDebugLog } from "../../../../hooks/debug-log";
 import { openDevtools, openLogsFolder, stopDebugLog } from "../../../../services/ipc/api";
 import { state } from "../../../../services/store/state";
-import { confirmDialog } from "../../../organisms/dialogs/info-dialog/info-dialog";
+import { confirmDialog, warningConfirmDialog } from "../../../organisms/dialogs/info-dialog/info-dialog";
 import { reportError } from "../../../organisms/bars/status-line";
 import { buttonControl } from "../../../atoms/button";
 import { switchControl } from "../../../atoms/switch";
@@ -26,7 +26,7 @@ async function toggleLogging(on: boolean): Promise<boolean> {
 
 async function toggleAgentWrites(on: boolean): Promise<boolean> {
   const message = "AI agents connected through MCP will be able to create, rename, move and change folders in this storage. Deletes, moves and changes to many items still wait for your OK in this window.";
-  if (on && !(await confirmDialog("Let AI agents change this storage?", message, "Allow changes"))) return false;
+  if (on && !(await warningConfirmDialog("Let AI agents change this storage?", [message], "Allow changes", "danger"))) return false;
   return changeSetting("mcpWrites", on);
 }
 
@@ -48,6 +48,10 @@ export const advancedPage: SettingsPage = {
       description: "Off: agents connected through MCP can only read. On: they can change folders, and deletes, moves and batches still ask you here first",
       control: () => switchControl("Let AI agents change this storage", state.settings.mcpWrites, toggleAgentWrites),
     },
+    ...state.settings.mcpTrusted.map((kind) => ({
+      title: `AI agents skip the OK for "${kind}"`,
+      control: () => buttonControl("Forget", async () => void ((await changeSetting("mcpTrusted", state.settings.mcpTrusted.filter((k) => k !== kind))) && ctx.refresh())),
+    })),
     {
       title: "Administrate identifiers",
       description: "Adds \"Reorder by id…\" to the context menu to renumber a folder's items",
@@ -60,7 +64,7 @@ export const advancedPage: SettingsPage = {
         buttonControl(
           "Reset",
           async () => {
-            if (!(await confirmDialog("Reset preferences", "Every setting in this window goes back to its default. Your Worknodes are not touched.", "Reset"))) return;
+            if (!(await confirmDialog("Reset preferences", "Every setting in this window goes back to its default, and the warnings you chose not to see again come back. Your Worknodes are not touched.", "Reset"))) return;
             if (await resetPreferences()) ctx.refresh();
           },
           "danger",

@@ -1,13 +1,14 @@
 /* Navigation bar row and its breadcrumb or typed path. */
-.nav-bar { position: relative; display: flex; align-items: center; gap: 6px; padding: 10px 12px; background: var(--bg); border-radius: var(--radius-md) var(--radius-md) 0 0; }
+.nav-bar { position: relative; display: flex; align-items: center; gap: 6px; padding: 10px 12px; background: var(--bg); }
 .nav-bar .icon-btn { width: 32px; height: 32px; background: transparent; }
-.nav-bar .nav-add { background: var(--accent); color: var(--bg); }
+.nav-bar .nav-add { background: var(--accent); color: var(--bg-solid); }
 .breadcrumb {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px;
   overflow-x: auto; white-space: nowrap; scrollbar-width: none; background: var(--input-bg);
   border: 1px solid var(--border); border-radius: var(--radius-sm);
 }
-.breadcrumb.editing { padding: 0; }
+.breadcrumb.editing { position: relative; padding: 0; }
+.breadcrumb.editing .search-chip:first-child { margin-left: 8px; }
 .breadcrumb-other[hidden] { display: none; }
 .breadcrumb-other { color: var(--muted); font: inherit; text-align: left; cursor: pointer; opacity: 0.75; }
 .breadcrumb-other:hover, .breadcrumb-other:focus-visible { opacity: 1; }
@@ -22,6 +23,18 @@
 .crumb-btn.current { font-weight: 600; }
 .crumb-sep.db-edge { color: #e8b931; }
 .crumb-menu { background: none; border: 0; padding: 0 2px; cursor: pointer; border-radius: var(--radius-sm, 4px); }
-.crumb-menu:hover, .crumb-menu:focus-visible, .crumb-menu[aria-expanded="true"] { background: var(--tab-outline); outline: none; }
+.crumb-menu:hover, .crumb-menu:focus-visible, .crumb-menu[aria-expanded="true"] { background: var(--tab-outline); }
+.crumb-menu:hover, .crumb-menu[aria-expanded="true"] { outline: none; }
 .crumb-menu .gui-icon { transition: transform 0.12s; }
 .crumb-menu[aria-expanded="true"] .gui-icon { transform: rotate(90deg); }
+.path-suggest {
+  position: absolute; z-index: 900; box-sizing: border-box; max-height: min(404px, var(--avail, 100vh)); overflow-y: auto; margin: 0; padding: 4px 0;
+  list-style: none; background: var(--input-bg); border: 1px solid var(--border); box-shadow: var(--elev-2);
+}
+.path-suggest[hidden] { display: none; }
+.path-suggest .search-hit .virtual-icon { display: inline-flex; }
+.suggest-group { padding: 4px 12px 2px; color: var(--muted); font-size: var(--fs-label); text-transform: uppercase; }
+.path-suggest .search-hit { box-sizing: border-box; min-height: 22px; padding: 2px 12px; gap: 8px; }
+.path-suggest .search-hit img, .path-suggest .search-hit .gui-icon { width: 16px; height: 16px; flex: none; }
+.path-suggest .hit-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.path-suggest .search-divider { margin: 3px 0; }

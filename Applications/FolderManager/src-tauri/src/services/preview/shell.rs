@@ -1,7 +1,10 @@
 // Windows file images come from the shell, so icons and thumbnails match Explorer for every file type.
+use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::mem::size_of;
 use std::path::Path;
+use std::sync::{mpsc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use windows::core::HSTRING;
 use windows::Win32::Foundation::SIZE;
@@ -34,11 +37,82 @@ pub fn thumbnail_only(path: &Path, preview: bool) -> Option<String> {
     sized(path, if preview { PREVIEW_PIXELS } else { THUMBNAIL_PIXELS }, SIIGBF_THUMBNAILONLY).ok().flatten()
 }
 
+pub fn type_icon(path: &Path, pixels: u32) -> R<Option<String>> {
+    sized(path, pixels as i32, SIIGBF_ICONONLY)
+}
+
 pub const fn pixels(preview: bool) -> u32 {
     (if preview { PREVIEW_PIXELS } else { THUMBNAIL_PIXELS }) as u32
 }
 
+// Explorer asks for thumbnails in the background; here the call waits, and a shell whose thumbnailer is stuck never answers it.
+const THUMBNAIL_WAIT: Duration = Duration::from_secs(3);
+// After one stuck thumbnail the rest go straight to type icons for a while, so a stuck shell cannot hold thread after thread.
+const PAUSE_AFTER_STUCK: Duration = Duration::from_secs(60);
+static STUCK_AT: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn stuck_at() -> MutexGuard<'static, Option<Instant>> {
+    STUCK_AT.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+// Icon-only images depend on the file type alone, except for these, which carry an icon of their own per file.
+const OWN_ICON_TYPES: &[&str] = &["exe", "lnk", "ico", "url", "msi", "cur", "ani", "appref-ms"];
+// A storage holds few types, yet odd names can make up many extensions; past this the cache starts over.
+const MAX_TYPE_ICONS: usize = 512;
+static TYPE_ICONS: Mutex<BTreeMap<(String, i32), String>> = Mutex::new(BTreeMap::new());
+
+fn type_icons() -> MutexGuard<'static, BTreeMap<(String, i32), String>> {
+    TYPE_ICONS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+// Folders are left out, as their names can look like extensions and their icons can be custom.
+fn type_key(path: &Path, pixels: i32) -> Option<(String, i32)> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    (!ext.is_empty() && !OWN_ICON_TYPES.contains(&ext.as_str()) && path.is_file()).then_some((ext, pixels))
+}
+
+// A folder of a thousand files of one type costs the shell a single call.
+fn icon(path: &Path, pixels: i32) -> R<Option<String>> {
+    let Some(key) = type_key(path, pixels) else { return in_apartment(path, pixels, SIIGBF_ICONONLY) };
+    if let Some(url) = type_icons().get(&key) {
+        return Ok(Some(url.clone()));
+    }
+    let url = in_apartment(path, pixels, SIIGBF_ICONONLY)?;
+    if let Some(url) = &url {
+        let mut icons = type_icons();
+        if icons.len() >= MAX_TYPE_ICONS {
+            icons.clear();
+        }
+        icons.insert(key, url.clone());
+    }
+    Ok(url)
+}
+
+// Type icons never hang, so only thumbnails are waited for on a thread of their own; one that does not answer falls back to the icon.
 fn sized(path: &Path, pixels: i32, flags: SIIGBF) -> R<Option<String>> {
+    if flags == SIIGBF_ICONONLY {
+        return icon(path, pixels);
+    }
+    let paused = stuck_at().is_some_and(|at| at.elapsed() < PAUSE_AFTER_STUCK);
+    if !paused {
+        let (tx, rx) = mpsc::channel();
+        let owned = path.to_path_buf();
+        std::thread::spawn(move || {
+            // The caller has moved on when this fails; the answer is simply not needed anymore.
+            let _ = tx.send(in_apartment(&owned, pixels, flags));
+        });
+        match rx.recv_timeout(THUMBNAIL_WAIT) {
+            Ok(result) => return result,
+            Err(_) => {
+                eprintln!("Windows did not draw the thumbnail of {} within {THUMBNAIL_WAIT:?}; showing type icons for a while", path.display());
+                *stuck_at() = Some(Instant::now());
+            }
+        }
+    }
+    if flags == SIIGBF_THUMBNAILONLY { Ok(None) } else { icon(path, pixels) }
+}
+
+fn in_apartment(path: &Path, pixels: i32, flags: SIIGBF) -> R<Option<String>> {
     let initialized = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
     let result = bitmap_url(path, pixels, flags);
     if initialized {

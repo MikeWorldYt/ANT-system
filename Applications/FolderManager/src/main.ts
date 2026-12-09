@@ -3,7 +3,7 @@ import "./styles/index.css";
 import { createMainWindow } from "./components/windows/main-window";
 import { openSettings } from "./components/windows/settings";
 import { onDownloadsChanged, onDownloadsDictionary, onFileDrag, onReviewIndex, onStorageChanged, onUiRequest, onWindowFocus } from "./services/ipc/events";
-import { rememberSelection, state, subscribe } from "./services/store/state";
+import { flushNotify, flushSelection, rememberSelection, state, subscribe } from "./services/store/state";
 import { clearStatus, currentOperationStatus, setStatus, reportError } from "./components/organisms/bars/status-line";
 import { init, refresh, relistLevels } from "./hooks/ops";
 import { relistSystem } from "./hooks/relist";
@@ -14,24 +14,29 @@ import { handleFileDrag } from "./hooks/file-drop";
 import { answerAgent } from "./hooks/agent-ui";
 import { installShortcuts } from "./hooks/shortcuts";
 import { isRenderingOther, renderOther } from "./hooks/split";
-import { closeTab, nextTab, openSearchTab, openTab, syncTabs } from "./hooks/tabs";
+import { closeTab, nextTab, openSearchTab, openTab, openSavedTabs, syncTabs } from "./hooks/tabs";
 import { restoreFocus, trackFieldFocus } from "./hooks/focus-return";
 import { checkForUpdates } from "./hooks/updates";
 import { startBackups } from "./hooks/backups";
 import { installDebugLog, startDebugLog } from "./hooks/debug-log";
 import { applyAppearance } from "./hooks/appearance";
 import { BATCH_VIEWS, batch as batchMode, replanAfterDictionary, restoreBatch } from "./hooks/automations/batch";
+import { installBatchEscape } from "./hooks/automations/batch-escape";
+import { installBatchUndo } from "./hooks/automations/batch-undo";
 import { bindReplay } from "./hooks/automations/batch-replay";
 import { readPref, savePref } from "./services/store/prefs";
 import { startExtensions } from "./extensions/host";
 import { plural } from "./services/plural";
 import { onTourStart } from "./components/organisms/tour/onboarding-tour";
+import { returningFromMenu } from "./components/organisms/menus/menu-popup-host";
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) throw new Error("Missing #app mount point");
 
 const { views, toolbar, navigator, tabBar, splitOverlay, search, panel, board, advanced, batch, nav, openSelected } = createMainWindow(app);
 bindReplay({ viewChanged: () => toolbar.render() });
+installBatchEscape();
+installBatchUndo();
 installShortcuts({
   focusSearch: () => search.focus("folders"),
   searchFiles: () => void openSearchTab(""),
@@ -45,9 +50,10 @@ installShortcuts({
   newTab: () => openTab(),
   closeTab: () => closeTab(),
   nextTab,
+  pickView: toolbar.pickView,
 });
 
-// Tree and Graph cannot draw a batch: Tree gives way to List, Graph to the default view when the batch can use it, and either comes back after.
+// Tree, Columns and Graph cannot draw a batch: Tree gives way to List, the other two to the default view when the batch can use it, and each comes back after.
 let lastBatch: typeof batchMode = null;
 // The view the batch was drawn in, so a restored one comes back as a list or a grid.
 const BATCH_VIEW = "fm.batch.view";
@@ -58,7 +64,7 @@ function followBatch(): void {
     batchMode.viewBefore = before;
     if (!BATCH_VIEWS.includes(before)) {
       const preferred = state.settings.startView;
-      views.switchTo(before === "graph" && BATCH_VIEWS.includes(preferred) ? preferred : "list");
+      views.switchTo((before === "graph" || before === "columns") && BATCH_VIEWS.includes(preferred) ? preferred : "list");
     }
   }
   // Only a closed batch gives a view back, and only one it had to leave; a batch parked in another tab keeps it for its return.
@@ -69,6 +75,9 @@ function followBatch(): void {
 
 subscribe(() => {
   if (isRenderingOther()) return;
+  // The icons are drawn in the theme's colors, so those are set first.
+  applyAppearance();
+  openSavedTabs();
   followBatch();
   // The view settles which folder it shows first, so the breadcrumb and the tab read that folder.
   views.current().render();
@@ -86,8 +95,10 @@ subscribe(() => {
   batch.render();
   panel.render();
   rememberSelection();
-  applyAppearance();
 });
+// Input handlers read the drawn views, so a repaint still waiting for its frame lands before they run.
+for (const type of ["keydown", "pointerdown", "click", "dblclick", "contextmenu"]) window.addEventListener(type, flushNotify, true);
+window.addEventListener("pagehide", flushSelection);
 
 
 let indexing = false;
@@ -110,12 +121,16 @@ trackFieldFocus(() => views.current().focus());
 // The webview's own focus events need no backend round trip, so arrows work at once; the backend's one repeats it after the relist.
 window.addEventListener("focus", restoreFocus);
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") restoreFocus();
+  if (document.visibilityState === "visible") return restoreFocus();
+  // A hidden window gets no animation frames and may be closed without another chance to save.
+  flushNotify();
+  flushSelection();
 });
 const FOCUS_GAP_MS = 5_000;
 let lastFocusAt = 0;
 onWindowFocus(() => {
-  const quick = Date.now() - lastFocusAt < FOCUS_GAP_MS;
+  // Coming back from the context menu's own window is not coming back from another app.
+  const quick = returningFromMenu() || Date.now() - lastFocusAt < FOCUS_GAP_MS;
   lastFocusAt = Date.now();
   void (quick ? Promise.resolve() : relistLevels(null)).finally(restoreFocus);
 }).catch((e) => reportError("warning", e, "Refresh on focus unavailable"));
@@ -147,6 +162,7 @@ installDebugLog();
 installTooltips();
 
 void init().then((ready) => {
+  flushNotify();
   hideSplash();
   if (state.settings.debugLogging) void startDebugLog();
   startBackups();

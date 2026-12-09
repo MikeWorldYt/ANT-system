@@ -7,7 +7,7 @@
 .side-head { display: flex; align-items: center; gap: 2px; height: 28px; margin-bottom: -2px; }
 .side-title { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-title); font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-head .icon-btn, .details-head .icon-btn { width: 28px; height: 28px; background: transparent; }
-.side-head .side-collapse { margin-right: 6px; background: var(--accent); color: var(--bg); }
+.side-head .side-collapse { margin-right: 6px; background: var(--accent); color: var(--bg-solid); }
 .side-section { display: flex; flex-direction: column; gap: 2px; padding-top: 8px; border-top: 1px solid var(--border); }
 .side-label { margin: 0 0 4px; font-size: var(--fs-caption); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .side-categories { display: flex; flex-direction: column; }
@@ -15,6 +15,8 @@
 .side-link { display: block; padding: 3px 6px; font-size: var(--fs-label); color: var(--accent); text-decoration: none; }
 .side-link:hover, .side-link.is-active { text-decoration: underline; }
 .side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 4px; }
+/* The panel scrolls and clips outside its edges, so the foot draws focus rings inside its buttons. */
+.side-foot :focus-visible { outline-offset: -2px; }
 .side-foot-tools { display: block; }
 .side-foot-tools:not([hidden]):has(> :not([hidden]) + :not([hidden])) { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 .side-foot-tools[hidden] { display: none; }
@@ -25,7 +27,7 @@
 .side-rail { flex: none; width: 40px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0 12px; background: var(--input-bg); border-radius: var(--radius-md); }
 /* Inner radius = rail radius minus the 5px inset of each button (rail 40px, button 30px). */
 .side-rail .icon-btn { width: 36px; height: 36px; background: transparent; border-radius: calc(var(--radius-md) - 5px); }
-.side-rail .side-rail-expand { width: 28px; height: 28px; margin-bottom: 8px; background: var(--accent); color: var(--bg); }
+.side-rail .side-rail-expand { width: 28px; height: 28px; margin-bottom: 8px; background: var(--accent); color: var(--bg-solid); }
 .side-rail-sep { flex: none; width: 22px; height: 1px; margin: 2px 0; background: var(--border); }
 .side-rail .is-favorite { color: var(--st-progress); }
 .side-rail-end { margin-top: auto; }
@@ -56,6 +58,10 @@
 .automation-batch label:last-of-type { margin-bottom: 4px; }
 .side-preview audio { display: block; width: 100%; }
 .pdf-pages { display: grid; gap: 6px; }
+.preview-loading { aspect-ratio: 4 / 3; border-radius: var(--radius-md); background: linear-gradient(90deg, var(--input-bg) 25%, color-mix(in srgb, var(--input-bg) 70%, var(--text, #fff)) 50%, var(--input-bg) 75%) 0 0 / 200% 100%; animation: preview-loading 1.2s linear infinite; }
+.preview-loading[hidden], .side-preview img[hidden] { display: none; }
+@keyframes preview-loading { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .preview-loading { animation: none; } }
 .pdf-bar { display: flex; align-items: center; justify-content: center; gap: 12px; }
 .pdf-bar[hidden] { display: none; }
 .pdf-turn { min-width: 28px; padding: 2px 8px; border: 1px solid var(--border, #444); border-radius: var(--radius-md); background: var(--input-bg); color: inherit; font-size: 16px; line-height: 1; cursor: pointer; }

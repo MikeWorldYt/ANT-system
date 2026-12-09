@@ -1,4 +1,5 @@
 // Use cases that combine the app session with the storage and index layers.
+pub mod agent_trust;
 pub mod ai_clients;
 pub mod automations;
 pub mod backup;
@@ -11,6 +12,7 @@ pub mod extensions;
 pub mod folder_size;
 pub mod index;
 pub mod intake;
+pub mod listing;
 pub mod mutations;
 pub mod preview;
 pub mod properties;

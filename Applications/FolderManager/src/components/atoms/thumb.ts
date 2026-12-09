@@ -1,7 +1,7 @@
 // A thumbnail shows the loader in its place until the picture arrives, so a folder of pictures keeps its layout while they load.
 import { el } from "../dom";
 import loader from "../../assets/gui/loader.svg?raw";
-import { imagePending, nativeImage } from "../../services/file-images";
+import { imagePending, nativeImage, watchImage } from "../../services/file-images";
 import type { TreeNode } from "../../services/ipc/types";
 
 export function loaderMark(): HTMLElement {
@@ -14,7 +14,10 @@ export function loaderMark(): HTMLElement {
 export function fileThumb(n: TreeNode, fallback: () => Element, attrs: Record<string, string> = {}): Element {
   const src = nativeImage(n, true);
   if (src) return thumb(src, attrs, fallback);
-  return imagePending(n, true) ? loaderMark() : fallback();
+  if (!imagePending(n, true)) return fallback();
+  const mark = loaderMark();
+  watchImage(mark, n, true);
+  return mark;
 }
 
 export function thumb(src: string, attrs: Record<string, string> = {}, fallback?: () => Element): HTMLElement {

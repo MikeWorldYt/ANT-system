@@ -44,7 +44,7 @@ fn write_tools_declare_what_they_do() {
     let dir = work("mcp-w-list");
     let replies = exchange(&server(dir.path()), request(1, "tools/list", json!({})).as_bytes());
     let tools = replies[0]["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 61);
+    assert_eq!(tools.len(), 62);
     let hints = |name: &str| {
         let a = &tools.iter().find(|t| t["name"] == name).unwrap()["annotations"];
         (a["readOnlyHint"].clone(), a["destructiveHint"].clone(), a["idempotentHint"].clone())
@@ -52,7 +52,7 @@ fn write_tools_declare_what_they_do() {
     for name in ["move", "move_files", "reorder", "delete", "delete_file", "apply_project_groups", "undo_project_sort", "set_dictionary", "build_dictionary", "close_worknode"] {
         assert_eq!(hints(name), (json!(false), json!(true), json!(false)), "{name}");
     }
-    for name in ["set_type", "set_status", "set_owner", "set_output", "set_favorite", "set_important", "hide", "set_board", "set_data_flag", "set_outcome_default"] {
+    for name in ["set_type", "set_status", "set_owner", "set_tags", "set_output", "set_favorite", "set_important", "hide", "set_board", "set_data_flag", "set_outcome_default"] {
         assert_eq!(hints(name), (json!(false), json!(false), json!(true)), "{name}");
     }
     for name in ["add_node", "add_folder", "add_worknode", "create_template", "rename", "copy", "rename_file", "add_support", "restore_output"] {
@@ -233,6 +233,19 @@ fn metadata_tools_write_info_and_flags_and_repeat_safely() {
 }
 
 #[test]
+fn set_tags_stores_clean_tags_and_an_empty_list_clears_them() {
+    let dir = work("mcp-w-tags");
+    let s = writer(dir.path());
+    ok(&call(&s, "set_type", json!({ "relParts": ["100.WORK", "02.B"], "type": "WKB" })));
+    ok(&call(&s, "set_tags", json!({ "relParts": ["100.WORK", "02.B"], "tags": [" Plans", "California", "plans"] })));
+    let text = info(dir.path(), "100.WORK/02.B");
+    assert!(text.contains("\"tags\": [\"plans\", \"california\"]"), "{text}");
+    ok(&call(&s, "set_tags", json!({ "relParts": ["100.WORK", "02.B"], "tags": [] })));
+    assert!(!info(dir.path(), "100.WORK/02.B").contains("tags"));
+    assert_eq!(failed(&call(&s, "set_tags", json!({ "relParts": ["100.WORK", "03.C"], "tags": ["x"] })))["kind"], "invalidPath");
+}
+
+#[test]
 fn file_tools_rename_and_recycle_a_file() {
     let dir = work("mcp-w-files");
     let s = writer(dir.path());
@@ -315,4 +328,21 @@ fn each_change_is_logged_for_the_open_window_and_a_refusal_is_not() {
         assert_eq!((json!(entry.levels), json!(entry.rescan)), (reply["levels"].clone(), reply["fullTree"].clone()));
         assert_eq!(entry.writer, std::process::id());
     }
+}
+
+#[test]
+fn a_hidden_node_and_what_lies_under_it_stay_out_of_every_search_tool_until_shown() {
+    let dir = work("mcp-w-hide-search");
+    fs::write(dir.path().join("100.WORK/01.A/01.Keep/keep-notes.txt"), "text").unwrap();
+    crate::services::snapshot::snapshot(dir.path(), crate::domain::model::Copies::Tail).unwrap();
+    let s = writer(dir.path());
+    let under_a = |value: &Value| value.as_array().unwrap().iter().filter(|p| p[0] == "100.WORK" && p[1] == "01.A").count();
+    let paths = |disk: bool| under_a(&ok(&call(&s, "search_folders", json!({ "query": "01.", "disk": disk })))["paths"]);
+    let suggested = || ok(&call(&s, "suggest_search", json!({ "key": "in", "prefix": "01.K" })))["suggestions"].as_array().unwrap().len();
+    let files = || ok(&call(&s, "search_files", json!({ "query": "keep-notes" })))["hits"].as_array().unwrap().len();
+    assert!(paths(false) > 0 && paths(true) > 0 && suggested() == 1 && files() == 1);
+    ok(&call(&s, "hide", json!({ "relParts": ["100.WORK", "01.A"], "hidden": true })));
+    assert_eq!((paths(false), paths(true), suggested(), files()), (0, 0, 0, 0));
+    ok(&call(&s, "hide", json!({ "relParts": ["100.WORK", "01.A"], "hidden": false, "recursive": false })));
+    assert!(paths(false) > 0 && paths(true) > 0 && suggested() == 1 && files() == 1);
 }

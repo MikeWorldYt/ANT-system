@@ -1,6 +1,9 @@
 // Reorder by id: a warning that the paths change, the order dialog, then one backend call for every rename.
 import * as api from "../services/ipc/api";
 import { warningConfirmDialog } from "../components/organisms/dialogs/info-dialog/info-dialog";
+import { checkbox } from "../components/atoms/checkbox";
+import { el } from "../components/dom";
+import { readPref, savePref, WARNING_SKIPS } from "../services/store/prefs";
 import { reorderDialog } from "../components/organisms/dialogs/action-dialog/reorder-dialog";
 import { reportError, setStatus } from "../components/organisms/bars/status-line";
 import { reorderChildren } from "./ops";
@@ -8,10 +11,8 @@ import { findNode, state } from "../services/store/state";
 import { isTracked } from "../services/store/id-order";
 import { inSystem, type ReorderPlan, type TreeNode } from "../services/ipc/types";
 
-const WARNING = [
-  "Changing the ids renames these folders, so their paths change.",
-  "Any program, shortcut or link that uses an old path may stop working and will need to be linked again to the new one.",
-];
+const WARNING = "Renaming the ids changes these folders' paths. Shortcuts, links or programs using the old paths will stop working.";
+const SKIP_PREF = WARNING_SKIPS.reorder;
 
 // The backend marks the slot nodes a move may swap; those are the nodes a reorder renumbers.
 const numbered = (nodes: TreeNode[]): number => nodes.filter((n) => n.actions.moveUp || n.actions.moveDown).length;
@@ -38,7 +39,11 @@ export async function reorderIds(folder: TreeNode): Promise<void> {
     return;
   }
   if (plan.nodes.length < 2 && plan.worknodes.length < 2) return setStatus("info", `"${folder.name}" has fewer than two numbered folders or worknodes to reorder.`);
-  if (!(await warningConfirmDialog("Reorder by id", WARNING, "Continue"))) return;
+  if (readPref(SKIP_PREF) !== "1") {
+    const box = checkbox();
+    if (!(await warningConfirmDialog("Reorder by id", [WARNING, el("label", { class: "dialog-choice" }, box, "Don't show again")], "Continue"))) return;
+    if (box.checked) savePref(SKIP_PREF, "1");
+  }
   const answer = await reorderDialog(folder.name, plan, icons, folder.relParts.length === 0);
   if (answer) await reorderChildren(folder, answer.targets, answer.renames);
 }

@@ -2,8 +2,14 @@
 import { el } from "../dom";
 import { filterNames } from "./filter-options";
 
+export interface FilterGhost {
+  pending(): boolean;
+  hide(): void;
+  update(): void;
+}
+
 // Attach before the input's own keydown handlers, so an accepted completion never reaches them.
-export function attachFilterGhost(field: HTMLElement, input: HTMLInputElement, keys: readonly string[] | null, onAccept: () => void): void {
+export function attachFilterGhost(field: HTMLElement, input: HTMLInputElement, keys: readonly string[] | null, onAccept: () => void): FilterGhost {
   const ghost = el("span", { class: "filter-ghost", "aria-hidden": "true" });
   field.append(ghost);
   let rest = "";
@@ -21,8 +27,10 @@ export function attachFilterGhost(field: HTMLElement, input: HTMLInputElement, k
     ghost.style.left = `${input.offsetLeft + parseFloat(style.paddingLeft) + ruler.measureText(input.value).width - input.scrollLeft}px`;
   }
 
+  const hide = (): void => void (ghost.textContent = rest = "");
+
   input.addEventListener("input", update);
-  input.addEventListener("blur", () => (ghost.textContent = rest = ""));
+  input.addEventListener("blur", hide);
   input.addEventListener("keydown", (ev) => {
     if (!rest || ev.shiftKey || !["Tab", "Enter", "ArrowRight"].includes(ev.key)) return;
     ev.preventDefault();
@@ -31,4 +39,5 @@ export function attachFilterGhost(field: HTMLElement, input: HTMLInputElement, k
     update();
     onAccept();
   });
+  return { pending: () => rest !== "", hide, update };
 }

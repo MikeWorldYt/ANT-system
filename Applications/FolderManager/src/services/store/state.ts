@@ -1,5 +1,5 @@
 // Single in-memory store for the tree snapshot, selection and expansion.
-import { listChildren } from "../ipc/api";
+import { listLevel } from "./listing";
 import { favoritesFirst, foldersFirst, SORT_BYS, type ColumnSort, type SortBy } from "./sort";
 import { readPref, savePref } from "./prefs";
 import { isHexColor, type HexColor } from "./hex-color";
@@ -76,12 +76,16 @@ export interface KeyCombo {
   alt: boolean;
 }
 
+// One combo is saved bare, as every version before lists did.
+export type SavedShortcuts = Record<string, KeyCombo | KeyCombo[]>;
+
 export type OnLaunch = "continue" | "root";
 export type BackupFrequency = "day" | "week" | "month";
 export type Theme = "system" | "light" | "dark";
 export type AccentId = "green" | "blue" | "purple" | "coral" | "gold";
 export type AccentValue = AccentId | HexColor;
 export type TextSize = "small" | "medium" | "large";
+export type WindowEffect = "none" | "blur" | "acrylic";
 export type TabView = "last" | "default";
 export type StartView = "continue" | "columns" | "grid" | "list" | "details" | "cards" | "graph";
 
@@ -104,11 +108,18 @@ export interface Settings {
   showReview: boolean;
   showSystemFolders: boolean;
   mcpWrites: boolean;
+  // Action kinds an AI agent may run without the confirmation dialog, as the dialog's title names them.
+  mcpTrusted: string[];
   adminIdentifiers: boolean;
   theme: Theme;
   accent: AccentValue;
   iconColor: AccentValue;
   textSize: TextSize;
+  // Percent of the workspace the desktop shows through; 0 keeps the window opaque.
+  transparency: number;
+  windowEffect: WindowEffect;
+  // Percent of the remaining see-through that panels cover, so they always read more opaque than the workspace.
+  panelOpacity: number;
   backupFrequency: BackupFrequency;
   backupKeep: number;
   // Empty means the default folder inside the Storage.
@@ -117,7 +128,7 @@ export interface Settings {
   startView: StartView;
   tabView: TabView;
   // Only the shortcuts the user changed; the rest keep their defaults.
-  shortcuts: Record<string, KeyCombo>;
+  shortcuts: SavedShortcuts;
 }
 
 export type { ColumnSort, SortBy };
@@ -157,7 +168,7 @@ export const state: State = {
   hiddenChoices: [],
   editing: null,
   sorts: readSorts(),
-  settings: { pinFavorites: true, hideDone: false, hideDirectoryIdentifiers: false, confirmDelete: true, batchDropToGroup: true, autoUpdate: true, installUpdates: true, betaUpdates: false, debugLogging: false, backupAuto: false, watchExternal: true, autoOpenColumns: false, showFavorites: true, showDownloads: true, showReview: true, showSystemFolders: false, mcpWrites: false, adminIdentifiers: false, theme: "dark", accent: "green", iconColor: "purple", textSize: "small", backupFrequency: "day", backupKeep: 5, backupFolder: "", onLaunch: "continue", startView: "continue", tabView: "last", shortcuts: {} },
+  settings: { pinFavorites: true, hideDone: false, hideDirectoryIdentifiers: false, confirmDelete: true, batchDropToGroup: true, autoUpdate: true, installUpdates: true, betaUpdates: false, debugLogging: false, backupAuto: false, watchExternal: true, autoOpenColumns: false, showFavorites: true, showDownloads: true, showReview: true, showSystemFolders: false, mcpWrites: false, mcpTrusted: [], adminIdentifiers: false, theme: "dark", accent: "green", iconColor: "purple", textSize: "small", transparency: 8, windowEffect: "blur", panelOpacity: 33, backupFrequency: "day", backupKeep: 5, backupFolder: "", onLaunch: "continue", startView: "continue", tabView: "last", shortcuts: {} },
   virtual: null,
   marked: null,
   virtualKeys: [],
@@ -176,7 +187,25 @@ export function subscribe(fn: () => void): () => void {
   return () => listeners.delete(fn);
 }
 
+// Every repaint redraws all views, so the changes of one frame share a single one; a hidden window gets no frames.
+let cancelPending: (() => void) | null = null;
+
 export function notify(): void {
+  if (cancelPending) return;
+  if (document.hidden) {
+    const timer = window.setTimeout(flushNotify, 0);
+    cancelPending = () => window.clearTimeout(timer);
+  } else {
+    const frame = window.requestAnimationFrame(flushNotify);
+    cancelPending = () => window.cancelAnimationFrame(frame);
+  }
+}
+
+// For code that reads the drawn views right after a change.
+export function flushNotify(): void {
+  if (!cancelPending) return;
+  cancelPending();
+  cancelPending = null;
   listeners.forEach((fn) => fn());
 }
 
@@ -186,12 +215,26 @@ const topLevel = (parts: string[]): TreeNode[] => {
   return root ? (state.system[root] ?? []) : (state.tree?.nodes ?? []);
 };
 
+// A big native folder is looked up once per row on every paint, so long levels keep a name index; levels change in place too, so a hit is checked and a miss scans.
+const INDEXED_FROM = 64;
+const levelIndexes = new WeakMap<TreeNode[], Map<string, number>>();
+
+function childNamed(level: TreeNode[], name: string): TreeNode | null {
+  if (level.length < INDEXED_FROM) return level.find((n) => n.name === name) ?? null;
+  const at = levelIndexes.get(level)?.get(name);
+  if (at !== undefined && level[at]?.name === name) return level[at];
+  const found = level.findIndex((n) => n.name === name);
+  if (found < 0) return null;
+  levelIndexes.set(level, new Map(level.map((n, i) => [n.name, i])));
+  return level[found] ?? null;
+}
+
 export function findNode(parts: string[]): TreeNode | null {
   let level: TreeNode[] = topLevel(parts.slice(0, 1));
   let found: TreeNode | null = null;
   // A native folder's marker names the list itself, not a node in it.
   for (const part of inSystem(parts) ? parts.slice(1) : parts) {
-    found = level.find((n) => n.name === part) ?? null;
+    found = childNamed(level, part);
     if (!found) return null;
     level = found.children ?? [];
   }
@@ -202,7 +245,13 @@ export function selectedNode(): TreeNode | null {
   return state.selectedKey === null ? null : findNode(state.selectedKey.split("/"));
 }
 
-export const isSelected = (key: string): boolean => state.selectedKeys.includes(key);
+// The keys are always replaced, never mutated, so the set is rebuilt only when the array changes.
+let selectedSet: { keys: string[]; set: Set<string> } | null = null;
+
+export function isSelected(key: string): boolean {
+  if (selectedSet?.keys !== state.selectedKeys) selectedSet = { keys: state.selectedKeys, set: new Set(state.selectedKeys) };
+  return selectedSet.set.has(key);
+}
 
 export function selectedNodes(): TreeNode[] {
   return state.selectedKeys.flatMap((key) => findNode(key.split("/")) ?? []);
@@ -249,10 +298,15 @@ export function visibleRows(nodes: TreeNode[] = state.tree?.nodes ?? []): TreeNo
 export const serializeSetting = (value: Settings[keyof Settings]): string =>
   typeof value === "object" ? JSON.stringify(value) : String(value);
 
-function readShortcuts(raw: string | undefined): Record<string, KeyCombo> {
+function readPercent(raw: string | undefined, min: number, fallback: number): number {
+  const n = Number(raw);
+  return raw && Number.isInteger(n) && n >= min && n <= 100 ? n : fallback;
+}
+
+function readShortcuts(raw: string | undefined): SavedShortcuts {
   if (!raw) return {};
   try {
-    const saved = JSON.parse(raw) as Record<string, KeyCombo>;
+    const saved = JSON.parse(raw) as SavedShortcuts;
     // Worknodes were named workboards, and a shortcut saved then keeps working.
     const legacy = saved.newWorkboard;
     if (legacy && !saved.newWorknode) saved.newWorknode = legacy;
@@ -261,6 +315,17 @@ function readShortcuts(raw: string | undefined): Record<string, KeyCombo> {
   } catch (e) {
     console.warn("Saved shortcuts are unreadable", e);
     return {};
+  }
+}
+
+function readTrusted(raw: string | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const saved: unknown = JSON.parse(raw);
+    return Array.isArray(saved) ? saved.filter((t): t is string => typeof t === "string") : [];
+  } catch (e) {
+    console.warn("Saved trusted AI actions are unreadable", e);
+    return [];
   }
 }
 
@@ -282,11 +347,16 @@ export function applySettings(saved: Record<string, string>): void {
   state.settings.showReview = saved.showReview !== "false";
   state.settings.showSystemFolders = saved.showSystemFolders === "true";
   state.settings.mcpWrites = saved.mcpWrites === "true";
+  state.settings.mcpTrusted = readTrusted(saved.mcpTrusted);
   state.settings.adminIdentifiers = saved.adminIdentifiers === "true";
   state.settings.theme = saved.theme === "light" || saved.theme === "system" ? saved.theme : "dark";
   state.settings.accent = isHexColor(saved.accent) || ["blue", "purple", "coral", "gold"].includes(saved.accent ?? "") ? (saved.accent as AccentValue) : "green";
   state.settings.iconColor = isHexColor(saved.iconColor) || ["green", "blue", "coral", "gold"].includes(saved.iconColor ?? "") ? (saved.iconColor as AccentValue) : "purple";
   state.settings.textSize = saved.textSize === "medium" || saved.textSize === "large" ? saved.textSize : "small";
+  state.settings.transparency = readPercent(saved.transparency, 0, 8);
+  // Older versions stored the effect as an on/off windowBlur switch.
+  state.settings.windowEffect = saved.windowEffect === "none" || saved.windowEffect === "acrylic" ? saved.windowEffect : saved.windowEffect === undefined && saved.windowBlur === "false" ? "none" : "blur";
+  state.settings.panelOpacity = readPercent(saved.panelOpacity, 10, 33);
   state.settings.backupFrequency = saved.backupFrequency === "week" || saved.backupFrequency === "month" ? saved.backupFrequency : "day";
   state.settings.backupKeep = Number(saved.backupKeep) > 0 ? Number(saved.backupKeep) : 5;
   state.settings.backupFolder = saved.backupFolder ?? "";
@@ -305,8 +375,14 @@ export interface SavedPlace {
   via: string | null;
 }
 
+const SAVE_PLACE_MS = 300;
+let writtenPlace = readPref(LAST_PREF);
+let latestPlace = writtenPlace;
+let placeTimer: number | undefined;
+
 function readSaved(): (SavedPlace & { root?: string }) | null {
-  const raw = readPref(LAST_PREF);
+  // A place still waiting to be written is newer than the stored one.
+  const raw = placeTimer === undefined ? readPref(LAST_PREF) : latestPlace;
   if (!raw) return null;
   try {
     return JSON.parse(raw) as SavedPlace & { root?: string };
@@ -318,10 +394,23 @@ function readSaved(): (SavedPlace & { root?: string }) | null {
 
 // The board selects nothing, so the place it was opened from is kept beside it.
 export function rememberSelection(): void {
-  if (!state.tree) return;
+  // While busy the tree and selection can be half settled, as between loading a Storage and restoring its place; the notify that ends it saves.
+  if (!state.tree || state.busy) return;
   const before = state.virtual === "board" ? readSaved() : null;
   const key = state.virtual === "board" ? (before?.root === state.tree.root ? (before.key ?? null) : null) : state.selectedKey;
-  savePref(LAST_PREF, JSON.stringify({ root: state.tree.root, key, shown: state.virtual === "board" ? before?.shown : state.shownNow, virtual: state.virtual, via: state.virtual === "board" ? null : state.via }));
+  const place = JSON.stringify({ root: state.tree.root, key, shown: state.virtual === "board" ? before?.shown : state.shownNow, virtual: state.virtual, via: state.virtual === "board" ? null : state.via });
+  if (place === latestPlace) return;
+  latestPlace = place;
+  window.clearTimeout(placeTimer);
+  placeTimer = window.setTimeout(flushSelection, SAVE_PLACE_MS);
+}
+
+export function flushSelection(): void {
+  window.clearTimeout(placeTimer);
+  placeTimer = undefined;
+  if (latestPlace === null || latestPlace === writtenPlace) return;
+  savePref(LAST_PREF, latestPlace);
+  writtenPlace = latestPlace;
 }
 
 // Where the user stood when the app closed, if it belongs to the Storage now open.
@@ -395,14 +484,13 @@ function keepVirtual(key: string | null): boolean {
   return true;
 }
 
-// Opens a virtual root entry with nothing selected, in one step so history sees a single move.
+// Opens a virtual root entry with nothing selected, in one step so history sees a single move; the caller notifies once its list is on its way.
 export function selectVirtual(id: VirtualId): void {
   if (state.virtual !== id) state.virtualKeys = [];
   state.virtual = id;
   state.via = null;
   state.selectedKey = null;
   state.selectedKeys = [];
-  notify();
 }
 
 export function select(parts: string[] | null): void {
@@ -431,7 +519,7 @@ export function clickSelect(parts: string[], siblings: string[], mods: { ctrl: b
     const b = siblings.indexOf(key);
     state.selectedKeys = siblings.slice(Math.min(a, b), Math.max(a, b) + 1);
   } else if (mods.ctrl) {
-    if (state.selectedKeys.includes(key)) {
+    if (isSelected(key)) {
       state.selectedKeys = state.selectedKeys.filter((k) => k !== key);
     } else {
       state.selectedKeys = [...state.selectedKeys, key];
@@ -473,7 +561,7 @@ export async function reveal(parts: string[]): Promise<void> {
     const sameId = id === null ? [] : level.filter((n) => idOf(n.name) === id);
     const found = level.find((n) => n.name === part) ?? (sameId.length === 1 ? sameId[0] : undefined);
     if (!found) break;
-    if (found.children === null && found.hasChildren && resolved.length + 1 < parts.length) found.children = await listChildren(found.relParts);
+    if (found.children === null && found.hasChildren && resolved.length + 1 < parts.length) found.children = await listLevel(found.relParts);
     resolved.push(found.name);
     level = found.children ?? [];
   }
@@ -487,8 +575,26 @@ export function setBusy(busy: boolean): void {
   notify();
 }
 
-export function setTree(tree: TreeSnapshot): void {
-  state.tree = tree;
+// A fresh listing stops a level or two down, so what `keep` names below it stays loaded instead of blanking the view that shows it.
+export function carryLoaded(fresh: TreeNode[], old: TreeNode[], keep: (n: TreeNode) => boolean, carried: TreeNode[] = []): TreeNode[] {
+  const oldByName = new Map(old.map((o) => [o.name, o]));
+  return fresh.map((n) => {
+    const loaded = oldByName.get(n.name)?.children ?? null;
+    if (loaded === null || !n.hasChildren) return n;
+    if (n.children !== null) return { ...n, children: carryLoaded(n.children, loaded, keep, carried) };
+    if (!keep(n)) return n;
+    const kept = { ...n, children: loaded };
+    carried.push(kept);
+    return kept;
+  });
+}
+
+// Returns the nodes still showing their old rows, which the caller reads again.
+export function setTree(tree: TreeSnapshot, keep: (n: TreeNode) => boolean): TreeNode[] {
+  const carried: TreeNode[] = [];
+  const old = state.tree?.root === tree.root ? state.tree.nodes : [];
+  state.tree = { ...tree, nodes: carryLoaded(tree.nodes, old, keep, carried) };
+  return carried;
 }
 
 // A rename outside the app keeps the id, so a stale path follows the one sibling that still has it.
@@ -501,8 +607,11 @@ function followPath(parts: string[]): string[] | null {
   for (const part of parts) {
     // File names in a native folder are not identifiers, so only an exact name is followed there.
     const id = inSystem(parts) ? null : idOf(part);
-    const sameId = id === null ? [] : level.filter((n) => idOf(n.name) === id);
-    const found = level.find((n) => n.name === part) ?? (sameId.length === 1 ? sameId[0] : undefined);
+    let found = childNamed(level, part);
+    if (!found && id !== null) {
+      const sameId = level.filter((n) => idOf(n.name) === id);
+      found = sameId.length === 1 ? (sameId[0] ?? null) : null;
+    }
     if (!found) return null;
     resolved.push(found.name);
     level = found.children ?? [];
@@ -558,16 +667,18 @@ export function pruneSelection(): void {
 }
 
 // Swaps in each parent's new children, keeping the loaded subtrees of untouched siblings; null when a parent is not loaded.
-export function patchLevels(levels: LevelPatch[]): TreeNode[][] | null {
+export function patchLevels(levels: LevelPatch[], keep: (n: TreeNode) => boolean): TreeNode[][] | null {
   if (!state.tree) return null;
   const patched: TreeNode[][] = [];
   for (const level of levels) {
     const parent = level.parent.length > 0 ? findNode(level.parent) : null;
     if (level.parent.length > 0 && !parent) return null;
     const old = parent ? (parent.children ?? []) : state.tree.nodes;
+    const oldByName = new Map(old.map((o) => [o.name, o]));
     const children = level.children.map((n) => {
-      if (n.children !== null || !n.hasChildren) return n;
-      return { ...n, children: old.find((o) => o.name === n.name)?.children ?? null };
+      const loaded = oldByName.get(n.name)?.children ?? null;
+      if (!n.hasChildren || loaded === null) return n;
+      return { ...n, children: n.children === null ? loaded : carryLoaded(n.children, loaded, keep) };
     });
     if (parent) {
       parent.hasChildren = level.hasChildren;
@@ -582,12 +693,15 @@ export function patchLevels(levels: LevelPatch[]): TreeNode[][] | null {
 
 // Loads children of every expanded node under `nodes` whose children are not fetched yet.
 export async function hydrate(nodes: TreeNode[] = [...(state.tree?.nodes ?? []), ...Object.values(state.system).flat()]): Promise<void> {
-  const walk = async (level: TreeNode[]): Promise<void> => {
-    for (const n of level) {
-      // Preloaded levels are walked even when collapsed, so a deeper folder opened from the columns view still loads.
-      if (n.children === null && n.hasChildren && state.expanded.has(keyOf(n.relParts))) n.children = await listChildren(n.relParts);
-      await walk(n.children ?? []);
-    }
-  };
-  await walk(nodes);
+  // Siblings are independent, so each level loads at once and the next one starts when its parents are in.
+  let level = nodes;
+  while (level.length > 0) {
+    await Promise.all(
+      level.map(async (n) => {
+        // Preloaded levels are walked even when collapsed, so a deeper folder opened from the columns view still loads.
+        if (n.children === null && n.hasChildren && state.expanded.has(keyOf(n.relParts))) n.children = await listLevel(n.relParts);
+      }),
+    );
+    level = level.flatMap((n) => n.children ?? []);
+  }
 }

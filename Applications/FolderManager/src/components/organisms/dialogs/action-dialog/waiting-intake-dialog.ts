@@ -27,9 +27,9 @@ export function waitingIntakeDialog(nodes: WaitingNode[], showFolder: (relParts:
   return new Promise((resolve) => {
     const rows = nodes.map((node, i) => row(node, i, showFolder));
     const headers = [colHeader(["Folder"]), colHeader(["Files"]), colHeader(["Sort automatically"]), colHeader(["Keep unsorted"]), colHeader([], { "aria-label": "Apply this folder only" })];
-    const { table, view } = dialogTable("File sorting needs you permission", headers, rows.map((r) => r.element));
+    const { table, view } = dialogTable("File sorting needs your permission", headers, rows.map((r) => r.element));
     const intro = [
-      el("p", { class: "dialog-text" }, "ANT detects new folders have files lying loose and needs to know what to do with them."),
+      el("p", { class: "dialog-text" }, "These new folders have loose files. Choose what to do with them."),
       el(
         "p",
         { class: "dialog-text" },
@@ -40,7 +40,7 @@ export function waitingIntakeDialog(nodes: WaitingNode[], showFolder: (relParts:
         ": leaves them where they are so you can sort them manually.",
       ),
     ];
-    const { dialog, closed, later, apply } = actionDialog("File sorting needs you permission", intro, view, () => table.querySelector<HTMLInputElement>('input[type="radio"]')?.focus());
+    const { dialog, closed, later, apply } = actionDialog("File sorting needs your permission", intro, view, () => table.querySelector<HTMLInputElement>('input[type="radio"]')?.focus());
     const setWorking = (working: boolean): void => {
       for (const r of rows) r.applyButton.disabled = working;
       later.disabled = apply.disabled = working;

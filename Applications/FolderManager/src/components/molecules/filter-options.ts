@@ -3,18 +3,18 @@ import type { Suggestion } from "../../services/ipc/api";
 import { el } from "../dom";
 
 const EXTS = ["jpg", "jpeg", "png", "gif", "webp", "svg", "psd", "ai", "mp4", "mov", "mkv", "avi", "mp3", "wav", "pdf", "docx", "xlsx", "pptx", "txt", "md", "zip", "rar", "lnk", "exe"];
-const KINDS: [string, string][] = [["image", "jpg, png, psd…"], ["video", "mp4, mov, mkv…"], ["audio", "mp3, wav…"], ["doc", "pdf, docx, txt…"], ["sheet", "xlsx, csv…"], ["slides", "pptx…"], ["archive", "zip, rar…"], ["code", "ts, rs, py…"]];
-const TYPES: [string, string][] = [["file", "Files only"], ["folder", "Any folder"], ["node", "Nodes only"], ["worknode", "Worknodes only"]];
-const SIZES: [string, string][] = [[">1mb", "Over 1 MB"], [">10mb", "Over 10 MB"], [">100mb", "Over 100 MB"], [">1gb", "Over 1 GB"], ["<100kb", "Under 100 KB"]];
-const DEPTHS: [string, string][] = [["1", "Only the folder itself"], ["2", "Two levels down"], ["3", "Three levels down"]];
+export const KINDS: [string, string][] = [["image", "jpg, png, psd…"], ["video", "mp4, mov, mkv…"], ["audio", "mp3, wav…"], ["doc", "pdf, docx, txt…"], ["sheet", "xlsx, csv…"], ["slides", "pptx…"], ["archive", "zip, rar…"], ["code", "ts, rs, py…"]];
+export const TYPES: [string, string][] = [["file", "Files only"], ["folder", "Any folder"], ["node", "Nodes only"], ["worknode", "Worknodes only"]];
+export const SIZES: [string, string][] = [[">1mb", "Over 1 MB"], [">10mb", "Over 10 MB"], [">100mb", "Over 100 MB"], [">1gb", "Over 1 GB"], ["<100kb", "Under 100 KB"]];
+export const DEPTHS: [string, string][] = [["1", "Only the folder itself"], ["2", "Two levels down"], ["3", "Three levels down"]];
 
 export const DATE_KEYS = ["modified", "created"];
 
 // Other names for one filter; a picked value is shown under the main name.
-const ALIASES: Record<string, string> = { from: "in", client: "owner", holder: "owner" };
+export const ALIASES: Record<string, string> = { from: "in", client: "owner", holder: "owner" };
 export const mainKey = (key: string): string => (Object.hasOwn(ALIASES, key) ? ALIASES[key] : undefined) ?? key;
 
-const FILTERS: [string, string][] = [
+export const FILTERS: [string, string][] = [
   ["in", "Search inside a folder"],
   ["from", "Same as in:"],
   ["exclude", "Leave out folders or words"],
@@ -30,7 +30,33 @@ const FILTERS: [string, string][] = [
   ["owner", "Project owner"],
   ["client", "Same as owner:"],
   ["holder", "Same as owner:"],
+  ["tag", "Worknode tag"],
 ];
+
+const pick = <T>(items: readonly T[]): T | undefined => items[Math.floor(Math.random() * items.length)];
+
+// Sample values the help panel offers per filter; the fixed choices rotate, the rest are placeholders until the storage supplies real ones.
+export const filterExamples = (): Record<string, string[]> => {
+  const year = new Date().getFullYear();
+  return {
+    in: ["400. WORK"],
+    exclude: ["archive"],
+    ext: [pick(EXTS) ?? "jpg"],
+    kind: [pick(KINDS)?.[0] ?? "image"],
+    type: [pick(TYPES)?.[0] ?? "worknode"],
+    size: [pick(SIZES)?.[0] ?? ">10mb"],
+    modified: [pick(DATE_PRESETS())?.[0] ?? ">=2026-01-01"],
+    created: [`${year - 1}-01-01..${year}-01-01`],
+    name: ["exact"],
+    depth: [pick(DEPTHS)?.[0] ?? "2"],
+    status: ["in-progress"],
+    owner: ["Acme"],
+    tag: ["plans"],
+  };
+};
+
+// Keys whose examples can come from the storage's own values.
+export const SAMPLED_KEYS = ["in", "name", "status", "owner", "tag"];
 
 // Filter names a word being typed may start, a whole name included so its colon can still be offered.
 export function filterNames(word: string): Suggestion[] {
@@ -46,7 +72,7 @@ function daysAgo(n: number): string {
   return iso(d);
 }
 
-const DATE_PRESETS = (): [string, string][] => [
+export const DATE_PRESETS = (): [string, string][] => [
   [`=${iso(new Date())}`, "Today"],
   [`>=${daysAgo(7)}`, "Last 7 days"],
   [`>=${daysAgo(30)}`, "Last 30 days"],

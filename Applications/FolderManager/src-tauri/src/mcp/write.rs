@@ -30,7 +30,7 @@ enum Kind {
     Destructive,
 }
 
-const TOOLS: [(&str, &str, &str, Schemas, Kind); 30] = [
+const TOOLS: [(&str, &str, &str, Schemas, Kind); 31] = [
     ("add_node", "Add folder", "Creates a folder inside `parent` (an empty parent adds a root category) with the given name.", schema::add_node, Kind::Change),
     ("add_folder", "Add plain folder", "Creates plain folders inside a worknode, untracked and without an id, e.g. `assets/kit`; anywhere else use add_node.", schema::add_folder, Kind::Change),
     ("add_worknode", "Add worknode", "Creates a worknode inside `parent` with the given name; the app numbers it and fills it from the node's Outcomes defaults. `template` copies another ANT.TEMPLATES folder on top.", schema::add_worknode, Kind::Change),
@@ -42,9 +42,10 @@ const TOOLS: [(&str, &str, &str, Schemas, Kind); 30] = [
     ("set_type", "Set type", "Makes a folder a NODE or a worknode (WKB), optionally with a worknode status.", schema::set_type, Kind::Idempotent),
     ("set_status", "Set status", "Sets a worknode's status in its info.json; it does not deliver the output, see close_worknode.", schema::set_status, Kind::Idempotent),
     ("set_owner", "Set owner", "Sets a worknode's owner in its info.json.", schema::set_owner, Kind::Idempotent),
+    ("set_tags", "Set tags", "Replaces a worknode's tags in its info.json; the app lowercases, trims and dedupes them, and an empty list clears them.", schema::set_tags, Kind::Idempotent),
     ("set_favorite", "Set favorite", "Stars or unstars a folder.", schema::set_flag, Kind::Idempotent),
     ("set_important", "Set important", "Marks or unmarks a worknode as important.", schema::set_flag, Kind::Idempotent),
-    ("hide", "Hide folder", "Hides or shows a folder below the root level.", schema::hide, Kind::Idempotent),
+    ("hide", "Hide folder", "Hides or shows a folder below the root level, in the app and for the OS file manager.", schema::hide, Kind::Idempotent),
     ("set_board", "Place board cards", "Places worknodes in task board columns and orders.", schema::set_board, Kind::Idempotent),
     ("move_files", "Move files", "Moves files (or plain folders) into a folder, as a drop in the app: files dropped on a node land in its review folder. Sources may be in the storage or under `::Downloads`, as ui_get_state lists the selection.", schema::move_files, Kind::Destructive),
     ("set_output", "Set output", "Sets the folder or file inside a worknode that is its deliverable (its `output` in info.json), or clears it with null.", schema::set_output, Kind::Idempotent),
@@ -55,7 +56,7 @@ const TOOLS: [(&str, &str, &str, Schemas, Kind); 30] = [
     ("get_dictionary", "Read dictionary", "A folder's own `.ant/dictionary.md` and the entries in force there, inherited from the folders above; changes nothing.", schema::get_dictionary, Kind::Read),
     ("set_dictionary", "Write dictionary", "Writes a folder's `.ant/dictionary.md` from structured entries, replacing it whole; the app lays out the file and its header. Read ant://guide/dictionary for what each key and heading does, and the current entries with get_dictionary first, then send them all back with the changes.", schema::set_dictionary, Kind::Destructive),
     ("undo_project_sort", "Undo project sort", "Puts the files of the last project sort back and removes the folders it made.", schema::undo_project_sort, Kind::Destructive),
-    ("add_support", "Add support folder", "Creates a node's REV, RES, REC, SS or TPL folder where its level allows it; one that already exists is refused.", schema::add_support, Kind::Change),
+    ("add_support", "Add support folder", "Creates a node's REV, RES, REC or SS folder where its level allows it; one that already exists is refused.", schema::add_support, Kind::Change),
     ("close_worknode", "Close worknode", "Delivers a worknode's output into the Outcomes folder beside it, as finishing it does in the app, and sets it done unless markDone is false. Refused when no output is set: set_output first, or pass `all`.", schema::close_worknode, Kind::Destructive),
     ("restore_output", "Restore output", "Brings a delivered output back into the worknode as a copy and drops its link, optionally reopening the worknode with a status; the Outcomes copy stays.", schema::restore_output, Kind::Change),
     ("set_data_flag", "Set data flag", "Sets or clears the `data` flag that lets a NODE keep files itself; refused where the folder cannot hold files.", schema::set_flag, Kind::Idempotent),
@@ -100,6 +101,7 @@ struct NodeArgs {
     owner: Option<String>,
     on: Option<bool>,
     hidden: Option<bool>,
+    recursive: Option<bool>,
     kind: Option<String>,
     #[serde(default)]
     confirm_non_empty: bool,
@@ -128,6 +130,13 @@ struct FilesArgs {
 struct OutputArgs {
     rel_parts: Vec<String>,
     output: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TagsArgs {
+    rel_parts: Vec<String>,
+    tags: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -307,6 +316,11 @@ pub(super) fn call(server: &Server, name: &str, arguments: &Value) -> Result<R<V
             let what = a.output.as_deref().map_or("Cleared the output of".to_string(), |o| format!("Set the output to {} on", quoted(o)));
             server.change(name, vec![plain(&a.rel_parts)], format!("{what} {}", path(&a.rel_parts)), search(&|root| mutations::set_output(root, &a.rel_parts, a.output.as_deref())))
         }
+        "set_tags" => {
+            let a: TagsArgs = args(name, arguments)?;
+            limit(name, "tags", a.tags.len(), MAX_BATCH)?;
+            server.change(name, vec![plain(&a.rel_parts)], format!("Set the tags of {}", path(&a.rel_parts)), search(&|root| mutations::set_tags(root, &a.rel_parts, &a.tags)))
+        }
         "move" | "copy" => {
             let a: MoveArgs = args(name, arguments)?;
             let copy = name == "copy";
@@ -434,7 +448,8 @@ fn node_call(server: &Server, name: &str, arguments: &Value) -> Result<R<Value>,
         }
         "hide" => {
             let on = needs(name, "hidden", a.hidden)?;
-            server.change(name, one(), format!("Set hidden {on} on {at}"), search(&|root| mutations::set_hidden(root, rel, on)))
+            let recursive = a.recursive.unwrap_or(true);
+            server.change(name, one(), format!("Set hidden {on} on {at}"), search(&|root| mutations::set_hidden(root, rel, on, recursive)))
         }
         "rename_file" => {
             let new = needs(name, "name", a.name.as_deref())?;

@@ -2,9 +2,9 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { el } from "../../dom";
 import { actedNodes } from "../../../services/store/state";
+import { fadeIn, toggleBox } from "../../../services/motion";
 import { previewImage } from "../../../services/ipc/api";
 import { reportError } from "./status-line";
-import { SELF_DRAWN } from "../../../services/file-images";
 import { pdfPages } from "./pdf-pages";
 import type { TreeNode } from "../../../services/ipc/types";
 
@@ -42,12 +42,14 @@ export function createPreviewPanel(): PreviewPanel {
   const frame = el("div", { class: "side-preview" });
   const element = el("section", { class: "side-section", "aria-labelledby": "side-preview" }, el("h3", { id: "side-preview", class: "side-label" }, "Preview"), frame);
   let shownKey: string | null = null;
+  // Hidden before the first render, so only a later change animates.
+  element.hidden = true;
 
   function render(): void {
     const nodes = actedNodes();
     const n = nodes.length === 1 ? nodes[0] : undefined;
     const kind = kindOf(n);
-    element.hidden = kind === null;
+    toggleBox(element, kind !== null);
     const key = kind && n ? n.relParts.join("/") : null;
     if (key === shownKey) return;
     shownKey = key;
@@ -56,18 +58,21 @@ export function createPreviewPanel(): PreviewPanel {
       return;
     }
     if (kind === "image") {
-      // A shell thumbnail sized for the panel, not the full picture.
-      const img = el("img", { alt: n.name, draggable: "false" });
-      frame.replaceChildren(img);
-      if (SELF_DRAWN.test(n.name)) {
-        img.src = convertFileSrc(key, "fmmedia");
-        return;
-      }
-      previewImage(n.relParts)
-        .then((url) => {
-          if (shownKey === key && url) img.src = url;
-        })
-        .catch((e: unknown) => reportError("warning", e));
+      // Drawn from the file, as a Windows thumbnail can be missing or take seconds to fail; a pulsing box stands in until it is decoded.
+      const img = el("img", { alt: n.name, draggable: "false", hidden: "" });
+      const loading = el("div", { class: "preview-loading", role: "status", "aria-label": `Loading ${n.name}` });
+      const done = () => {
+        loading.hidden = true;
+        img.hidden = false;
+      };
+      img.addEventListener("load", () => {
+        done();
+        fadeIn(img);
+      }, { once: true });
+      img.addEventListener("error", () => (loading.hidden = true), { once: true });
+      frame.replaceChildren(loading, img);
+      // The date makes an edited picture a new address, so the webview does not reuse the old one.
+      img.src = `${convertFileSrc(key, "fmmedia")}?v=${encodeURIComponent(n.stamps.modified ?? "")}`;
       return;
     }
     if (kind === "pdf") {

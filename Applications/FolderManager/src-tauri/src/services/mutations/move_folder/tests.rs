@@ -157,6 +157,24 @@ fn a_worknode_moves_into_a_worknode_and_into_a_data_node() {
     assert_indexes_like_full_rebuild(&dir, &m);
 }
 
+#[test]
+fn an_undone_move_takes_back_its_original_name_only_when_free_and_same_title() {
+    let dir = ready("mf-keep");
+    let big = uid(&dir, &["100.WORK", "PJ.003_Big"]).unwrap();
+    move_folder(dir.path(), &rel(&["100.WORK", "PJ.003_Big"]), &rel(&["100.WORK", "PJ.002_App"]), false).unwrap();
+    let back = move_folder_as(dir.path(), &rel(&["100.WORK", "PJ.002_App", "PJ.001_Big"]), &rel(&["100.WORK"]), false, Some("PJ.003_Big")).unwrap();
+    assert_eq!(back.select, Some(rel(&["100.WORK", "PJ.003_Big"])));
+    assert_eq!(uid(&dir, &["100.WORK", "PJ.003_Big"]), Some(big));
+    assert_indexes_like_full_rebuild(&dir, &back);
+    move_folder(dir.path(), &rel(&["100.WORK", "PJ.001_Web"]), &rel(&["100.WORK", "PJ.002_App"]), false).unwrap();
+    let other = move_folder_as(dir.path(), &rel(&["100.WORK", "PJ.002_App", "PJ.001_Web"]), &rel(&["100.WORK"]), false, Some("PJ.001_Other")).unwrap();
+    assert_eq!(other.select, Some(rel(&["100.WORK", "PJ.004_Web"])));
+    move_folder(dir.path(), &rel(&["100.WORK", "PJ.004_Web"]), &rel(&["100.WORK", "PJ.002_App"]), false).unwrap();
+    let taken = move_folder_as(dir.path(), &rel(&["100.WORK", "PJ.002_App", "PJ.001_Web"]), &rel(&["100.WORK"]), false, Some("PJ.003_Web")).unwrap();
+    assert_eq!(taken.select, Some(rel(&["100.WORK", "PJ.004_Web"])));
+    assert!(taken.warnings.iter().any(|w| w.contains("PJ.003_Web is taken")), "{:?}", taken.warnings);
+}
+
 fn get_type_of(dir: &TempDir, parts: &[&str]) -> String {
     tree_store::get_type(&yaml(dir.path()), &rel(parts))
 }

@@ -208,6 +208,8 @@ fn reserved_check_ignores_ascii_case() {
 fn review_folders_always_open_and_list_their_files() {
     let dir = storage("review-files", &["100.A/98.A", "100.A/98.B"], "100.A:\n  98.A:\n    type: REV-L2\n  98.B:\n    type: REV-L2\n");
     std::fs::write(dir.path().join("100.A/98.A/notes.txt"), "x").unwrap();
+    std::fs::write(dir.path().join("100.A/98.A/.gitignore"), "x").unwrap();
+    // The file manager's hidden list is never listed, not even faded.
     std::fs::write(dir.path().join("100.A/98.A/.hidden"), "x").unwrap();
     std::fs::write(dir.path().join("100.A/98.A/desktop.ini"), "x").unwrap();
     let data = crate::test_support::yaml(dir.path());
@@ -406,4 +408,46 @@ fn the_review_folder_of_a_deepest_node_shows_though_the_tree_does_not_hold_it() 
     assert_eq!(names(&kids), ["REV.C"]);
     let review = find(&kids, "REV.C");
     assert!(review.has_children && review.node_type.as_ref().is_some_and(|t| t.base == TypeBase::Rev) && !review.actions.add_next);
+}
+
+#[test]
+fn a_streamed_level_matches_the_listed_one_once_its_moves_are_applied() {
+    let (dir, data) = fixture();
+    std::fs::write(dir.path().join("01.Alpha").join("note.txt"), "x").unwrap();
+    for parent in [rel(&[]), rel(&["01.Alpha"])] {
+        let mut listed = build_children(dir.path(), &data, &parent).unwrap();
+        fill_children(dir.path(), &data, &mut listed).unwrap();
+        let mut streamed = Vec::new();
+        let moves = stream_children(dir.path(), &data, &parent, || false, |c| Ok(streamed.extend(c))).unwrap().unwrap();
+        for m in moves {
+            let n = streamed.iter_mut().find(|n| n.name == m.name).unwrap();
+            (n.actions.move_up, n.actions.move_down) = (m.move_up, m.move_down);
+        }
+        assert_eq!(streamed, listed);
+    }
+}
+
+#[test]
+fn a_cancelled_stream_sends_nothing_and_has_no_moves() {
+    let (dir, data) = fixture();
+    let mut sent = 0;
+    assert!(stream_children(dir.path(), &data, &[], || true, |c| Ok(sent += c.len())).unwrap().is_none());
+    assert_eq!(sent, 0);
+}
+
+#[test]
+fn a_folder_offers_a_chevron_only_when_it_holds_a_listed_subfolder() {
+    let dir = storage(
+        "has-folders",
+        &["100.A/01.Files/.ant", "100.A/02.Empty", "100.A/03.Sub/Inner", "100.A/04.Hid/05.X", "100.A/06.Ghost"],
+        "100.A:\n  type: NODE-L1\n  04.Hid:\n    type: NODE-L2\n    05.X: {type: NODE-L3, flags: hidden}\n  06.Ghost:\n    type: NODE-L2\n    07.Planned: {type: NODE-L3}\n",
+    );
+    std::fs::write(dir.path().join("100.A/01.Files/notes.txt"), "x").unwrap();
+    let data = crate::test_support::yaml(dir.path());
+    let kids = build_children(dir.path(), &data, &rel(&["100.A"])).unwrap();
+    let shown: Vec<(&str, bool, bool)> = kids.iter().map(|n| (n.name.as_str(), n.has_children, n.has_folders)).collect();
+    assert_eq!(
+        shown,
+        [("01.Files", true, false), ("02.Empty", true, false), ("03.Sub", true, true), ("04.Hid", true, false), ("06.Ghost", true, true)]
+    );
 }

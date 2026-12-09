@@ -13,6 +13,7 @@ use crate::commands::settings::check;
 use crate::domain::error::{FmError, R};
 use crate::infra::storage::db::Store;
 use crate::infra::storage::{known, location, rename};
+use crate::services::agent_trust::TRUSTED_KEY;
 use crate::services::extensions;
 use crate::services::watch::local_data_dir;
 
@@ -126,8 +127,8 @@ pub(super) fn call(server: &Server, name: &str, arguments: &Value) -> Result<R<V
         }
         "set_setting" => {
             let a: SettingArgs = args(name, arguments)?;
-            if a.key == WRITES_KEY {
-                return Err((INVALID_PARAMS, "Only the user can change whether AI agents may change this storage, in Settings > Advanced".to_string()));
+            if a.key == WRITES_KEY || a.key == TRUSTED_KEY {
+                return Err((INVALID_PARAMS, "Only the user can change whether AI agents may change this storage or skip the OK, in Settings > Advanced".to_string()));
             }
             if let Err(e) = check(&a.key, &a.value) {
                 return Err((INVALID_PARAMS, e.to_string()));

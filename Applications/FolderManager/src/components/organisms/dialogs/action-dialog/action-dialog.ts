@@ -29,5 +29,12 @@ export function actionDialog(title: string, intro: string | HTMLElement[], view:
 export async function fieldDialog(title: string, intro: HTMLElement, field: HTMLElement, confirm: HTMLButtonElement, focus: () => void): Promise<boolean> {
   const cancel = cancelButton();
   cancel.formNoValidate = true;
-  return (await openDialog({ title, body: [intro, field], buttons: [cancel, confirm], focus }).closed) === "ok";
+  const { form, closed } = openDialog({ title, body: [intro, field], buttons: [cancel, confirm], focus });
+  // Enter would press the first submit button, which is Cancel.
+  form.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || !(e.target instanceof HTMLInputElement)) return;
+    e.preventDefault();
+    confirm.click();
+  });
+  return (await closed) === "ok";
 }

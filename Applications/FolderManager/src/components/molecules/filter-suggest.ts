@@ -9,12 +9,12 @@ import { attachFilterGhost } from "./filter-ghost";
 
 // Only `in:` and `exclude:` pick a path; every other picked value goes to the search as typed.
 const PATH_KEYS = ["in", "exclude"];
-const DB_VALUE_KEYS = ["status", "owner"];
+const DB_VALUE_KEYS = ["status", "owner", "tag"];
 
 const DELAY_MS = 200;
 const TRAILING_COMMA = /,\s*$/;
 
-export function attachFilterSuggest(field: HTMLElement, input: HTMLInputElement, list: HTMLUListElement): { pending(): boolean; query(): string; set(text: string): void } {
+export function attachFilterSuggest(field: HTMLElement, input: HTMLInputElement, list: HTMLUListElement): { pending(): boolean; query(): string; set(text: string): void; insert(key: string, value: string): void } {
   const chips: Chip[] = [];
   let found: Suggestion[] = [];
   let pick: (s: Suggestion) => void = () => undefined;
@@ -64,7 +64,7 @@ export function attachFilterSuggest(field: HTMLElement, input: HTMLInputElement,
     mark();
   }
 
-  attachFilterGhost(field, input, null, () => void suggest());
+  const ghost = attachFilterGhost(field, input, null, () => void suggest());
 
   async function suggest(): Promise<void> {
     const mine = ++latest;
@@ -157,7 +157,9 @@ export function attachFilterSuggest(field: HTMLElement, input: HTMLInputElement,
     } else return;
     ev.preventDefault();
     ev.stopPropagation();
-    if (ev.key.startsWith("Arrow")) mark();
+    if (!ev.key.startsWith("Arrow")) return;
+    ghost.hide();
+    mark();
   });
   // Mousedown on a suggestion would blur the input and close the list before the click lands.
   // The date picker's own controls must take focus, so only the plain rows keep it in the input.
@@ -176,6 +178,14 @@ export function attachFilterSuggest(field: HTMLElement, input: HTMLInputElement,
     // A filter still waiting for its value blocks the search.
     pending: () => splitToken(input.value)?.partial === "" && !closingList(),
     query: () => [...chips.map(chipQuery), (closingList()?.before ?? input.value).trim()].filter(Boolean).join(" "),
+    // Closes a ready-made filter into a chip, as if it had been typed and confirmed.
+    insert(key, value) {
+      const k = mainKey(key);
+      chips.push({ key: k, value, label: DATE_KEYS.includes(k) ? dateLabel(value) : value, typed: true });
+      close();
+      redraw();
+      input.focus();
+    },
     // A saved query turns its quoted filters back into chips, leaving the plain words in the input.
     set(text) {
       chips.length = 0;

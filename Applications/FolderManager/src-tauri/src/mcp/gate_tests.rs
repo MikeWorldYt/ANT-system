@@ -10,6 +10,7 @@ use super::tests::{call, exchange, failed, ok, request, server};
 use super::tools::DATA_NOTE;
 use super::Server;
 use crate::infra::storage::db::Store;
+use crate::services::agent_trust;
 use crate::services::bridge::endpoint::{self, Endpoint};
 use crate::services::bridge::server::{bind, serve};
 use crate::services::bridge::{Reply, UiCall};
@@ -56,6 +57,18 @@ fn no() -> Reply {
     Ok(json!({ "confirmed": false }))
 }
 
+fn yes_always() -> Reply {
+    Ok(json!({ "confirmed": true, "remember": true }))
+}
+
+fn no_always() -> Reply {
+    Ok(json!({ "confirmed": false, "remember": true }))
+}
+
+fn asked_titles(calls: &Calls) -> Vec<String> {
+    calls.lock().unwrap().iter().filter_map(|c| if let UiCall::Confirm { title, .. } = c { Some(title.clone()) } else { None }).collect()
+}
+
 #[test]
 fn writes_are_refused_until_the_user_turns_them_on_and_reads_still_work() {
     let dir = work("mcp-g-readonly");
@@ -91,7 +104,7 @@ fn a_destructive_call_runs_only_after_the_window_says_yes() {
     ok(&call(&gated(dir.path(), Some(file)), "delete", json!({ "relParts": ["100.WORK", "02.B"] })));
     assert!(!dir.path().join("100.WORK/02.B").exists());
     let asked: Vec<UiCall> = calls.lock().unwrap().iter().filter(|c| matches!(c, UiCall::Confirm { .. })).cloned().collect();
-    assert_eq!(asked, [UiCall::Confirm { title: "Delete folder".to_string(), items: vec!["100.WORK/02.B".to_string()], seconds: 60 }]);
+    assert_eq!(asked, [UiCall::Confirm { title: "Delete folder".to_string(), items: vec!["100.WORK/02.B".to_string()], seconds: 60, trustable: false }]);
 }
 
 #[test]
@@ -185,4 +198,44 @@ fn results_mark_names_as_data_and_quote_them_in_the_change_note() {
     assert_eq!(renamed["changed"], r#"Renamed "100.WORK/02.B""#);
     assert_eq!(failed(&call(&s, "get_node", json!({ "relParts": ["100.WORK", "99.Missing"] })))["kind"], "notFound");
     assert_eq!(call(&s, "get_node", json!({ "relParts": ["100.WORK", "99.Missing"] }))["content"][1]["text"], DATA_NOTE);
+}
+
+#[test]
+fn a_remembered_action_runs_without_the_dialog_next_time() {
+    let dir = work("mcp-g-trust");
+    allow_writes(dir.path());
+    let bridges = TempDir::new("mcp-g-trust-bridge");
+    let (file, calls) = window(dir.path().to_path_buf(), bridges.path(), Duration::ZERO, yes_always);
+    let s = gated(dir.path(), Some(file));
+    ok(&call(&s, "move", json!({ "source": ["100.WORK", "03.C"], "destination": ["100.WORK", "01.A"] })));
+    assert_eq!(agent_trust::trusted(dir.path()).unwrap(), ["Move folder"]);
+    ok(&call(&s, "move", json!({ "source": ["100.WORK", "02.B"], "destination": ["100.WORK", "01.A"] })));
+    assert_eq!(asked_titles(&calls), ["Move folder"], "the second move asked no one");
+    assert!(agent_trust::is_trusted(dir.path(), "Move folder").unwrap() && !agent_trust::is_trusted(dir.path(), "Move files").unwrap());
+}
+
+#[test]
+fn a_declined_confirmation_and_a_delete_are_never_remembered() {
+    let dir = work("mcp-g-notrust");
+    allow_writes(dir.path());
+    let bridges = TempDir::new("mcp-g-notrust-bridge");
+    let (file, calls) = window(dir.path().to_path_buf(), bridges.path(), Duration::ZERO, no_always);
+    let s = gated(dir.path(), Some(file));
+    failed(&call(&s, "move", json!({ "source": ["100.WORK", "03.C"], "destination": ["100.WORK", "01.A"] })));
+    assert!(agent_trust::trusted(dir.path()).unwrap().is_empty());
+    let bridges = TempDir::new("mcp-g-notrust-bridge-yes");
+    let (file, deletes) = window(dir.path().to_path_buf(), bridges.path(), Duration::ZERO, yes_always);
+    let s = gated(dir.path(), Some(file));
+    ok(&call(&s, "delete", json!({ "relParts": ["100.WORK", "02.B"] })));
+    ok(&call(&s, "delete", json!({ "relParts": ["100.WORK", "01.A"], "confirmNonEmpty": true })));
+    assert!(agent_trust::trusted(dir.path()).unwrap().is_empty());
+    assert_eq!(asked_titles(&deletes), ["Delete folder", "Delete folder"]);
+    assert_eq!(asked_titles(&calls), ["Move folder"]);
+}
+
+#[test]
+fn only_known_kinds_are_accepted_as_a_trusted_list() {
+    assert!(agent_trust::valid("[]") && agent_trust::valid(r#"["Move folder","Sort into projects"]"#));
+    assert!(!agent_trust::valid(r#"["Delete folder"]"#) && !agent_trust::valid(r#"["Install extension"]"#));
+    assert!(!agent_trust::valid("Move folder") && !agent_trust::valid(r#"[1]"#));
 }

@@ -1,19 +1,19 @@
 // What one tree level lists: disk folders merged with tree entries, review links and files, in their display order.
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
 
 use serde_yaml::Mapping;
 
-use super::lists_files;
-use crate::domain::config::{is_hidden_dir, HIDDEN_FLAG, LINK_FAVORITES_FILENAME, LINK_HIDDEN_FILENAME, REVIEW_FOLDER};
+use super::{lists_files, stamps_from, Stamps};
+use crate::domain::config::{is_hidden_dir, HIDDEN_FLAG, HIDDEN_LIST_FILE, LINK_FAVORITES_FILENAME, LINK_HIDDEN_FILENAME, REVIEW_FOLDER};
 use crate::domain::error::R;
 use crate::domain::names::{is_system_root_name, numeric_id, support_kind};
 use crate::domain::tree_types::{child_entries, flags_in, META_KEYS};
 use crate::infra::fs_safe::{dir_entries, io_err, join_rel};
 use crate::infra::link_list;
-use crate::infra::scan::list_subdirs;
+use crate::infra::scan::{is_real_dir_entry, list_subdirs};
 use crate::services::tree::review_links;
 use crate::services::tree::tree_store::get_node;
 
@@ -26,6 +26,7 @@ pub(super) struct Entry {
     pub(super) hidden: bool,
     pub(super) file: bool,
     pub(super) concealed: bool,
+    pub(super) stamps: Option<Stamps>,
 }
 
 pub(super) fn level_entries(root: &Path, data: &Mapping, parent: &[String], limit: usize) -> R<Vec<Entry>> {
@@ -48,13 +49,13 @@ pub(super) fn level_entries(root: &Path, data: &Mapping, parent: &[String], limi
         .filter(|name| !(parent.is_empty() && is_hidden_system_root(name)))
         .collect();
     let link_entries: Vec<Entry> = if matches!(parent, [top] if top.eq_ignore_ascii_case(REVIEW_FOLDER)) {
-        let starred = link_list::read(root, LINK_FAVORITES_FILENAME)?;
-        let hidden_links = link_list::read(root, LINK_HIDDEN_FILENAME)?;
-        let hidden = review_links::hidden_categories(root);
+        let starred: HashSet<String> = link_list::read(root, LINK_FAVORITES_FILENAME)?.into_iter().collect();
+        let hidden_links: HashSet<String> = link_list::read(root, LINK_HIDDEN_FILENAME)?.into_iter().collect();
+        let hidden: HashSet<String> = review_links::hidden_categories(root).into_iter().collect();
         let favorites_shown = review_links::favorites_shown(root);
         let links = review_links::links(root, data)?;
         // A starred link brings its category's top link along, so the group keeps its heading under a hidden category.
-        let starred_categories: Vec<String> = links
+        let starred_categories: HashSet<String> = links
             .iter()
             .filter(|(name, _)| favorites_shown && starred.contains(name))
             .map(|(_, owner)| owner[0].clone())
@@ -66,7 +67,7 @@ pub(super) fn level_entries(root: &Path, data: &Mapping, parent: &[String], limi
                 let kept_as_heading = owner.len() == 1 && starred_categories.contains(&owner[0]);
                 (kept_as_favorite || kept_as_heading || !hidden.contains(&owner[0])) && !names.contains(name.as_str())
             })
-            .map(|(name, owner)| Entry { favorite: starred.contains(&name), hidden: hidden_links.contains(&name), name, on_disk: true, in_yaml: false, link: Some(owner), file: false, concealed: false })
+            .map(|(name, owner)| Entry { favorite: starred.contains(&name), hidden: hidden_links.contains(&name), name, on_disk: true, in_yaml: false, link: Some(owner), file: false, concealed: false, stamps: None })
             .collect()
     } else {
         Vec::new()
@@ -76,22 +77,25 @@ pub(super) fn level_entries(root: &Path, data: &Mapping, parent: &[String], limi
     let file_entries: Vec<Entry> = if !parent.is_empty() && lists_files(parent) {
         disk_files(&disk_dir)?
             .into_iter()
-            .map(|(name, concealed)| Entry { name, on_disk: true, in_yaml: false, link: None, favorite: false, hidden: false, file: true, concealed })
+            .map(|(name, concealed, stamps)| Entry { name, on_disk: true, in_yaml: false, link: None, favorite: false, hidden: false, file: true, concealed, stamps: Some(stamps) })
             .collect()
     } else {
         Vec::new()
     };
+    let yaml_names: HashSet<&str> = yaml.iter().copied().collect();
     let mut entries: Vec<Entry> = names
         .into_iter()
         .map(|name| Entry {
             name: name.to_string(),
-            on_disk: disk.iter().any(|d| d == name),
-            in_yaml: yaml.contains(&name),
+            // The disk names come sorted, so a large level is not scanned once per name.
+            on_disk: disk.binary_search_by(|d| d.as_str().cmp(name)).is_ok(),
+            in_yaml: yaml_names.contains(name),
             link: None,
             favorite: false,
             hidden: false,
             file: false,
             concealed: false,
+            stamps: None,
         })
         .filter(|e| !(e.on_disk && !e.in_yaml && is_linked_folder(&e.name) && !is_untracked_review(&e.name, parent.len(), limit)))
         .chain(link_entries)
@@ -99,6 +103,28 @@ pub(super) fn level_entries(root: &Path, data: &Mapping, parent: &[String], limi
         .collect();
     entries.sort_by_cached_key(|e| (tail_rank(&e.name), natural_key(&e.name)));
     Ok(entries)
+}
+
+// level_entries' folder rules stopped at the first folder a level would list, so a chevron costs one partial directory read.
+pub(super) fn lists_folders(dir: &Path, data: &Mapping, rel: &[String], limit: usize) -> bool {
+    let yaml: Vec<(&str, bool)> = get_node(data, rel)
+        .map(|m| child_entries(m).map(|(k, c)| (k, flags_in(c).iter().any(|f| f == HIDDEN_FLAG))).collect())
+        .unwrap_or_default();
+    // The review root also lists links that live outside its own folder, so it always opens.
+    if matches!(rel, [top] if top.eq_ignore_ascii_case(REVIEW_FOLDER)) || yaml.iter().any(|(k, hidden)| !hidden && !is_hidden_dir(k)) {
+        return true;
+    }
+    // An unreadable folder offers nothing here; opening it reports why.
+    let Ok(read) = fs::read_dir(dir) else { return false };
+    read.flatten().any(|entry| {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        entry.file_type().is_ok_and(|t| t.is_dir())
+            && !is_hidden_dir(&name)
+            && !META_KEYS.contains(&name.as_str())
+            && !yaml.iter().any(|(k, hidden)| *hidden && *k == name)
+            && (!is_linked_folder(&name) || is_untracked_review(&name, rel.len(), limit))
+            && is_real_dir_entry(&entry)
+    })
 }
 
 // Compares the first run of digits as a number, so PJ.999 comes before PJ.1000.
@@ -134,27 +160,28 @@ fn is_linked_folder(name: &str) -> bool {
 }
 
 // Folders also list their files, each marked when it is hidden, so the views can fade it or leave it out.
-fn disk_files(dir: &Path) -> R<Vec<(String, bool)>> {
+fn disk_files(dir: &Path) -> R<Vec<(String, bool, Stamps)>> {
     if !dir.is_dir() {
         return Ok(Vec::new());
     }
+    let exe = std::env::current_exe().ok();
     let mut files = Vec::new();
     for entry in dir_entries(dir, "read the folder")? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        if is_running_app(dir, &entry.file_name()) {
+        if name == HIDDEN_LIST_FILE || exe.as_deref().is_some_and(|exe| is_running_app(exe, dir, &entry.file_name())) {
             continue;
         }
         if entry.file_type().map_err(|e| io_err("read the folder", dir, &e))?.is_file() {
-            files.push((name, crate::services::downloads::is_concealed(&entry)));
+            let stamps = entry.metadata().map(|meta| stamps_from(&meta, true)).unwrap_or_default();
+            files.push((name, crate::services::downloads::is_concealed(&entry), stamps));
         }
     }
     Ok(files)
 }
 
 // The app can sit inside the storage it manages; listing its own executable would show the app inside itself.
-fn is_running_app(dir: &Path, name: &OsStr) -> bool {
-    let Ok(exe) = std::env::current_exe() else { return false };
+fn is_running_app(exe: &Path, dir: &Path, name: &OsStr) -> bool {
     exe.file_name().is_some_and(|exe_name| exe_name.eq_ignore_ascii_case(name))
         && exe.parent().is_some_and(|parent| fs::canonicalize(parent).ok() == fs::canonicalize(dir).ok())
 }

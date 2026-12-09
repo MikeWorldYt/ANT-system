@@ -1,12 +1,16 @@
 /* Page reset, base text and the focus ring every control falls back to. */
 * { box-sizing: border-box; }
 html, body, #app { height: 100%; margin: 0; }
+html, body { overflow: hidden; }
 body {
-  background: var(--bg);
+  background: var(--window-bg);
   color: var(--text);
   font: var(--fs-body) "Segoe UI", system-ui, sans-serif;
 }
 #app { display: flex; flex-direction: column; }
+/* See-through, the frame fill moves to a layer masked around the workspaces (frame-mask.ts), so they show the desktop past it. */
+.see-through body { background: none; }
+.see-through body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: var(--window-bg); mask: var(--frame-mask, none) 0 0 / 100% 100% no-repeat luminance; }
 /* A desktop app: clicks and drags never select the chrome's text; only what can be edited or copied stays selectable. */
 body { user-select: none; }
 input, textarea, [contenteditable="true"] { user-select: text; }
@@ -21,3 +25,10 @@ input, textarea, [contenteditable="true"] { user-select: text; }
 ::-webkit-scrollbar-button { display: none; }
 ::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 6px; background: color-mix(in srgb, var(--muted) 45%, transparent); background-clip: content-box; }
 ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--muted) 75%, transparent); background-clip: content-box; }
+/* The Animations setting turned off. */
+.no-motion *, .no-motion *::before, .no-motion *::after { animation: none !important; transition: none !important; }
+/* The settings gear turns a little on hover, like a gear being picked up. */
+@media (prefers-reduced-motion: no-preference) {
+  :is(button[aria-label="Settings"], button[data-tip="Settings"]) .gui-icon { transition: transform 300ms ease-out; }
+  :is(button[aria-label="Settings"], button[data-tip="Settings"]):is(:hover, :focus-visible) .gui-icon { transform: rotate(90deg); }
+}

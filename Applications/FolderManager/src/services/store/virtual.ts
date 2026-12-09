@@ -1,5 +1,6 @@
 // Virtual root entries list real folders from the whole Storage; their nodes are loaded into the tree without expanding it.
 import { listChildren, listFavorites, listReview, listWorknodes } from "../ipc/api";
+import { listLevel } from "./listing";
 import { currentSearch } from "./advanced-search";
 import { arrangeReview } from "./review-list";
 import { sortedForColumns } from "./sort";
@@ -7,10 +8,18 @@ import { boardCategory, findNode, isVirtualShown, keyOf, SEARCH_SORT_KEY, sortOf
 import type { TreeNode } from "../ipc/types";
 
 // Rereading keeps what was already loaded below a folder that is still there, so an open path is not cut.
-export const keepChildren = (root: string, fresh: TreeNode[]): TreeNode[] => fresh.map((n) => ({ ...n, children: state.system[root]?.find((o) => o.name === n.name)?.children ?? null }));
+export function keepChildren(root: string, fresh: TreeNode[]): TreeNode[] {
+  const loaded = new Map((state.system[root] ?? []).flatMap((o) => (o.children ? [[o.name, o.children] as const] : [])));
+  return fresh.map((n) => ({ ...n, children: loaded.get(n.name) ?? null }));
+}
 
-async function listSystemTop(root: string): Promise<string[][]> {
-  const nodes = keepChildren(root, await listChildren([root]));
+// Each paint of a big native folder fills the tree's copy of it, so its list shows while the rest is read.
+async function listSystemTop(root: string, onRows?: (keys: string[]) => void): Promise<string[][]> {
+  const painted = (rows: TreeNode[]): void => {
+    state.system[root] = keepChildren(root, rows);
+    onRows?.(rows.map((n) => keyOf(n.relParts)));
+  };
+  const nodes = keepChildren(root, await listLevel([root], painted));
   state.system[root] = nodes;
   return nodes.map((n) => n.relParts);
 }
@@ -28,9 +37,9 @@ export async function loadPath(parts: string[]): Promise<void> {
   }
 }
 
-export async function virtualKeys(id: VirtualId): Promise<string[]> {
+export async function virtualKeys(id: VirtualId, onRows?: (keys: string[]) => void): Promise<string[]> {
   const root = virtualRoot(id);
-  const paths = await (root !== null ? listSystemTop(root) : (SOURCES[id]?.() ?? Promise.resolve([])));
+  const paths = await (root !== null ? listSystemTop(root, onRows) : (SOURCES[id]?.() ?? Promise.resolve([])));
   for (const parts of paths) await loadPath(parts);
   return paths.filter((p) => findNode(p) !== null).map(keyOf);
 }
@@ -45,7 +54,9 @@ export async function loadVirtual(): Promise<void> {
     return;
   }
   if (id === null) return;
-  const keys = await virtualKeys(id);
+  const keys = await virtualKeys(id, (partial) => {
+    if (state.virtual === id) state.virtualKeys = partial;
+  });
   // Another entry may have been opened, or this one closed, while the list loaded.
   if (state.virtual === id) state.virtualKeys = keys;
 }

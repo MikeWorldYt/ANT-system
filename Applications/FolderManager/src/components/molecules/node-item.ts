@@ -2,10 +2,14 @@
 import { clickSelect, isSelected, keyOf, startEdit, state } from "../../services/store/state";
 import { nodeSummary } from "../../services/store/node-info";
 import { openFolder } from "../../hooks/path-actions";
+import { countOnHover } from "../../hooks/item-count";
+import { formatSize } from "../windows/views/details-cells";
 import type { TreeNode } from "../../services/ipc/types";
 
 // Explorer's slow double click: a click on the name of the only selected item, held apart from a double click, renames it.
 const SLOW_CLICK_MS = 600;
+
+const sizeLabel = (n: TreeNode): string => (!n.file || n.stamps.size === null ? "" : ` · ${n.stamps.size === 0 ? "Empty" : formatSize(n.stamps.size)}`);
 
 export function markNodeItem(item: HTMLElement, n: TreeNode): void {
   const key = keyOf(n.relParts);
@@ -21,7 +25,8 @@ export function markNodeItem(item: HTMLElement, n: TreeNode): void {
   item.classList.toggle("reserved", n.reserved);
   item.classList.toggle("concealed", n.concealed);
   item.classList.toggle("rev", n.nodeType?.base === "REV");
-  item.title = nodeSummary(n);
+  item.title = nodeSummary(n) + sizeLabel(n);
+  countOnHover(item, n);
   renameOnSlowClick(item, n, key);
 }
 

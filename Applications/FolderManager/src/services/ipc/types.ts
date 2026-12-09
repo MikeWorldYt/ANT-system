@@ -57,6 +57,7 @@ export interface TreeNode {
   linkPath: string | null;
   flags: string[];
   hasChildren: boolean;
+  hasFolders: boolean;
   isGit: boolean;
   fixedPrefix: string;
   editableName: string;
@@ -97,6 +98,8 @@ export interface PlannedFile {
   create: boolean;
   // The dictionary heading that placed the file, or null for a file no entry took.
   entry: string | null;
+  // The folder name the user gave the project; `project` stays as planned.
+  projectName: string | null;
 }
 
 export interface DictionaryIssue {
@@ -322,7 +325,7 @@ export type UiCall =
   | { action: "openTab"; relParts: string[] | null }
   | { action: "split"; relParts: string[] | null }
   | { action: "setView"; view: string }
-  | { action: "confirm"; title: string; items: string[]; seconds: number };
+  | { action: "confirm"; title: string; items: string[]; seconds: number; trustable: boolean };
 
 export interface UiRequest {
   id: number;
@@ -391,4 +394,13 @@ export interface TransferProgress {
   current: string;
   paused: boolean;
   finished: boolean;
+  failed: number;
+}
+
+// Physical pixels: the menu's anchor on screen and the work area of the monitor under it.
+export interface MenuScreen {
+  x: number;
+  y: number;
+  area: { x: number; y: number; width: number; height: number };
+  scale: number;
 }

@@ -20,6 +20,7 @@ dialog.pick-inside form { position: relative; }
 .pick-list.view-details .pick-row { grid-template-columns: minmax(0, 1fr) 140px 110px 70px; }
 .pick-list.view-details .pick-row > span:not(.pick-name-cell) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .pick-head-row { position: sticky; top: -4px; z-index: 1; background: var(--bg); color: var(--muted); font-size: var(--fs-label); border-bottom: 1px solid var(--border); border-radius: 0; }
+.see-through .pick-head-row { backdrop-filter: blur(12px); }
 .pick-row[data-path]:hover, .pick-row[data-path]:focus-visible { background: var(--highlight); outline: none; }
 .pick-row[aria-selected="true"] { background: color-mix(in srgb, var(--accent) 25%, transparent); }
 .pick-row.is-disabled .pick-name-cell { opacity: 0.45; }

@@ -1,16 +1,15 @@
 // Folders and files dragged inside the window move onto a folder, or copy with Ctrl; HTML5 drag events never reach the webview.
-import { dropFiles, moveFiles, moveFolders } from "./ops";
+import { dropFiles, moveFiles, moveFolders, placeInNative } from "./ops";
 import { dwell, redwell, stopDwell } from "./drag-dwell";
-import { dragSources, ITEM } from "./drag-out";
+import { dragSources, ITEM, onRowBlank } from "./drag-out";
 import { cancelOnEscape, leftWindow, modsOf, mousePress, moveGhost, pastThreshold, pointOf, released, type Mods, type Point } from "./pointer";
-import { findNode, keyOf, outermost } from "../services/store/state";
+import { findNode, keyOf, outermost, virtualRoot, type VirtualId } from "../services/store/state";
 import { el } from "../components/dom";
 import { notifyDesktop } from "../services/desktop-notify";
 import { noteTrip } from "./file-trips";
 import { plural } from "../services/plural";
 import { reportError } from "../components/organisms/bars/status-line";
-import { folderIcon } from "../components/atoms/icons";
-import { takesFiles } from "../services/store/system-folders";
+import { dragArt, itemArt } from "../components/atoms/drag-art";
 import { inSystem, type TreeNode } from "../services/ipc/types";
 
 export const HIGHLIGHT = "drop-target";
@@ -34,7 +33,6 @@ export const canMove = (n: Movable | null): boolean =>
 export const canDropOn = (n: Movable | null): boolean =>
   n !== null &&
   !n.file &&
-  takesFiles(n.relParts) &&
   !n.reserved &&
   !n.ghost &&
   ((!n.locked && (isPlain(n) || n.nodeType?.base === "NODE" || n.nodeType?.base === "WKB")) || ["REV", "SS", "REC"].includes(n.nodeType?.base ?? ""));
@@ -43,6 +41,11 @@ export const canDropOn = (n: Movable | null): boolean =>
 const holds = (source: string[], target: string[]): boolean => source.length <= target.length && source.every((part, i) => part === target[i]);
 
 export async function moveDragged(sources: string[][], target: string[], copy: boolean): Promise<void> {
+  if (inSystem(target)) {
+    const going = outermost(sources).filter((parts) => findNode(parts) !== null && !holds(parts, target) && (copy || keyOf(parts.slice(0, -1)) !== keyOf(target)));
+    if (going.length > 0) await placeInNative(target, going, [], copy);
+    return;
+  }
   // The native folders lie outside the storage, so their items arrive like files dropped from Explorer, by their absolute path.
   const external = outermost(sources.filter(inSystem)).flatMap((parts) => findNode(parts)?.absPath ?? []);
   if (external.length > 0) await dropFiles(target, external);
@@ -54,9 +57,8 @@ export async function moveDragged(sources: string[][], target: string[], copy: b
     });
   // Plain folders have no record to move, so they travel like files, straight on disk.
   const files = nodes.filter(({ node }) => node.file || isPlain(node)).map(({ parts }) => parts);
-  // A folder dropped on a review folder lands in its owner, so a drop where it already sits is a cancel, not an error.
-  const folderTarget = findNode(target)?.nodeType?.base === "REV" ? target.slice(0, -1) : target;
-  const folders = nodes.filter(({ node, parts }) => !node.file && !isPlain(node) && (copy || keyOf(parts.slice(0, -1)) !== keyOf(folderTarget)));
+  // A drop on the folder it already sits in is a cancel, not an error.
+  const folders = nodes.filter(({ node, parts }) => !node.file && !isPlain(node) && (copy || keyOf(parts.slice(0, -1)) !== keyOf(target)));
   if (files.length > 0) await moveFiles(files, target, copy);
   if (folders.length > 0) await moveFolders(folders.map(({ parts }) => parts), target, copy);
   if (files.length > 0 || external.length > 0) announceDrop(target, files.length + external.length, files[0]?.slice(0, -1) ?? (external.length > 0 ? (sources.find(inSystem)?.slice(0, 1) ?? null) : null));
@@ -92,10 +94,8 @@ let drag: Drag | null = null;
 // Like Explorer, the ghost shows what is carried and a badge with the action a release would run.
 function itemGhost(sources: string[][]): HTMLElement {
   const first = sources[0] ? findNode(sources[0]) : null;
-  const icon = first ? folderIcon(first) : el("span");
-  icon.classList.add("drag-ghost-icon");
-  const count = sources.length > 1 ? [el("span", { class: "drag-ghost-count" }, String(sources.length))] : [];
-  const ghost = el("div", { class: "drag-ghost-item", "aria-hidden": "true" }, icon, ...count, el("span", { class: "drag-ghost-mode" }));
+  const art = dragArt(first ? itemArt(first) : el("span"), sources.length);
+  const ghost = el("div", { class: "drag-ghost-item", "aria-hidden": "true" }, art, el("span", { class: "drag-ghost-mode" }));
   document.body.append(ghost);
   return ghost;
 }
@@ -109,13 +109,20 @@ export const folderMoveActive = (): boolean => drag?.ghost != null;
 
 const dialogOpen = () => document.querySelector("dialog[open]") !== null;
 
-export function targetAt({ x, y }: Point): Drag["target"] {
-  if (dialogOpen()) return null;
-  // A file row is never a destination, so the folder holding it is.
-  const hit = document.elementFromPoint(x, y)?.closest<HTMLElement>(DROP_TARGET) ?? null;
-  const parts = partsOf(hit?.dataset.key);
-  return hit && parts && canDropOn(findNode(parts)) ? { el: hit, parts } : null;
+// The folder a drop on this element lands in; a native folder's own list and entry carry its marker instead of a node's key.
+export function folderUnder(under: Element | null): Drag["target"] {
+  const hit = under?.closest<HTMLElement>(`${DROP_TARGET}, [data-native], [data-entry]`);
+  if (!hit) return null;
+  const parts = partsOf(hit.dataset.key ?? hit.dataset.native ?? virtualRoot((hit.dataset.entry as VirtualId | undefined) ?? null) ?? undefined);
+  if (!parts) return null;
+  if (parts.length === 1 && inSystem(parts)) return { el: hit, parts };
+  const node = findNode(parts);
+  // A file is never a destination, so the folder holding it is.
+  if (node?.file) return folderUnder(hit.parentElement);
+  return canDropOn(node) ? { el: hit, parts } : null;
 }
+
+export const targetAt = ({ x, y }: Point): Drag["target"] => (dialogOpen() ? null : folderUnder(document.elementFromPoint(x, y)));
 
 function retarget(d: Drag, next: Drag["target"]): void {
   if (next?.el === d.target?.el) return;
@@ -139,7 +146,7 @@ export function installFolderMove(host: HTMLElement): void {
     if (!target || target.closest("input, textarea")) return;
     const item = target.closest<HTMLElement>(ITEM);
     const parts = partsOf(item?.dataset.key);
-    if (!item || !parts || !canMove(findNode(parts))) return;
+    if (!item || !parts || onRowBlank(target, ev.clientX) || !canMove(findNode(parts))) return;
     drag = { key: keyOf(parts), mods: modsOf(ev), sources: [], start: pointOf(ev), ghost: null, target: null };
   });
   host.addEventListener("pointermove", (ev) => {

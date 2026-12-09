@@ -1,14 +1,22 @@
 // Dragging a folder or file row out of the window hands it to Explorer as a move through the backend's native drag.
 import { startDragOut } from "../services/ipc/api";
-import { forgetMoved, refresh } from "./ops";
+import { forgetMoved, refresh, refreshNative } from "./ops";
 import { findNode, isSelected, select, state } from "../services/store/state";
-import { canDragOut } from "../services/store/system-folders";
+import { inSystem } from "../services/ipc/types";
 import { leftWindow, modsOf, mousePress, pastThreshold, pointOf, released, type Mods, type Point } from "./pointer";
 import { setStatus, reportError } from "../components/organisms/bars/status-line";
 
 // Explorer's drop effect for a move.
 const DROPEFFECT_MOVE = 2;
 export const ITEM = ".row, .col-item, .grid-item, .graph-file";
+
+// A Columns row fills its column, so the space past its name is where a band starts, as Explorer's Details rows allow.
+export function onRowBlank(target: Element, x: number): boolean {
+  const row = target.closest(".col-item");
+  if (!row || target.closest(".chevron, button, input")) return false;
+  const parts = [...row.querySelectorAll(".name > *")];
+  return parts.length > 0 && x > Math.max(...parts.map((p) => p.getBoundingClientRect().right)) + 8;
+}
 const onWindows = navigator.userAgent.includes("Windows");
 
 // A pick inside the selection drags all of it; any other item drags alone and becomes the selection.
@@ -21,7 +29,7 @@ export function dragSources(key: string, mods: Mods): string[] {
 // Main categories are top-level, so the backend refuses them; checking here keeps one of them from failing the whole drag.
 const dragOutable = (parts: string[]): boolean => {
   const node = findNode(parts);
-  return parts.length > 1 && canDragOut(parts) && node !== null && !node.reserved && !node.ghost && !node.flags.includes("main");
+  return parts.length > 1 && node !== null && !node.reserved && !node.ghost && !node.flags.includes("main");
 };
 
 async function dragOut(sources: string[][]): Promise<void> {
@@ -34,7 +42,9 @@ async function dragOut(sources: string[][]): Promise<void> {
   try {
     const effect = await startDragOut(sources);
     await refresh();
-    if (effect === DROPEFFECT_MOVE) await forgetMoved(sources);
+    const native = new Map(sources.filter(inSystem).map((parts) => [parts.slice(0, -1).join("/"), parts.slice(0, -1)]));
+    for (const folder of native.values()) await refreshNative(folder);
+    if (effect === DROPEFFECT_MOVE) await forgetMoved(sources.filter((parts) => !inSystem(parts)));
   } catch (e) {
     reportError("warning", e);
   }
@@ -49,7 +59,7 @@ export function installDragOut(host: HTMLElement): void {
     if (!target) return;
     const item = target.closest<HTMLElement>(ITEM);
     const key = item?.dataset.key;
-    if (!item || !key || item.matches(".reserved, .ghost") || !canDragOut(key.split("/")) || findNode(key.split("/"))?.flags.includes("main")) return;
+    if (!item || !key || onRowBlank(target, ev.clientX) || item.matches(".reserved, .ghost") || findNode(key.split("/"))?.flags.includes("main")) return;
     gesture = { key, mods: modsOf(ev), start: pointOf(ev) };
   });
   host.addEventListener("pointermove", (ev) => {

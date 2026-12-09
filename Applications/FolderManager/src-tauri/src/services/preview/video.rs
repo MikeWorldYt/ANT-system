@@ -24,13 +24,12 @@ pub fn frame(path: &Path, pixels: u32) -> Option<Vec<u8>> {
     let exe = ffmpeg()?;
     let scale = format!("scale='min({pixels},iw)':-2");
     SEEKS.iter().find_map(|seek| {
-        let out = Command::new(&exe)
+        let mut command = Command::new(&exe);
+        command
             .args(["-hide_banner", "-loglevel", "error", "-ss", seek, "-i"])
             .arg(path)
             .args(["-frames:v", "1", "-vf", &scale, "-f", "image2pipe", "-vcodec", "png", "-"])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .ok()?;
-        (out.status.success() && !out.stdout.is_empty()).then_some(out.stdout)
+            .creation_flags(CREATE_NO_WINDOW);
+        super::child::stdout_of(command, super::child::TIMEOUT).filter(|out| !out.is_empty())
     })
 }

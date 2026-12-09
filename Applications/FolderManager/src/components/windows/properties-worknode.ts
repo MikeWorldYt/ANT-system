@@ -1,5 +1,6 @@
 // The Worknode Settings fieldset: the defaults a node's Outcomes folder gives every new worknode, saved together from the window's Apply button.
 import { el } from "../dom";
+import { textButton } from "../atoms/button";
 import { selectBox } from "../atoms/select";
 import { textInput } from "../atoms/text-input";
 import { describeError, listChildren, setOutcomeDefault, suggestSearch } from "../../services/ipc/api";
@@ -21,11 +22,24 @@ const slashed = (raw: string): string => {
   return parts.length ? `/${parts.join("/")}` : "";
 };
 
-const row = (label: string, control: HTMLElement) => el("label", { class: "prop-setting" }, el("span", { class: "prop-setting-label" }, label), control);
+// The value shows as plain text until Edit reveals its control.
+const row = (label: string, control: HTMLElement): [HTMLElement, HTMLElement] => {
+  const text = el("span", { class: "prop-setting-text" });
+  control.hidden = true;
+  return [el("label", { class: "prop-setting" }, el("span", { class: "prop-setting-label" }, label), text, control), text];
+};
 
 export function worknodeSection(first: OutcomeDefaults, onChange: () => void, warn: (text: string) => void): Section {
   let saved = first;
-  const group = el("fieldset", { class: "prop-support" }, el("legend", { class: "prop-support-title" }, "Presets for New Worknodes"));
+  const group = el("fieldset", { class: "prop-support", "aria-labelledby": "prop-presets-title" });
+  const setEditing = (on: boolean): void => {
+    edit.hidden = on;
+    for (const [control, text] of texts) {
+      control.hidden = !on;
+      text.hidden = on;
+    }
+  };
+  const edit = textButton("Edit", "prop-button", () => setEditing(true));
   const output = textInput({ class: "prop-input", placeholder: "Empty" });
   const status = selectBox("Status", [["none", "Empty"], ...STATUSES], "prop-input prop-status");
   for (const option of status.options) if (option.value !== "none") option.className = `st-${option.value}`;
@@ -46,15 +60,22 @@ export function worknodeSection(first: OutcomeDefaults, onChange: () => void, wa
     owner.value = saved.owner;
     keep(template, saved.template);
     template.value = saved.template;
+    for (const [control, text] of texts) text.textContent = control instanceof HTMLSelectElement ? control.selectedOptions[0]?.text ?? "" : control.value || "Empty";
   };
-  show();
   const controls = { output, status, owner, template };
+  const lines = FIELDS.map((f) => row(f[0].toUpperCase() + f.slice(1), controls[f]));
+  const texts = lines.map(([, text], i) => [controls[FIELDS[i]], text] as const);
   for (const control of Object.values(controls)) control.addEventListener("input", onChange);
   status.addEventListener("input", paintStatus);
   output.addEventListener("change", () => {
     output.value = slashed(output.value);
   });
-  group.append(row("Output", output), row("Status", status), row("Owner", owner), row("Template", template));
+  group.append(
+    el("div", { class: "prop-support-head" }, el("span", { id: "prop-presets-title", class: "prop-support-title" }, "Presets for New Worknodes")),
+    ...lines.map(([line]) => line),
+    el("div", { class: "prop-section-actions" }, edit),
+  );
+  show();
 
   void suggestSearch("owner", "")
     .then((owners) => {
@@ -84,10 +105,21 @@ export function worknodeSection(first: OutcomeDefaults, onChange: () => void, wa
         break;
       }
     }
-    if (!failure) show();
+    if (!failure) {
+      show();
+      setEditing(false);
+    }
     group.disabled = false;
     return failure;
   }
 
-  return { group, changed: () => edited().length > 0, apply };
+  const cancel = (): boolean => {
+    if (edit.hidden === false) return false;
+    show();
+    setEditing(false);
+    onChange();
+    return true;
+  };
+
+  return { group, changed: () => edited().length > 0, apply, cancel };
 }

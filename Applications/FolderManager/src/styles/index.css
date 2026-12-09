@@ -2,10 +2,12 @@
 @import "./theme.css";
 @import "./themes.css";
 @import "./base.css";
+@import "./components/atoms/reveal.css";
 @import "./components/atoms/gui-icons.css";
 @import "./components/atoms/thumb.css";
 @import "./components/organisms/bars/navigator.css";
 @import "./components/organisms/tooltip/tooltip.css";
+@import "./components/organisms/bars/title-bar.css";
 @import "./components/organisms/bars/tab-bar.css";
 @import "./components/organisms/bars/search-bar.css";
 @import "./components/molecules/search-chips.css";
@@ -37,6 +39,7 @@
 @import "./extensions/panel.css";
 @import "./components/molecules/manage-row.css";
 @import "./components/organisms/menus/context-menu.css";
+@import "./components/organisms/menus/menu-popup.css";
 @import "./components/molecules/virtual-entry.css";
 @import "./components/organisms/dialogs/dialog-shell.css";
 @import "./components/organisms/dialogs/action-dialog.css";
@@ -52,6 +55,7 @@
 @import "./components/atoms/select.css";
 @import "./components/molecules/input-row.css";
 @import "./components/atoms/switch.css";
+@import "./components/atoms/range.css";
 @import "./components/molecules/choice-group.css";
 @import "./components/windows/settings.css";
 @import "./components/windows/board-view.css";

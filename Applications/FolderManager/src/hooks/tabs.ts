@@ -12,6 +12,7 @@ import { parkReplay, unparkReplay, type ParkedReplay } from "./automations/batch
 import type { ViewSwitcher } from "./view-switch";
 import { findNode, isVirtualShown, keyOf, leaveVirtual, notify, state } from "../services/store/state";
 import { createSearch, currentSearch, searchTerm, showSearch, type SearchJob } from "../services/store/advanced-search";
+import { cancelListings, isCancelledListing } from "../services/store/listing";
 
 export interface Trail {
   history: Place[];
@@ -35,6 +36,8 @@ interface Tab {
   search?: SearchJob | null;
   // The folder the view shows, which differs from the selection; undefined when the view has no single folder.
   shown?: string | null;
+  // Set until the tab's view has painted the Storage root once, which is when the root slides in.
+  fresh?: boolean;
 }
 
 export interface TabView {
@@ -50,11 +53,25 @@ const PREF = "fm.tabs";
 let navigator: TabNavigator | null = null;
 let views: Pick<ViewSwitcher, "current" | "switchTo"> | null = null;
 const currentView = () => views?.current().id ?? "";
-const shownFolder = (): string | null | undefined => {
+// Folder views show only a folder's contents, so a selection equal to that folder is where the view stands, not a picked item.
+export const standingInSelection = (): boolean =>
+  ["cards", "grid", "list", "details"].includes(currentView()) && state.selectedKeys.length <= 1 && state.selectedKey !== null && state.selectedKey === shownFolder();
+export const shownFolder = (): string | null | undefined => {
   const open = views?.current().openFolder?.();
   return open === undefined ? undefined : open && keyOf(open.relParts);
 };
-const newTab = (place: Place, expanded: Set<string>, view = currentView()): Tab => ({ place, expanded, trail: { history: [], at: -1 }, view, split: null });
+const newTab = (place: Place, expanded: Set<string>, view = currentView()): Tab => ({ place, expanded, trail: { history: [], at: -1 }, view, split: null, fresh: true });
+
+// A switch back to a tab already seen shows its content still; a first open or an in-tab move slides it in.
+export const tabEntering = (): boolean => !moving || movingFresh;
+
+// True once per tab: the first time its view is ready to paint.
+export function takeFreshTab(): boolean {
+  const tab = tabs[active];
+  const fresh = tab?.fresh === true;
+  if (tab) tab.fresh = false;
+  return fresh;
+}
 
 let tabs: Tab[] = [newTab(currentPlace(), state.expanded)];
 let active = 0;
@@ -62,6 +79,9 @@ let active = 0;
 let recent: Tab[] = [];
 let root: string | null = null;
 let moving = false;
+let movingFresh = false;
+// Counts activations, so one left behind by a newer tab does not finish over it.
+let activation = 0;
 
 export function bindTabs(nav: TabNavigator, switcher: Pick<ViewSwitcher, "current" | "switchTo">): void {
   navigator = nav;
@@ -109,14 +129,18 @@ function loadTabs(): void {
 
 const saveTabs = () => savePref(`${PREF}:${root}`, JSON.stringify({ places: tabs.map((t) => t.place), views: tabs.map((t) => t.view), splits: tabs.map((t) => savedSplit(t.split)), shown: tabs.map((t) => t.shown ?? null), active }));
 
+// Runs before a paint: the saved split decides which pane is the focused one, and that is the pane the paint draws.
+export function openSavedTabs(): void {
+  const open = state.tree?.root ?? null;
+  if (open === null || moving || open === root) return;
+  root = open;
+  loadTabs();
+}
+
 // Follows the store after every change, so the labels and what the next launch restores stay current.
 export function syncTabs(): void {
-  const open = state.tree?.root ?? null;
-  if (open === null || moving) return;
-  if (open !== root) {
-    root = open;
-    loadTabs();
-  }
+  if (!state.tree || moving) return;
+  openSavedTabs();
   const tab = tabs[active];
   if (tab) {
     tab.place = currentPlace();
@@ -128,10 +152,11 @@ export function syncTabs(): void {
   saveTabs();
 }
 
-function capture(): void {
+// A tab left before it arrived keeps the place it was going to, as the store holds only part of the way there.
+function capture(arrived = true): void {
   const tab = tabs[active];
   if (!tab || !navigator) return;
-  tab.place = currentPlace();
+  if (arrived) tab.place = currentPlace();
   tab.expanded = state.expanded;
   tab.trail = navigator.trail();
   tab.view = currentView();
@@ -144,7 +169,9 @@ function capture(): void {
 async function activate(index: number): Promise<void> {
   const tab = tabs[index];
   if (!tab || !navigator) return;
+  const run = ++activation;
   moving = true;
+  movingFresh = tab.fresh === true;
   recent = [...new Set([tab, ...tabs.slice(active, active + 1), ...recent])];
   active = index;
   state.expanded = tab.expanded;
@@ -165,17 +192,19 @@ async function activate(index: number): Promise<void> {
   try {
     await navigator.enter(tab.trail, tab.place);
   } catch (e) {
-    reportError("error", e);
+    if (!isCancelledListing(e)) reportError("error", e);
   } finally {
-    moving = false;
+    if (run === activation) moving = false;
   }
+  if (run !== activation) return;
   syncTabs();
   notify();
 }
 
+// A tab still reading a big folder lets go of it, so switching never waits on a slow listing.
 export async function selectTab(index: number): Promise<void> {
-  if (moving || index === active) return;
-  capture();
+  if (index === active || (moving && !cancelListings())) return;
+  capture(!moving);
   await activate(index);
 }
 

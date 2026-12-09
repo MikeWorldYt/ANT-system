@@ -1,0 +1,9 @@
+/* Percent slider of the settings rows, with its value beside it. */
+.sw-range-box { display: flex; align-items: center; gap: 10px; }
+.sw-range { width: 160px; margin: 0; accent-color: var(--button); cursor: pointer; }
+.sw-range:focus-visible { outline: 2px solid var(--button); outline-offset: 4px; }
+.sw-range-value { min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+/* Held, only the slider stays: the dialog and its backdrop step aside for the preview behind them. */
+.peeking dialog { visibility: hidden; background: transparent; border-color: transparent; box-shadow: none; }
+.peeking dialog::backdrop { background: transparent; }
+.peeking .sw-range-box { visibility: visible; }

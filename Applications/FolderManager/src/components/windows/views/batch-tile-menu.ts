@@ -1,12 +1,14 @@
-// The batch grid's menu: one file can be opened, revealed, renamed to help the batch, or deleted; several can be unticked, tagged with a prefix or suffix, or deleted together.
-import { closingItem, separator } from "../../molecules/menu";
+// The batch grid's menu: one file can be opened, revealed or renamed, several ticked together, and any of them tagged with a prefix or suffix, or deleted.
+import { closingItem, separator, submenu, type Submenu } from "../../molecules/menu";
 import { openMenuWith } from "../../organisms/menus/context-menu";
-import { promptDialog } from "../../organisms/dialogs/action-dialog/form-dialog";
+import { startMultiRename } from "./batch-multi-rename";
+import { hasText, newLine, type Line, type Side } from "./batch-multi-text";
 import { renameInPlace } from "./batch-tile-rename";
 import { warningConfirmDialog } from "../../organisms/dialogs/info-dialog/info-dialog";
-import { reportError } from "../../organisms/bars/status-line";
+import { reportError, setStatus } from "../../organisms/bars/status-line";
 import * as api from "../../../services/ipc/api";
 import { batch, replanBatch } from "../../../hooks/automations/batch";
+import { quickRename } from "../../../hooks/automations/batch-undo";
 import { plural } from "../../../services/plural";
 import { inDownloads } from "../../../services/ipc/types";
 import { keyOf, state } from "../../../services/store/state";
@@ -22,31 +24,51 @@ async function change(work: () => Promise<unknown>): Promise<void> {
   }
 }
 
-const rename = (parts: string[], name: string): Promise<unknown> => (inDownloads(parts) ? api.renameDownload(parts, name) : api.renameFile(parts, name));
+// The same "(yy-mm-dd)" the Add date automation writes, in local time; a suffix mirrors its "_" to the front.
+const dateText = (ms: number | null | undefined, side: Side): string | null => {
+  if (ms === null || ms === undefined) return null;
+  const d = new Date(ms);
+  const stamp = `(${String(d.getFullYear() % 100).padStart(2, "0")}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")})`;
+  return side === "prefix" ? `${stamp}_` : `_${stamp}`;
+};
 
-// A suffix goes before the extension and any " (2)" copy counter, so the file keeps its type and its place among its copies.
-function affixed(name: string, prefix: string, suffix: string): string {
-  const dot = name.lastIndexOf(".");
-  const ext = dot > 0 ? name.slice(dot) : "";
-  const stem = name.slice(0, name.length - ext.length);
-  const counter = / \(\d+\)$/.exec(stem)?.[0] ?? "";
-  return `${prefix}${stem.slice(0, stem.length - counter.length)}${suffix}${counter}${ext}`;
+// Opens the chosen names for editing with their text already in; a file without a known date, or that carries it already, is left out.
+function affix(scope: HTMLElement, all: string[][], side: Side, source?: "now" | "created" | "modified"): void {
+  if (!batch) return;
+  const { files, folder, rows } = batch;
+  const here = new Set(rows.map((r) => keyOf([...folder, r.file])));
+  const now = Date.now();
+  const lines: Line[] = [];
+  let unknown = 0;
+  let dated = 0;
+  for (const name of all.filter((parts) => here.has(keyOf(parts))).map((parts) => parts.at(-1) ?? "")) {
+    const text = source ? dateText(source === "now" ? now : files.get(name)?.stamps[source], side) : "";
+    if (text === null) unknown++;
+    else if (text && hasText(name, side, text)) dated++;
+    else lines.push(newLine(name, side, text));
+  }
+  const why = [...(unknown > 0 ? [`${unknown} with no known date`] : []), ...(dated > 0 ? [`${dated} already with that date`] : [])].join(", ");
+  if (why) setStatus("warning", `${plural(unknown + dated, "file")} left out: ${why}.`);
+  startMultiRename(scope, side, lines);
 }
 
-function affix(all: string[][], side: "prefix" | "suffix"): void {
-  const label = side === "prefix" ? "Add prefix" : "Add suffix";
-  void promptDialog(label, `Text added to the ${side === "prefix" ? "start" : "end"} of ${plural(all.length, "file")}.`, "", label).then((text) => {
-    if (!text) return;
-    void change(async () => {
-      for (const parts of all) {
-        const name = parts.at(-1) ?? "";
-        await rename(parts, side === "prefix" ? affixed(name, text, "") : affixed(name, "", text));
-      }
-    });
-  });
+function affixSubmenu(scope: HTMLElement, all: string[][], side: Side, close: () => void): Submenu {
+  // The menu hands focus back as it closes, so the names open after that.
+  const pick = (label: string, source?: "now" | "created" | "modified") => closingItem(close)(label, true, () => setTimeout(() => affix(scope, all, side, source)));
+  const dates = [pick("Current date", "now"), pick("Created date", "created"), pick("Last modified date", "modified")];
+  // For a single file, custom text is what Rename already does.
+  const choices = all.length > 1 ? [pick("Custom text"), ...dates] : dates;
+  const sub = submenu(side === "prefix" ? "Add prefix" : "Add suffix", choices, true);
+  // submenu() lays out only its choices, so the divider is slotted into the flyout afterwards.
+  if (all.length > 1) dates[0]?.before(separator());
+  return sub;
 }
 
-export const renameTile = (tile: HTMLElement, parts: string[]): void => renameInPlace(tile, parts.at(-1) ?? "", (next) => void change(() => rename(parts, next)));
+export function renameTile(tile: HTMLElement, parts: string[]): void {
+  const open = batch;
+  const name = parts.at(-1) ?? "";
+  if (open) renameInPlace(tile, name, (next) => void quickRename(open, [{ from: name, to: next }]));
+}
 
 async function remove(all: string[][]): Promise<void> {
   const what = all.length === 1 ? `"${all[0]?.at(-1) ?? ""}" goes` : `${plural(all.length, "file")} go`;
@@ -56,13 +78,16 @@ async function remove(all: string[][]): Promise<void> {
   for (const parts of all.filter((p) => !inDownloads(p))) await api.deleteFile(parts);
 }
 
-export function tileMenu(ev: MouseEvent, picked: { parts: string[]; row: BatchRow }[], restore: () => void): void {
+export function tileMenu(ev: MouseEvent, scope: HTMLElement, picked: { parts: string[]; row: BatchRow }[], restore: () => void): void {
   ev.preventDefault();
   const [one] = picked;
   if (!one) return;
   openMenuWith(
     (close) => {
       const action = closingItem(close);
+      const all = picked.map((p) => p.parts);
+      const prefix = affixSubmenu(scope, all, "prefix", close);
+      const suffix = affixSubmenu(scope, all, "suffix", close);
       if (picked.length > 1) {
         // The larger side decides: mostly ticked offers Deselect, otherwise Select; a tie selects.
         const live = picked.filter((p) => !p.row.box.disabled);
@@ -74,11 +99,8 @@ export function tileMenu(ev: MouseEvent, picked: { parts: string[]; row: BatchRo
             p.row.box.dispatchEvent(new Event("change"));
           }),
         );
-        const all = picked.map((p) => p.parts);
-        const prefix = action("Add prefix…", true, () => affix(all, "prefix"));
-        const suffix = action("Add suffix…", true, () => affix(all, "suffix"));
         const del = action("Delete selected", true, () => void change(() => remove(all)));
-        return { items: [untick, prefix, suffix, del], subs: [], content: [untick, separator(), prefix, suffix, separator(), del] };
+        return { items: [untick, prefix.trigger, suffix.trigger, del], subs: [prefix, suffix], content: [untick, separator(), prefix.element, suffix.element, separator(), del] };
       }
       const open = action("Open", true, () => void api.openNode(one.parts).catch((e: unknown) => reportError("error", e)));
       const reveal = action("Open folder location", true, () => void api.revealNode(one.parts).catch((e: unknown) => reportError("error", e)));
@@ -89,8 +111,8 @@ export function tileMenu(ev: MouseEvent, picked: { parts: string[]; row: BatchRo
           if (tile) renameTile(tile, one.parts);
         }),
       );
-      const del = action("Delete", true, () => void change(() => remove([one.parts])));
-      return { items: [open, reveal, renameItem, del], subs: [], content: [open, reveal, renameItem, separator(), del] };
+      const del = action("Delete", true, () => void change(() => remove(all)));
+      return { items: [open, reveal, renameItem, prefix.trigger, suffix.trigger, del], subs: [prefix, suffix], content: [open, reveal, separator(), renameItem, prefix.element, suffix.element, separator(), del] };
     },
     picked.length > 1 ? `${picked.length} files` : one.row.file.file,
     ev.clientX,

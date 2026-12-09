@@ -1,4 +1,4 @@
-// One table settles every folder that breaks the id format: a radio per action on each row.
+// One table settles every folder that breaks the id format: a segmented choice of actions on each row.
 import { el } from "../../../dom";
 import { guiIcon } from "../../../atoms/gui-icons";
 import { textButton } from "../../../atoms/button";
@@ -19,12 +19,12 @@ export interface Decision {
 // The names each pending resolution would take, null where the row keeps its own name.
 export type PreviewNames = (rows: { relParts: string[]; resolution: Resolution }[]) => Promise<(string | null)[]>;
 
-// Two-line headers keep the table narrow.
-const ACTIONS: [Choice, string[]][] = [
-  ["review", ["Move to", "Review"]],
-  ["node", ["Convert to", "Node"]],
-  ["worknode", ["Convert to", "Worknode"]],
-  ["ignore", ["Ignore"]],
+// Short labels keep the rows narrow; the tooltip spells the action out.
+const ACTIONS: [Choice, string, string][] = [
+  ["review", "to Review", "Move to its review folder"],
+  ["node", "Node", "Convert to a Node"],
+  ["worknode", "Worknode", "Convert to a Worknode"],
+  ["ignore", "Ignore", "Leave it as it is"],
 ];
 const TRACKERS = ["PJ", "PR", "HW", "CR", "TK", "TH"];
 // Matches --name-cycle in invalid-dialog.css.
@@ -80,9 +80,12 @@ export function invalidDialog(folders: InvalidFolder[], openFolder: (relParts: s
       const renamed = new Map<number, string | null>(pending.map((p, k): [number, string | null] => [p.index, names[k] ?? null]));
       rows.forEach((r, i) => r.showName(renamed.get(i) ?? null));
     };
-    const headers = [colHeader(["Path"]), ...ACTIONS.map(([, lines]) => colHeader(lineBreaks(lines))), colHeader([], { "aria-label": "Delete or apply this folder only" })];
+    const headers = [colHeader(["Folder"]), colHeader(["Action"]), colHeader([], { "aria-label": "Apply or delete this folder only" })];
     const { table, view } = dialogTable("Folders outside the id format", headers, rows.map((r) => r.element));
-    const { dialog, form, closed, later, apply } = actionDialog("New folder without tracking", "ANT detects some invalid formats that have reached your storage, please take your time a bit for choose what to do each one become.", view);
+    const one = folders.length === 1;
+    const title = one ? "New folder without tracking" : "New folders without tracking";
+    const intro = one ? "This folder doesn't follow the id format. Choose what to do with it." : `These ${folders.length} folders don't follow the id format. Choose what to do with each one.`;
+    const { dialog, form, closed, later, apply } = actionDialog(title, intro, view, undefined, { later: "Later", apply: "Apply all" });
 
     for (const r of rows) {
       r.applyButton.addEventListener("click", () => void applyRow(r));
@@ -118,19 +121,27 @@ function row(folder: InvalidFolder, index: number, openFolder: (relParts: string
   trackerPick.value = folder.tracker ?? "PJ";
   const radios = new Map<Choice, HTMLInputElement>();
 
-  const cells = ACTIONS.map(([choice, action]) => {
+  const options = ACTIONS.map(([choice, text, hint]) => {
     const enabled = choice === "ignore" || choice === "node" || (choice === "review" && hasReview) || (choice === "worknode" && rel.length >= 2);
-    const input = radio({ name, value: choice, "aria-label": `${action.join(" ")} ${label}` });
+    const input = radio({ name, value: choice });
     input.disabled = !enabled;
     radios.set(choice, input);
-    const extra = choice === "review" ? reviewPick : choice === "worknode" ? trackerPick : null;
-    return el("td", {}, input, ...(extra ? [extra] : []));
+    return el("label", { class: "invalid-choice", title: hint }, input, text);
   });
   const start: Choice = folder.worknode && rel.length >= 2 ? "worknode" : hasReview ? "review" : "ignore";
   const startRadio = radios.get(start);
   if (startRadio) startRadio.checked = true;
 
   const current = (): Choice => ACTIONS.map(([c]) => c).find((c) => radios.get(c)?.checked) ?? "ignore";
+  // A picker shows only beside the action it belongs to.
+  const syncPicks = (): void => {
+    const choice = current();
+    if (reviewPick) reviewPick.hidden = choice !== "review";
+    trackerPick.hidden = choice !== "worknode";
+  };
+  const choices = el("div", { class: "invalid-choices", role: "radiogroup", "aria-label": `Action for ${label}` }, ...options);
+  choices.addEventListener("change", syncPicks);
+  syncPicks();
   const shown = el("strong", {}, original);
   let applied = "";
   const nameFor = (next: string | null, choice: Choice): HTMLElement | string => {
@@ -146,8 +157,9 @@ function row(folder: InvalidFolder, index: number, openFolder: (relParts: string
   };
   const applyButton = textButton("Apply", "invalid-apply");
   applyButton.setAttribute("aria-label", `Apply only ${label}`);
-  const deleteButton = el("button", { type: "button", class: "invalid-delete", "aria-label": `Delete ${original}`, title: `Delete ${original}` }, guiIcon("trash"));
-  const element = el("tr", {}, el("th", { scope: "row" }, pathButton(rel, shown, openFolder)), ...cells, el("td", {}, el("div", { class: "invalid-row-actions" }, applyButton, deleteButton)));
+  const deleteButton = el("button", { type: "button", class: "invalid-delete", "aria-label": `Delete ${original}` }, guiIcon("trash"));
+  const actionCell = el("td", { class: "invalid-action" }, choices, ...(reviewPick ? [reviewPick] : []), trackerPick);
+  const element = el("tr", {}, el("th", { scope: "row" }, pathButton(rel, shown, openFolder)), actionCell, el("td", {}, el("div", { class: "invalid-row-actions" }, applyButton, deleteButton)));
   return {
     element,
     relParts: rel,
@@ -178,10 +190,6 @@ function row(folder: InvalidFolder, index: number, openFolder: (relParts: string
   };
 }
 
-function lineBreaks(lines: string[]): (Node | string)[] {
-  return lines.flatMap((line, i) => (i === 0 ? [line] : [el("br"), line]));
-}
-
 // The parent path shows only its last folder, as "...\<dir>\"; the button opens the folder in the file explorer.
 export function pathTrail(rel: string[]): string {
   const parents = rel.slice(0, -1);
@@ -189,7 +197,7 @@ export function pathTrail(rel: string[]): string {
 }
 
 export function pathButton(rel: string[], name: HTMLElement, openFolder: (relParts: string[]) => void): HTMLButtonElement {
-  const button = el("button", { type: "button", class: "invalid-path", title: "Show in Explorer" }, pathTrail(rel), name);
+  const button = el("button", { type: "button", class: "invalid-path", title: "Show in Explorer" }, el("span", { class: "invalid-trail" }, pathTrail(rel)), name);
   button.addEventListener("click", () => openFolder(rel));
   return button;
 }

@@ -3,11 +3,12 @@ import { undoLast } from "./undo";
 import { actedNodes, selectedNode, state, type KeyCombo } from "../services/store/state";
 import { deleteActed, favoriteActed } from "./acted-nodes";
 import { addNext } from "./ops";
+import { openBatchHere } from "./automations/batch-open";
 import { pasteHere } from "./paste-target";
 import { selectAll } from "./select-all";
 import { putOnClipboard } from "./folder-share";
 import { openSplit } from "./split";
-import { duplicateTab } from "./tabs";
+import { duplicateTab, standingInSelection } from "./tabs";
 
 export interface ShortcutTargets {
   focusSearch(): void;
@@ -22,6 +23,7 @@ export interface ShortcutTargets {
   newTab(): void;
   closeTab(): void;
   nextTab(): void;
+  pickView(index: number): void;
 }
 
 interface Binding extends KeyCombo {
@@ -47,9 +49,11 @@ export const EDITABLE_SHORTCUTS: { id: string; label: string; combo: KeyCombo }[
   { id: "editDetails", label: "Edit details", combo: { code: "KeyE", mod: true, alt: false } },
   { id: "splitTab", label: "Split tab", combo: { code: "KeyS", mod: true, alt: true } },
   { id: "duplicateTab", label: "Duplicate tab", combo: { code: "KeyD", mod: true, alt: true } },
+  // Last, so a combo the user already gave to another action keeps working.
+  { id: "openBatch", label: "Open Batch mode", combo: { code: "KeyB", mod: true, alt: false } },
 ];
 
-const NOT_IN_FIELDS = new Set(["toggleSidePanel", "toggleNavPane", "toggleFavorite", "editDetails"]);
+const NOT_IN_FIELDS = new Set(["toggleSidePanel", "toggleNavPane", "toggleFavorite", "editDetails", "openBatch"]);
 
 // The folder views own these keys, so the settings page never offers them.
 const FIXED_SHORTCUTS: KeyCombo[] = [
@@ -65,17 +69,23 @@ const FIXED_SHORTCUTS: KeyCombo[] = [
   { code: "KeyT", mod: true, alt: false },
   { code: "KeyW", mod: true, alt: false },
   { code: "Tab", mod: true, alt: false },
+  { code: "ArrowLeft", mod: false, alt: true },
+  { code: "ArrowRight", mod: false, alt: true },
 ];
 
-export const comboOf = (id: string): KeyCombo =>
-  state.settings.shortcuts[id] ?? EDITABLE_SHORTCUTS.find((s) => s.id === id)!.combo;
+export const MAX_COMBOS = 3;
 
-const same = (a: KeyCombo, b: KeyCombo) => a.code === b.code && a.mod === b.mod && a.alt === b.alt;
+export const defaultCombo = (id: string): KeyCombo => EDITABLE_SHORTCUTS.find((s) => s.id === id)!.combo;
+export const combosOf = (id: string): KeyCombo[] => [state.settings.shortcuts[id] ?? defaultCombo(id)].flat();
+// Tooltips and menus have room for one, so they show the first.
+export const comboOf = (id: string): KeyCombo => combosOf(id)[0] ?? defaultCombo(id);
+
+export const same = (a: KeyCombo, b: KeyCombo) => a.code === b.code && a.mod === b.mod && a.alt === b.alt;
 
 // The name of whatever already uses the combo, so the page can say why it was refused.
 export function conflictWith(combo: KeyCombo, exceptId: string): string | null {
   if (FIXED_SHORTCUTS.some((f) => same(f, combo))) return "a fixed shortcut";
-  return EDITABLE_SHORTCUTS.find((s) => s.id !== exceptId && same(comboOf(s.id), combo))?.label ?? null;
+  return EDITABLE_SHORTCUTS.find((s) => s.id !== exceptId && combosOf(s.id).some((c) => same(c, combo)))?.label ?? null;
 }
 
 export const isField = (t: EventTarget | null) =>
@@ -91,22 +101,26 @@ function bindings(go: ShortcutTargets): Binding[] {
     if (n) fn(n);
   };
   const runs: Record<string, () => void> = {
-    ...go,
+    ...(({ pickView: _, ...rest }) => rest)(go),
     newNode: withSelected((n) => n.actions.addNext && void addNext(n, "node")),
     newWorknode: withSelected((n) => n.actions.addNext && n.relParts.length > 1 && void addNext(n, "worknode")),
     toggleFavorite: favoriteActed,
     splitTab: openSplit,
     duplicateTab: () => duplicateTab(),
+    openBatch: openBatchHere,
   };
   return [
-    ...EDITABLE_SHORTCUTS.map((s) => ({ ...comboOf(s.id), plain: false, inFields: !NOT_IN_FIELDS.has(s.id), run: runs[s.id]! })),
+    ...EDITABLE_SHORTCUTS.flatMap((s) => combosOf(s.id).map((combo) => ({ ...combo, plain: false, inFields: !NOT_IN_FIELDS.has(s.id), run: runs[s.id]! }))),
     {
       code: "Delete",
       mod: false,
       alt: false,
       plain: true,
       inFields: false,
-      run: deleteActed,
+      // The key deletes picked items, never the folder a view stands in.
+      run: () => {
+        if (!standingInSelection()) deleteActed();
+      },
     },
     { code: "KeyO", mod: true, alt: false, plain: false, inFields: false, run: go.openSelected },
     { code: "Enter", mod: true, alt: false, plain: false, inFields: false, run: go.openSelected },
@@ -121,14 +135,38 @@ function bindings(go: ShortcutTargets): Binding[] {
   ];
 }
 
+// The webview's own keys are no part of the app; only its inspector (F12, Ctrl+Shift+I) and Ctrl +/- zoom stay.
+const BROWSER_KEYS = new Set(["mod:KeyG", "mod+shift:KeyG", ":F3", "shift:F3", "mod:KeyP", "mod+shift:KeyP", ":F2", ":F7", "mod:Digit0", "mod:Numpad0", "alt:ArrowLeft", "alt:ArrowRight", ":BrowserBack", ":BrowserForward", "mod+shift:KeyS", "mod:KeyH", "mod:KeyJ", "mod:KeyU", "mod:KeyR", "mod+shift:KeyR", ":F5", "shift:F5", "mod:F5", "mod+shift:KeyJ", "mod+shift:KeyC"]);
+const keyName = (ev: KeyboardEvent): string => `${ev.ctrlKey || ev.metaKey ? "mod" : ""}${(ev.ctrlKey || ev.metaKey) && ev.shiftKey ? "+" : ""}${ev.shiftKey ? "shift" : ""}${ev.altKey ? "alt" : ""}:${ev.code}`;
+
 export function installShortcuts(go: ShortcutTargets): void {
+  // Ctrl and the wheel would zoom the whole page; views that zoom themselves take the wheel first.
+  document.addEventListener("wheel", (ev) => {
+    if (ev.ctrlKey && !ev.defaultPrevented) ev.preventDefault();
+  }, { passive: false });
+  // The mouse's back and forward buttons would move the webview's history.
+  document.addEventListener("mouseup", (ev) => {
+    if (ev.button === 3 || ev.button === 4) ev.preventDefault();
+  });
   document.addEventListener("keydown", (ev) => {
-    if (ev.defaultPrevented || ev.shiftKey || overlayOpen()) return;
+    if (ev.defaultPrevented || overlayOpen()) return;
     const mod = ev.ctrlKey || ev.metaKey;
-    const hit = bindings(go).find((b) => b.code === ev.code && b.mod === mod && b.alt === ev.altKey);
-    if (!hit) return;
+    // As in Explorer, Ctrl+Shift and a digit picks a view in the order the view menu lists them; held modifiers let digits follow one another.
+    const digit = /^Digit([1-9])$/.exec(ev.code);
+    if (mod && ev.shiftKey && !ev.altKey && digit) {
+      ev.preventDefault();
+      go.pickView(Number(digit[1]) - 1);
+      return;
+    }
+    const hit = ev.shiftKey ? undefined : bindings(go).find((b) => b.code === ev.code && b.mod === mod && b.alt === ev.altKey);
+    if (!hit) {
+      if (BROWSER_KEYS.has(keyName(ev))) ev.preventDefault();
+      return;
+    }
     if (hit.plain && !onViews(ev.target)) return;
-    if (!hit.inFields && isField(ev.target)) return;
+    // A batch tick box keeps the focus after a click, and it has no text of its own to undo.
+    const tick = hit.code === "KeyZ" && ev.target instanceof Element && ev.target.matches(".batch [type='checkbox'], .automation-batch [type='checkbox']");
+    if (!hit.inFields && !tick && isField(ev.target)) return;
     // Text the user selected, such as an error in the status line, copies as text instead of the selected folders.
     if (hit.code === "KeyC" && hit.mod && window.getSelection()?.toString()) return;
     ev.preventDefault();

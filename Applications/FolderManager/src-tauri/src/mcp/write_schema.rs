@@ -62,7 +62,7 @@ pub(super) fn create_template() -> (Value, Value) {
 }
 
 pub(super) fn add_support() ->(Value, Value) {
-    on_node(json!({ "kind": { "type": "string", "enum": ["REV", "RES", "REC", "SS", "TPL"], "description": "The support folder to create; the node must be allowed it and not hold one already" } }), &["kind"])
+    on_node(json!({ "kind": { "type": "string", "enum": ["REV", "RES", "REC", "SS"], "description": "The support folder to create; the node must be allowed it and not hold one already" } }), &["kind"])
 }
 
 pub(super) fn close_worknode() -> (Value, Value) {
@@ -142,12 +142,16 @@ pub(super) fn set_owner() -> (Value, Value) {
     on_node(json!({ "owner": { "type": "string", "minLength": 1, "maxLength": 100 } }), &["owner"])
 }
 
+pub(super) fn set_tags() -> (Value, Value) {
+    on_node(json!({ "tags": { "type": "array", "items": { "type": "string" }, "maxItems": 50, "description": "All the tags the worknode should have, e.g. [\"plans\", \"california\"]; an empty array clears them" } }), &["tags"])
+}
+
 pub(super) fn set_flag() -> (Value, Value) {
     on_node(json!({ "on": { "type": "boolean" } }), &["on"])
 }
 
 pub(super) fn hide() -> (Value, Value) {
-    on_node(json!({ "hidden": { "type": "boolean" } }), &["hidden"])
+    on_node(json!({ "hidden": { "type": "boolean" }, "recursive": { "type": "boolean", "description": "Default true: also marks the subfolders and files below it hidden to the OS file manager (Hidden attribute on Windows, .hidden lists on Linux), as Explorer's subfolders and files answer does; false marks only the folder itself. The app lists only record the folder." } }), &["hidden"])
 }
 
 pub(super) fn set_board() -> (Value, Value) {

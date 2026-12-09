@@ -6,9 +6,11 @@ import chevronDown from "../../assets/gui/chevron-down.svg?raw";
 import chevronRight from "../../assets/gui/chevron-right.svg?raw";
 import chevronsLeft from "../../assets/gui/chevrons-left.svg?raw";
 import chevronsRight from "../../assets/gui/chevrons-right.svg?raw";
+import close from "../../assets/gui/close.svg?raw";
 import desktop from "../../assets/gui/desktop.svg?raw";
 import documents from "../../assets/gui/documents.svg?raw";
 import download from "../../assets/gui/download.svg?raw";
+import files from "../../assets/gui/files.svg?raw";
 import forward from "../../assets/gui/forward.svg?raw";
 import music from "../../assets/gui/music.svg?raw";
 import pictures from "../../assets/gui/pictures.svg?raw";
@@ -70,7 +72,7 @@ import viewGraph from "../../assets/gui/view-graph.svg?raw";
 import viewTree from "../../assets/gui/view-tree.svg?raw";
 import warning from "../../assets/gui/warning.svg?raw";
 
-const SOURCES = { add, aiConnect, aiReady, back, board, chevronDown, chatgpt, claude, claudeCode, codex, opencode, chevronRight, chevronsLeft, chevronsRight, cut, desktop, documents, download, duplicate, forward, hide, important, layout, link, moveDown, moveUp, music, pageAbout, pageAdvanced, pageAppearance, pageBackup, pageExtensions, pageGeneral, pageStorage, pageShortcuts, paste, pencil, pictures, play, recordings, refresh, screenshots, search, separator, settings, sparkle, sparkles, split, sortCreated, sortModified, sortName, sortSize, sortStatus, sortTrack, starred, statusDone, statusHold, statusProgress, statusReview, trash, up, videos, viewColumns, viewCards, viewDetails, viewGrid, viewList, viewGraph, viewTree, warning };
+const SOURCES = { add, aiConnect, aiReady, back, board, chevronDown, chatgpt, claude, claudeCode, codex, opencode, chevronRight, chevronsLeft, chevronsRight, close, cut, desktop, documents, download, duplicate, files, forward, hide, important, layout, link, moveDown, moveUp, music, pageAbout, pageAdvanced, pageAppearance, pageBackup, pageExtensions, pageGeneral, pageStorage, pageShortcuts, paste, pencil, pictures, play, recordings, refresh, screenshots, search, separator, settings, sparkle, sparkles, split, sortCreated, sortModified, sortName, sortSize, sortStatus, sortTrack, starred, statusDone, statusHold, statusProgress, statusReview, trash, up, videos, viewColumns, viewCards, viewDetails, viewGrid, viewList, viewGraph, viewTree, warning };
 
 export type GuiIcon = keyof typeof SOURCES;
 

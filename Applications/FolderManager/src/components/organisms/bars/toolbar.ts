@@ -21,7 +21,7 @@ export const SORT_KEYS: [SortBy, string, GuiIcon][] = [["track", "Track", "sortT
 const VIEW_ORDER = ["list", "details", "cards", "grid", "columns", "graph"];
 export const orderedModes = (views: ViewPicker) => [...views.modes].sort((a, b) => VIEW_ORDER.indexOf(a.id) - VIEW_ORDER.indexOf(b.id));
 
-export function createToolbar(views: ViewPicker): { navLead: HTMLElement[]; trailing: HTMLElement[]; render(): void } {
+export function createToolbar(views: ViewPicker): { navLead: HTMLElement[]; trailing: HTMLElement[]; render(): void; pickView(index: number): void } {
   // ─────────♦ ADD ────────────────────────────────────────────────────────────────
   // Folder views add inside the folder on screen; tree and columns add next to the selected row.
   function addItems(): { label: string; run: () => void }[] {
@@ -97,6 +97,11 @@ export function createToolbar(views: ViewPicker): { navLead: HTMLElement[]; trai
   const divider = el("span", { class: "toolbar-divider", "aria-hidden": "true" });
 
   return {
+    pickView(index: number) {
+      const m = orderedModes(views)[index];
+      if (!m || m.id === views.active() || (batch !== null && !BATCH_VIEWS.includes(m.id))) return;
+      views.onSelect(m.id);
+    },
     navLead: [add, divider],
     trailing: [sortBtn, viewBtn, reload],
     render() {

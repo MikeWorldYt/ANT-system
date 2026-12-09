@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 
 use crate::domain::error::R;
 use crate::infra::fs_safe::{dir_entries, io_err, resolve};
-use crate::services::tree::tree_node::{stamps_of, NodeActions, TreeNode};
+use crate::services::listing::in_chunks;
+use crate::services::tree::tree_node::{stamps_from, stamps_of, NodeActions, Stamps, TreeNode};
 
 // ':' cannot appear in a Windows file name, so no storage folder can share this first part.
 pub const ROOT: &str = "::Downloads";
@@ -45,17 +46,29 @@ pub fn path_of(base: &Path, rel: &[String]) -> R<PathBuf> {
 }
 
 pub fn list(base: &Path, root: &str, rel: &[String]) -> R<Vec<TreeNode>> {
-    let dir = path_of(base, rel)?;
     let mut rows = Vec::new();
+    stream(base, root, rel, || false, |chunk| {
+        rows.extend(chunk);
+        Ok(())
+    })?;
+    Ok(rows)
+}
+
+// Names are read and ordered first, so the rows can be sent in their final order while the rest are still built; false when cancelled.
+pub fn stream(base: &Path, root: &str, rel: &[String], cancelled: impl Fn() -> bool, send: impl FnMut(Vec<TreeNode>) -> R<()>) -> R<bool> {
+    let dir = path_of(base, rel)?;
+    let mut found = Vec::new();
     for entry in dir_entries(&dir, "read the folder")? {
         let entry = entry?;
-        let name = entry.file_name().to_string_lossy().into_owned();
         let kind = entry.file_type().map_err(|e| io_err("read the folder", &dir, &e))?;
-        let concealed = is_concealed(&entry);
-        rows.push(TreeNode { concealed, ..node(root, rel, name, entry.path(), !kind.is_dir()) });
+        found.push((!kind.is_dir(), entry.file_name().to_string_lossy().into_owned(), entry, kind.is_symlink()));
     }
-    rows.sort_by(|a, b| a.file.cmp(&b.file).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
-    Ok(rows)
+    found.sort_by_cached_key(|(file, name, ..)| (*file, name.to_lowercase()));
+    in_chunks(found, cancelled, |(file, name, entry, link)| {
+        // A link's own entry describes the link, so its target is read instead.
+        let stamps = if link { stamps_of(&entry.path(), file) } else { entry.metadata().map(|meta| stamps_from(&meta, file)).unwrap_or_default() };
+        Ok(TreeNode { concealed: is_concealed(&entry), ..node(root, rel, name, entry.path(), file, stamps) })
+    }, send)
 }
 
 // Dot files, desktop.ini and what Windows marks hidden or system are kept out of sight for a reason: the views show them only on request and no automation touches them.
@@ -77,12 +90,12 @@ fn is_system_hidden(_entry: &std::fs::DirEntry) -> bool {
     false
 }
 
-fn node(root: &str, parent: &[String], name: String, abs: PathBuf, file: bool) -> TreeNode {
+fn node(root: &str, parent: &[String], name: String, abs: PathBuf, file: bool, stamps: Stamps) -> TreeNode {
     let mut rel_parts = vec![root.to_string()];
     rel_parts.extend_from_slice(parent);
     rel_parts.push(name.clone());
     TreeNode {
-        stamps: stamps_of(&abs, file),
+        stamps,
         abs_path: abs.to_string_lossy().into_owned(),
         depth: rel_parts.len() - 1,
         rel_parts,
@@ -98,6 +111,7 @@ fn node(root: &str, parent: &[String], name: String, abs: PathBuf, file: bool) -
         flags: Vec::new(),
         // Folders are listed when opened, so each one is offered as expandable without reading it.
         has_children: !file,
+        has_folders: !file,
         is_git: false,
         fixed_prefix: String::new(),
         editable_name: name.clone(),
@@ -152,6 +166,7 @@ mod tests {
         assert!(rows[0].has_children && !rows[0].file && rows[1].file);
         assert!(rows[0].actions.rename && !rows[0].actions.delete && rows[0].actions.open);
     }
+
 
     #[test]
     fn a_subfolder_lists_below_its_own_path() {

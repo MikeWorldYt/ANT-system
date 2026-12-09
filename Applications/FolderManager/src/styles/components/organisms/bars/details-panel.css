@@ -5,7 +5,7 @@
 .details dd.path { word-break: normal; }
 .details dd.path .seg { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
 .detail-field { display: grid; grid-template-columns: clamp(45px, 30%, 80px) minmax(0, 1fr); align-items: baseline; gap: 8px; min-width: 0; }
-.detail-field:first-child, .detail-field:has(> dd.path), .detail-field:has(> #details-term-output), .detail-field:has(> #details-term-status) { grid-column: 1 / -1; }
+.detail-field:first-child, .detail-field:has(> dd.path), .detail-field:has(> #details-term-output), .detail-field:has(> #details-term-status), .detail-field:has(> #details-term-tags) { grid-column: 1 / -1; }
 .details:not([data-editing]) .detail-field { grid-template-columns: clamp(45px, 30%, 80px) minmax(0, 1fr); gap: 8px; }
 .details-head .icon-btn { color: var(--title); }
 .details-head { display: flex; align-items: center; justify-content: space-between; }
@@ -24,6 +24,11 @@
 .owner-choices[hidden] { display: none; }
 .owner-choice { display: block; width: 100%; padding: 4px 6px; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .owner-choice:hover, .owner-choice:focus-visible { background: var(--highlight); outline: none; }
+.tag-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.tag-input { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; padding: 2px 4px; background: var(--field-bg); border: 1px solid var(--border); border-radius: var(--radius-xs); cursor: text; }
+.tag-input:focus-within { border-color: var(--button); box-shadow: 0 0 0 1px var(--button); }
+.tag-input .chip-x:focus-visible { color: var(--text); outline: 1px solid var(--button); }
+.tag-field { flex: 1; min-width: 70px; padding: 0; font: inherit; color: var(--text); background: transparent; border: 0; outline: none; }
 .details-output-pick { flex: none; width: 28px; height: 28px; background: transparent; }
 .details-actions { display: flex; gap: 6px; margin-top: 4px; }
 .details-actions .btn { flex: 1; min-width: 0; white-space: nowrap; }

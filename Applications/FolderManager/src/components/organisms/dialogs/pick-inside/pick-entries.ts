@@ -1,7 +1,7 @@
 // The picker's file list: one row per entry, as a plain list or as details with columns, the way Explorer's dialog shows them.
 import { el } from "../../../dom";
 import { kindIcon } from "../../../atoms/icons";
-import { fileImage } from "../../../../services/ipc/api";
+import { imagePending, nativeImage, watchImage } from "../../../../services/file-images";
 import { fileKind, formatSize } from "../../../windows/views/details-cells";
 import type { TreeNode } from "../../../../services/ipc/types";
 
@@ -26,9 +26,9 @@ const stamp = (ms: number | null): string => (ms === null ? "" : new Date(ms).to
 function icon(n: TreeNode): HTMLElement {
   if (!n.file) return kindIcon("folder");
   const img = el("img", { class: "icon", alt: "", width: "16", height: "16" });
-  void fileImage(n.relParts, false)
-    .then((src) => src && img.setAttribute("src", src))
-    .catch((e: unknown) => console.warn("File icon unavailable", e));
+  const src = nativeImage(n, false);
+  if (src) img.setAttribute("src", src);
+  else if (imagePending(n, false)) watchImage(img, n, false);
   return img;
 }
 

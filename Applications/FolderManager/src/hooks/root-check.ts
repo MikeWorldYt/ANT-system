@@ -24,10 +24,12 @@ function resolutionOf(decision: Decision): Resolution | null {
   return null;
 }
 
-export async function checkRootFolders(resolve: ResolveInvalid, remove: DeleteInvalid): Promise<void> {
+export async function checkRootFolders(resolve: ResolveInvalid, remove: DeleteInvalid, manual = false): Promise<void> {
   // An open dialog or a running drag or operation would stack a second modal; the next focus or refresh checks again.
   if (checking || dialogOpen() || folderMoveActive() || state.busy || currentOperationStatus() !== null) return;
-  if (Date.now() < snoozedUntil) return;
+  // Later only postpones until the next manual refresh.
+  if (manual) snoozedUntil = 0;
+  else if (Date.now() < snoozedUntil) return;
   checking = true;
   try {
     const { invalid } = await api.checkRoot();

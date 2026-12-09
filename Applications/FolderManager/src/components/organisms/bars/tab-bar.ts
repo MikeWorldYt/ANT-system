@@ -1,5 +1,6 @@
 // Strip of open tabs above the navigation bar.
 import { el } from "../../dom";
+import { growTab, shrinkTab, widenTab } from "../../../services/motion";
 import { iconButton } from "../../atoms/icon-button";
 import { closeHalf, focusPane, openSplit } from "../../../hooks/split";
 import { closingItem, menuIcon } from "../../molecules/menu";
@@ -9,6 +10,8 @@ import { closeTab, duplicateTab, moveTab, openTab, selectTab, tabViews, type Tab
 const DRAG_START_PX = 5;
 // Matches the negative margin in tab-bar.css.
 const TAB_OVERLAP_PX = 8;
+// Matches the fade width in tab-bar.css.
+const FADE_PX = 20;
 
 // The focused half's title takes the accent, so the tab says which side the keyboard and toolbar act on.
 const splitDot = (on: boolean, label: string): HTMLElement => el("span", { class: on ? "tab-half-label on" : "tab-half-label" }, label);
@@ -45,7 +48,7 @@ function tabItem(tab: TabView, index: number, closable: boolean, drag: (ev: Poin
     item.append(half(false), el("span", { class: "tab-dots-bar" }), right, half(true));
   } else if (closable) {
     const close = el("button", { type: "button", class: "tab-close", "aria-label": `Close ${tab.label}`, title: "Close tab" }, "×");
-    close.addEventListener("click", () => closeTab(index));
+    close.addEventListener("click", () => void shrinkTab(item).then(() => closeTab(index)));
     item.append(close);
   }
   item.addEventListener("pointerdown", (ev) => {
@@ -53,7 +56,7 @@ function tabItem(tab: TabView, index: number, closable: boolean, drag: (ev: Poin
   });
   item.addEventListener("contextmenu", (ev) => tabMenu(ev, index, tab.split !== null));
   item.addEventListener("auxclick", (ev) => {
-    if (ev.button === 1) closeTab(index);
+    if (ev.button === 1) void shrinkTab(item).then(() => closeTab(index));
   });
   return item;
 }
@@ -68,6 +71,43 @@ export function createTabBar(): { element: HTMLElement; render(): void } {
     list.classList.toggle("fade-end", list.scrollLeft + list.clientWidth < list.scrollWidth - 1);
   };
   list.addEventListener("scroll", fades, { passive: true });
+  element.addEventListener("wheel", (ev) => {
+    // A drag measures tab positions once, so the strip must hold still during it.
+    if (ev.ctrlKey || list.classList.contains("reordering") || Math.abs(ev.deltaY) <= Math.abs(ev.deltaX)) return;
+    ev.preventDefault();
+    list.scrollLeft += ev.deltaY;
+  }, { passive: false });
+  // Not scrollIntoView, which would also scroll the ancestors.
+  const reveal = (): void => {
+    const tab = list.querySelector(".tab.active");
+    if (!tab) return;
+    const box = list.getBoundingClientRect();
+    const rect = tab.getBoundingClientRect();
+    list.scrollLeft += Math.min(0, rect.left - box.left - FADE_PX) || Math.max(0, rect.right - box.right + FADE_PX);
+  };
+  // The strip is one Tab stop; Left/Right/Home/End walk its tabs and their close buttons.
+  const rove = (to: HTMLElement | null) => {
+    for (const b of list.querySelectorAll<HTMLButtonElement>("button")) b.tabIndex = b === to ? 0 : -1;
+  };
+  list.addEventListener("focusin", (ev) => {
+    if (ev.target instanceof HTMLButtonElement) rove(ev.target);
+  });
+  // Leaving the strip resets its stop to the active tab, so Tab always comes back to it.
+  list.addEventListener("focusout", (ev) => {
+    if (!(ev.relatedTarget instanceof Node && list.contains(ev.relatedTarget))) rove(list.querySelector<HTMLElement>(".tab.active .tab-name"));
+  });
+  list.addEventListener("keydown", (ev) => {
+    if (ev.ctrlKey || ev.altKey || ev.metaKey || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(ev.key)) return;
+    const stops = [...list.querySelectorAll<HTMLButtonElement>("button")];
+    const at = stops.indexOf(document.activeElement as HTMLButtonElement);
+    const step = ev.key === "ArrowRight" ? 1 : -1;
+    const next = ev.key === "Home" ? stops[0] : ev.key === "End" ? stops[stops.length - 1] : stops[(at + step + stops.length) % stops.length];
+    if (!next) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    next.focus();
+    next.scrollIntoView({ block: "nearest", inline: "nearest" });
+  });
   new ResizeObserver(fades).observe(list);
 
   // Pointer events, because the window's native file drop swallows HTML drag events. Transforms show the new order; the store changes on release.
@@ -116,13 +156,28 @@ export function createTabBar(): { element: HTMLElement; render(): void } {
   }
 
   // Rebuilding only on a real change keeps keyboard focus on the tab while the store notifies.
+  let count = 0;
   function render(): void {
     const tabs = tabViews();
     const next = JSON.stringify(tabs);
     if (next === shown) return;
     shown = next;
+    const before = list.querySelector<HTMLElement>(".tab.active");
+    const wasSplit = before?.querySelector(".tab-half") !== null && before !== null;
+    const oldWidth = before?.offsetWidth ?? 0;
     list.replaceChildren(...tabs.map((t, i) => tabItem(t, i, tabs.length > 1, drag)));
-    list.querySelector(".tab.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    rove(list.querySelector<HTMLElement>(".tab.active .tab-name"));
+    // A tab that just split widens from its old size and fades its new right half in.
+    const after = list.querySelector<HTMLElement>(".tab.active");
+    if (after && before && !wasSplit && after.querySelector(".tab-half")) widenTab(after, oldWidth);
+    // A tab just opened grows into place; the first paint and closes stay still.
+    const added = count > 0 && tabs.length > count;
+    count = tabs.length;
+    const fresh = added ? list.querySelector<HTMLElement>(".tab.active") : null;
+    if (fresh) growTab(fresh);
+    reveal();
+    // A growing or widening tab only has its final size once its animation ends.
+    void Promise.allSettled(after?.getAnimations().map((a) => a.finished) ?? []).then(reveal);
     fades();
   }
 

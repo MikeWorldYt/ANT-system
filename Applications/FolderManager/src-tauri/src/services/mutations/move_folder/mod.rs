@@ -12,7 +12,7 @@ use std::path::Path;
 use serde_yaml::Mapping;
 
 use super::{child_rel, ensure_free, finish, load_synced_at, locate, parent_of, persist, scope, split, subtrees, sync_branch_drift, Mutation};
-use crate::domain::names::with_next_slot;
+use crate::domain::names::{same_slot, with_next_slot};
 use crate::domain::tree_types::child_entries;
 use crate::domain::error::{FmError, R};
 use crate::infra::fs_safe::{Journal, StorageLock};
@@ -21,6 +21,11 @@ use crate::services::tree::depth;
 use crate::services::tree::tree_store::{self, delete_key, get_node, get_node_mut};
 
 pub fn move_folder(root: &Path, source: &[String], destination: &[String], copy: bool) -> R<Mutation> {
+    move_folder_as(root, source, destination, copy, None)
+}
+
+// An undone move passes `keep`, the original name, taken when its slot is free and it differs from the source only by its id.
+pub fn move_folder_as(root: &Path, source: &[String], destination: &[String], copy: bool, keep: Option<&str>) -> R<Mutation> {
     let _lock = StorageLock::acquire(root)?;
     let (mut data, mut synced) = load_synced_at(root, parent_of(source))?;
     synced.absorb(sync_branch_drift(root, &mut data, destination)?);
@@ -37,7 +42,10 @@ pub fn move_folder(root: &Path, source: &[String], destination: &[String], copy:
     } else {
         let mut siblings = siblings_of(&data, destination);
         siblings.extend(list_subdirs(&to.abs)?);
-        with_next_slot(source_name, &siblings)
+        match keep {
+            Some(k) if with_next_slot(k, &[]) == with_next_slot(source_name, &[]) && !siblings.iter().any(|s| same_slot(k, s)) => k.to_string(),
+            _ => with_next_slot(source_name, &siblings),
+        }
     };
     let name = owned_name.as_str();
     if !copy && parent == destination {
@@ -49,7 +57,10 @@ pub fn move_folder(root: &Path, source: &[String], destination: &[String], copy:
     }
     let entry = get_node(&data, source).cloned().ok_or_else(|| FmError::NotFound { rel_parts: source.to_vec() })?;
     let limit = depth::limit(root)?;
-    let warnings: Vec<String> = rules::depth_warning(name, &entry, destination, limit, copy).into_iter().collect();
+    let mut warnings: Vec<String> = rules::depth_warning(name, &entry, destination, limit, copy).into_iter().collect();
+    if let Some(k) = keep.filter(|k| !copy && *k != name) {
+        warnings.push(format!("{k} is taken in {}, so the folder came back as {name}", destination.join("/")));
+    }
     ensure_free(&to.abs, get_node(&data, destination), name, &[]).map_err(|e| match e {
         FmError::AlreadyExists { .. } => rules::refuse(
             destination,

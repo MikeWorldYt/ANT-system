@@ -44,7 +44,9 @@ impl std::fmt::Display for FmError {
             Self::DepthLimit => write!(f, "The maximum depth is reached"),
             Self::NotMovable => write!(f, "The folder cannot move that way"),
             Self::NeedsConfirmation { files, dirs } => {
-                write!(f, "The folder holds {files} files and {dirs} folders")
+                let plural = |n: &usize, one: &str, many: &str| format!("{n} {}", if *n == 1 { one } else { many });
+                let parts: Vec<String> = [(files, "file", "files"), (dirs, "folder", "folders")].iter().filter(|(n, ..)| **n > 0).map(|(n, one, many)| plural(n, one, many)).collect();
+                write!(f, "The folder holds {}", parts.join(" and "))
             }
             Self::Io { op, path, message, .. } => write!(f, "{op} {path}: {message}"),
             Self::RolledBack { op, cause } => write!(f, "{op} was undone: {cause}"),

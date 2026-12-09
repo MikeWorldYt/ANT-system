@@ -6,9 +6,6 @@ export const takesFiles = (parts: string[]): boolean => !inSystem(parts);
 
 export const noFilesMessage = (parts: string[]): string => `${systemName(parts)} takes no files from here`;
 
-// Their items reach other apps through the clipboard, not through the storage's drag-out.
-export const canDragOut = (parts: string[]): boolean => !inSystem(parts);
-
 // The key of the folder itself, not of anything inside it.
 export const isSystemRoot = (key: string): boolean => systemRootOf([key]) === key;
 

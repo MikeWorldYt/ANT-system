@@ -14,28 +14,71 @@
 .prop-row[hidden] { display: none; }
 .prop-row dt { flex: none; width: 84px; color: var(--muted); }
 .prop-value { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; user-select: text; }
+.prop-location { display: block; width: 100%; padding: 0; font: inherit; color: inherit; background: none; border: 0; border-radius: 0; text-overflow: clip; white-space: nowrap; }
+.prop-location:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .prop-flags { display: flex; gap: 16px; }
 .prop-flag { display: flex; align-items: center; gap: 6px; }
 .prop-flag input { margin: 0; accent-color: var(--accent); }
 .prop-error { margin: 6px 10px 0; color: var(--delete-hover); font-size: var(--fs-label); }
 .prop-error:empty { display: none; }
-.prop-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 8px 10px; }
+.prop-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 10px; }
 .prop-button { min-width: 72px; padding-block: 4px; font-size: var(--fs-label); }
-.prop-support { min-width: 0; margin: 0; padding: 4px 0; border: 0; }
-.prop-support-title { padding: 0 0 6px; font-weight: 600; }
+.prop-support { min-width: 0; margin: 0; padding: 5px 0; border: 0; }
+.prop-support-title { padding: 0 0 3px; font-weight: 600; }
 .prop-sn-list { border: 1px solid var(--border); border-radius: var(--radius-xs); }
 .prop-sn { width: 100%; border-collapse: collapse; }
-.prop-sn th, .prop-sn td { padding: 4px 8px; text-align: left; font-weight: 400; vertical-align: middle; }
+.prop-sn th, .prop-sn td { padding: 1px 8px; text-align: left; font-weight: 400; vertical-align: middle; }
 .prop-sn thead th { color: var(--muted); border-bottom: 1px solid var(--border); }
 .prop-sn .prop-sn-col { width: 44px; text-align: center; }
-.prop-sn input { margin: 0; accent-color: var(--accent); }
+.prop-sn tbody td { height: 18px; line-height: 0; }
+.prop-sn input { width: 13px; height: 13px; margin: 0; vertical-align: middle; accent-color: var(--accent); }
 .prop-sn input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .prop-sn-kind { display: block; }
-.prop-support + .prop-support { border-top: 1px solid var(--border); }
-.prop-setting { display: flex; align-items: center; gap: 10px; padding: 2px 0; }
-.prop-setting-label { flex: none; width: 56px; color: var(--muted); }
-.prop-input { flex: 1; min-width: 0; box-sizing: border-box; padding: 2px 4px; font: inherit; color: var(--text); background: var(--field-bg); border: 1px solid var(--border); border-radius: var(--radius-xs); }
+.prop-support + .prop-support { border-top: 0; }
+.prop-setting { display: flex; align-items: center; gap: 10px; padding: 1px 0; }
+.prop-setting-label { flex: none; width: 84px; color: var(--muted); }
+.prop-input { flex: 1; min-width: 0; box-sizing: border-box; height: 22px; padding: 1px 6px; line-height: 18px; font: inherit; color: var(--text); background: var(--field-bg); border: 1px solid var(--border); border-radius: var(--radius-xs); }
 .prop-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+select.prop-input { appearance: none; padding-right: 22px; background: var(--field-bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23999' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 6px center; }
+.prop-input::placeholder { color: var(--muted); }
 .prop-status[class*=" st-"] { color: var(--st); }
 .prop-status option { color: var(--text); }
 .prop-status option[class*="st-"] { color: var(--st); }
+.prop-group .prop-row:has(.details-input, .status-picker, .tag-input) { align-items: center; padding: 2px 0; }
+.prop-group .prop-row:has(.tag-input) { align-items: flex-start; }
+.prop-group .prop-row:has(.tag-input) dt { padding-top: 3px; }
+.prop-group .details-input, .prop-group .status-picker, .prop-group .tag-input { box-sizing: border-box; width: 100%; min-height: 22px; padding: 1px 6px; font-size: inherit; line-height: 18px; }
+.prop-group .details-input::placeholder, .prop-group .tag-field::placeholder { color: var(--muted); }
+.prop-group .tag-input { gap: 3px; padding: 1px 3px; min-height: 22px; }
+.prop-group .tag-input .search-chip { padding: 0 4px; line-height: 16px; }
+.prop-group .tag-field { min-width: 60px; line-height: 18px; }
+.prop-group > dl { margin: 0; }
+.prop-support-head { display: flex; align-items: center; justify-content: space-between; padding: 0 0 3px; }
+.prop-support-head .prop-support-title { padding: 0; }
+.prop-section-actions { display: flex; justify-content: flex-end; padding: 6px 0 2px; }
+.prop-section-actions[hidden], .prop-setting [hidden], .prop-support-head [hidden] { display: none; }
+.prop-setting-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.prop-sn-check { color: var(--disabled-text); }
+.prop-support-title { display: flex; flex: 1; align-items: center; gap: 8px; }
+.prop-support-title::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+/* The window opens as a title bar and grows, so the content keeps its full height and the body never shows a scrollbar meanwhile. */
+body:has(.prop-window) { overflow: hidden; }
+.prop-window { min-height: 430px; }
+@media (prefers-reduced-motion: no-preference) {
+  .prop-pending .prop-reveal { opacity: 0; }
+  .prop-play .prop-reveal { animation: reveal-wipe 180ms ease-out calc(var(--i) * 30ms) backwards; }
+  .prop-play .prop-flag.prop-reveal { animation-name: prop-fade; }
+  @keyframes prop-fade { from { opacity: 0; } }
+}
+.prop-value .tag-chips { align-items: center; gap: 3px; }
+.prop-value .tag-chips .search-chip { padding: 0 5px; line-height: 16px; vertical-align: middle; }
+.prop-row:has(.prop-value > .tag-chips) { align-items: center; }
+/* Dialogs opened from this small window (e.g. the hide scope question) shrink to its compact scale; the main app keeps the shared sizes. */
+body:has(.prop-window) dialog.confirm { width: calc(100vw - 32px); max-width: 288px; padding: 10px 12px; font-size: var(--fs-label); border-radius: var(--radius-sm); }
+body:has(.prop-window) dialog.confirm h2 { margin: 0 0 6px; font-size: inherit; font-weight: 600; color: var(--text); }
+body:has(.prop-window) dialog.confirm .dialog-text { margin: 0; line-height: 1.35; }
+body:has(.prop-window) .dialog-choices { gap: 3px; margin-top: 6px; }
+body:has(.prop-window) .dialog-choice { align-items: flex-start; gap: 6px; line-height: 1.3; }
+body:has(.prop-window) .dialog-choice input { flex: none; width: 13px; height: 13px; margin-top: 1px; }
+body:has(.prop-window) dialog.confirm .dialog-buttons { gap: 8px; margin-top: 10px; }
+body:has(.prop-window) dialog.confirm .btn { min-width: 72px; padding-block: 4px; font-size: var(--fs-label); font-weight: 600; }

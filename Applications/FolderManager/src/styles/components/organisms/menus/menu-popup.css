@@ -1,0 +1,6 @@
+/* The context menu's own window: clear around the menus, and a denser tint in place of the blur, since a window cannot blur what lies under it. */
+html.menu-popup-window, html.menu-popup-window body, html.menu-popup-window #app { background: transparent; overflow: hidden; }
+html.menu-popup-window body::before { content: none; }
+/* The window starts tiny, so the width comes from the content rather than from the room left; the shadow stays inside the window's margin. */
+html.menu-popup-window .ctx-menu { width: max-content; box-shadow: 0 3px 9px rgb(0 0 0 / 0.35); }
+html.menu-popup-window .ctx-menu.ctx-glass { background: color-mix(in srgb, var(--input-bg) 94%, transparent); backdrop-filter: none; }

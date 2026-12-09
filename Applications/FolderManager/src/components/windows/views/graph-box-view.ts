@@ -90,9 +90,9 @@ function edgeResize(box: HTMLElement): void {
   });
 }
 
-// Grid shows the picture itself when there is one; Cards adds the kind beside the name.
+// A file shows its picture when there is one, in every box view; Cards adds the kind beside the name.
 export function fileArt(c: TreeNode, view: BoxView, icon: Element): Element {
-  return view === "grid" ? fileThumb(c, () => icon, { draggable: "false" }) : icon;
+  return c.file || view === "grid" ? fileThumb(c, () => icon, { draggable: "false" }) : icon;
 }
 
 export const fileDetail = (c: TreeNode, view: BoxView): HTMLElement[] => (view === "cards" ? [el("span", { class: "graph-file-kind" }, fileKind(c))] : []);

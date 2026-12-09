@@ -2,10 +2,11 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 
 use super::{db_err, Store};
 use crate::domain::error::R;
+use crate::services::tree::depth;
 
 impl Store {
     // Settings share the meta table under a prefix, so they need no schema change.
@@ -16,11 +17,18 @@ impl Store {
         rows.map(|r| r.map_err(fail)).collect()
     }
 
-    pub fn set_setting(&mut self, key: &str, value: &str) -> R<()> {
+    pub fn setting(&self, key: &str) -> R<Option<String>> {
         self.conn
-            .execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)", params![format!("setting.{key}"), value])
-            .map(|_| ())
-            .map_err(|e| db_err("write ant.db", &self.path, &e))
+            .query_row("SELECT value FROM meta WHERE key = ?1", params![format!("setting.{key}")], |r| r.get(0))
+            .optional()
+            .map_err(|e| db_err("read ant.db", &self.path, &e))
+    }
+
+    pub fn set_setting(&mut self, key: &str, value: &str) -> R<()> {
+        let written = self.conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)", params![format!("setting.{key}"), value]);
+        // After the write, so a reader cannot cache the old value in between.
+        depth::invalidate(&self.path);
+        written.map(|_| ()).map_err(|e| db_err("write ant.db", &self.path, &e))
     }
 
     // VACUUM INTO writes a consistent copy even while the app keeps writing; the path is a quoted SQL literal.
@@ -30,10 +38,9 @@ impl Store {
     }
 
     pub fn reset_settings(&mut self) -> R<()> {
-        self.conn
-            .execute("DELETE FROM meta WHERE key LIKE 'setting.%'", [])
-            .map(|_| ())
-            .map_err(|e| db_err("write ant.db", &self.path, &e))
+        let deleted = self.conn.execute("DELETE FROM meta WHERE key LIKE 'setting.%'", []);
+        depth::invalidate(&self.path);
+        deleted.map(|_| ()).map_err(|e| db_err("write ant.db", &self.path, &e))
     }
 
 }

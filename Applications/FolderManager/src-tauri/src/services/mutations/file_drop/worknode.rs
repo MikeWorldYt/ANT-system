@@ -29,6 +29,8 @@ pub(super) struct WorknodeDrop<'a> {
     pub(super) dest_rel: &'a [String],
     pub(super) dest: &'a Path,
     pub(super) copy: bool,
+    // An in-app move of a worknode the tree does not track, which already sits inside the storage.
+    pub(super) inside: bool,
     pub(super) recycle: &'a dyn Fn(&Path) -> Result<(), String>,
 }
 
@@ -44,10 +46,14 @@ impl WorknodeDrop<'_> {
         if self.copy {
             return self.copy_in(data, &real, &name);
         }
-        if real.starts_with(&storage) {
+        if real.starts_with(&storage) && !self.inside {
             return Err(ALREADY_INSIDE.to_string());
         }
-        if let Some(owner) = footprint_file::read_id(&real).and_then(|id| owner_of(data, &id)) {
+        if self.inside && real.parent() == fs::canonicalize(self.dest).ok().as_deref() {
+            return Err("already in this folder".to_string());
+        }
+        // An untracked worknode has no record, so its id cannot name another worknode to replace.
+        if let Some(owner) = footprint_file::read_id(&real).filter(|_| !self.inside).and_then(|id| owner_of(data, &id)) {
             if !replace {
                 return Ok(Worknode::Taken(WorknodeConflict { name, source: src.to_path_buf(), existing: owner }));
             }

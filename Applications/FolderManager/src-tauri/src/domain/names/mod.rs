@@ -47,6 +47,19 @@ pub fn with_next_slot(name: &str, siblings: &[String]) -> String {
     }
 }
 
+// Two titles never share a node's id or a worknode's track, so the same number counts as the same slot.
+pub fn same_slot(a: &str, b: &str) -> bool {
+    if a.eq_ignore_ascii_case(b) {
+        return true;
+    }
+    if has_node_id(a) {
+        return has_node_id(b) && a[..3] == b[..3];
+    }
+    let (head, other) = (a.split('_').next().unwrap_or(a), b.split('_').next().unwrap_or(b));
+    let Some(letters) = head.find('.').filter(|_| is_track_name(a)).map(|dot| &head[..=dot]) else { return false };
+    track_number(head, letters).is_some_and(|n| track_number(other, letters) == Some(n))
+}
+
 // Each folder counts its own worknodes, so a tracker's next number follows the highest one among the siblings.
 pub fn next_track_number(letters: &str, siblings: &[String]) -> u32 {
     siblings.iter().filter_map(|s| track_number(s.split('_').next().unwrap_or(s), letters)).max().unwrap_or(0) + 1

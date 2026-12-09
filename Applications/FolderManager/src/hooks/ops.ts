@@ -1,7 +1,9 @@
 // User operations: call the backend, patch or replace the tree, report errors in the status line.
-import { noteDeleted } from "./undo";
+import { noteDeleted, noteFileMoves, noteFolderMoves, noteNativeMoves } from "./undo";
 import * as api from "../services/ipc/api";
+import { showWarningsAgain } from "../services/store/prefs";
 import { choiceDialog, warningConfirmDialog } from "../components/organisms/dialogs/info-dialog/info-dialog";
+import { hideScopeDialog } from "../components/organisms/dialogs/info-dialog/hide-scope-dialog";
 import { el } from "../components/dom";
 import { beginOperationStatus, clearStatus, endOperationStatus, setStatus, reportError } from "../components/organisms/bars/status-line";
 import { markRefreshed } from "./auto-refresh";
@@ -10,31 +12,33 @@ import { runIntake } from "./intake";
 import { checkRootFolders } from "./root-check";
 import { checkExtraReviews } from "./extra-reviews";
 import { checkSupportUpgrade } from "./support-upgrade";
-import { relist, relistSystem, visibleLevels } from "./relist";
+import { onScreen, relist, relistSystem, rereadKept, visibleLevels } from "./relist";
 import { loadOther, loadOtherVirtual } from "./split";
 import { dropNotice, type Notice } from "./drop-summary";
 import { applySettings, findNode, followExpanded, hydrate, isVirtualShown, keyOf, lastSelection, leaveVirtual, listed, notify, outermost, patchLevels, pruneSelection, reveal, select, selectedNode, serializeSetting, setBusy, setTree, sortOf, startEdit, state, virtualRoot, type Settings } from "../services/store/state";
 import { sortedForColumns } from "../services/store/sort";
 import { followReorder } from "../services/store/id-order";
 import { loadVirtual, virtualNodes } from "../services/store/virtual";
+import { isCancelledListing } from "../services/store/listing";
 import { invalidateSizes } from "../services/store/folder-size";
 import { saveReviewFilter } from "../services/store/review-list";
 import { outputOf } from "../services/store/node-info";
 import { goToPlace, toggleBoard } from "./virtual-nav";
 import { isDelivery, pickInside, todayStamp, type Delivery } from "./outputs";
-import { inSystem, isFmError } from "../services/ipc/types";
+import { inSystem, isFmError, systemName } from "../services/ipc/types";
 import { noFilesMessage, takesFiles } from "../services/store/system-folders";
 import { plural } from "../services/plural";
 import { localStamp } from "../services/stamp";
 import type { BoardCard, Copied, EditableType, HiddenChoice, IdTarget, LevelPatch, Mutation, NewKind, Picks, Resolution, TreeNode, TreeSnapshot, WkbStatus } from "../services/ipc/types";
 
-async function reload(snapshot?: TreeSnapshot, full = true): Promise<void> {
+async function reload(snapshot?: TreeSnapshot, full = true, touched?: string[][]): Promise<void> {
   markRefreshed();
-  invalidateSizes();
+  invalidateSizes(touched);
   const tree = snapshot ?? (await api.refresh(full));
-  setTree(tree);
+  const kept = setTree(tree, onScreen);
   if (tree.warnings.length > 0) setStatus("warning", tree.warnings.join(". "));
   followExpanded();
+  await rereadKept(kept);
   await hydrate();
   await loadVirtual();
   const before = state.selectedKey;
@@ -68,7 +72,7 @@ async function askAboutCopies(copies: Copied[]): Promise<void> {
 
 // A level whose parent the UI never loaded cannot be patched, so the tree is read again.
 async function patch(levels: LevelPatch[]): Promise<void> {
-  const patched = patchLevels(levels);
+  const patched = patchLevels(levels, onScreen);
   if (!patched) return reload();
   for (const nodes of patched) await hydrate(nodes);
   await loadVirtual();
@@ -109,7 +113,8 @@ async function run(fn: () => Promise<void>, progress?: string): Promise<boolean>
 const orRoot = (parent: string[]) => (parent.length > 0 ? parent : null);
 
 // A move or copy passes follow=false, so the view stays on the folder the user was in.
-export async function applyMutation(m: Mutation, fallback: string[] | null = null, follow = true): Promise<void> {
+export async function applyMutation(raw: Mutation, fallback: string[] | null = null, follow = true): Promise<void> {
+  const m = api.visibleMutation(raw);
   const target = follow ? (m.select ?? fallback) : null;
   if (target) {
     for (let i = 1; i < target.length; i++) state.expanded.add(keyOf(target.slice(0, i)));
@@ -118,9 +123,36 @@ export async function applyMutation(m: Mutation, fallback: string[] | null = nul
   if (m.tree === null) await patch(m.levels);
   // The backend may flag a tree change and leave the node list empty; the tree then has to be read again.
   else if (m.tree.nodes.length === 0 && m.tree.yamlChanged) await reload();
-  else await reload(m.tree);
+  else await reload(m.tree, true, m.levels.length > 0 ? m.levels.map((l) => l.parent) : undefined);
   if (m.warnings.length > 0) setStatus("warning", m.warnings.join(". "));
   else clearStatus();
+}
+
+// Only the last snapshot already holds every earlier change; an older one is stale, so an empty flagged tree makes applyMutation read it again.
+export function mergeMutations(ms: Mutation[]): Mutation {
+  const last = ms[ms.length - 1];
+  const stale = last.tree === null && ms.some((m) => m.tree !== null);
+  return {
+    tree: stale ? { root: "", nodes: [], yamlChanged: true, copies: [], warnings: [] } : last.tree,
+    levels: ms.flatMap((m) => m.levels),
+    select: last.select,
+    warnings: ms.flatMap((m) => m.warnings),
+  };
+}
+
+// One backend call per item but a single tree update; a failure stops the loop and still applies what succeeded before it.
+async function applyEach<T>(items: T[], call: (item: T) => Promise<Mutation>, fallback: string[] | null = null, follow = true): Promise<void> {
+  const done: Mutation[] = [];
+  let failed = false;
+  let error: unknown;
+  try {
+    for (const item of items) done.push(await call(item));
+  } catch (e) {
+    failed = true;
+    error = e;
+  }
+  if (done.length > 0) await applyMutation(mergeMutations(done), fallback, follow);
+  if (failed) throw error;
 }
 
 const mutate = (call: () => Promise<Mutation>, fallback?: string[] | null) => run(async () => applyMutation(await call(), fallback));
@@ -233,6 +265,7 @@ export const resetPreferences = () =>
   run(async () => {
     const wasLogging = state.settings.debugLogging;
     await api.resetSettings();
+    showWarningsAgain();
     applySettings({});
     if (wasLogging) await api.stopDebugLog();
     await reload();
@@ -254,7 +287,7 @@ export async function refresh(full = true): Promise<boolean> {
     await reload(undefined, full);
     clearStatus();
   });
-  if (ok) void checkRootFolders(resolveInvalid, deleteInvalid);
+  if (ok) void checkRootFolders(resolveInvalid, deleteInvalid, full);
   return ok;
 }
 
@@ -291,6 +324,8 @@ export async function expand(node: TreeNode): Promise<void> {
   try {
     await hydrate();
   } catch (e) {
+    // A tab left mid-load keeps the folder open, so it reads again when the tab comes back.
+    if (isCancelledListing(e)) return;
     state.expanded.delete(key);
     reportError("error", e);
   }
@@ -370,23 +405,27 @@ export async function setType(node: TreeNode, base: EditableType, status: WkbSta
 }
 
 // The nearest folder that stays listed takes the selection, so the columns do not close.
-export const hideNode = (node: TreeNode) =>
-  run(async () => {
+// The scope question comes first; cancelling it changes nothing.
+export async function hideNode(node: TreeNode): Promise<boolean> {
+  const recursive = await hideScopeDialog(true, node.name);
+  if (recursive === null) return false;
+  return run(async () => {
     const parent = node.relParts.slice(0, -1);
     const sibling = nearestSibling(node);
-    const m = await api.setNodeHidden(node.relParts, true);
+    const m = await api.setNodeHidden(node.relParts, true, recursive);
     await applyMutation({ ...m, select: sibling ?? orRoot(parent) }, orRoot(parent));
   });
+}
 
 // The marked items all leave the view, so the selection falls back to the first one's parent.
-export const hideMany = (nodes: TreeNode[]) =>
-  run(async () => {
+export async function hideMany(nodes: TreeNode[]): Promise<boolean> {
+  const recursive = await hideScopeDialog(true, plural(nodes.length, "folder"));
+  if (recursive === null) return false;
+  return run(async () => {
     const parent = nodes[0]?.relParts.slice(0, -1) ?? [];
-    for (const node of nodes) {
-      const m = await api.setNodeHidden(node.relParts, true);
-      await applyMutation({ ...m, select: orRoot(parent) }, orRoot(parent));
-    }
+    await applyEach(nodes, async (node) => ({ ...(await api.setNodeHidden(node.relParts, true, recursive)), select: orRoot(parent) }), orRoot(parent));
   });
+}
 
 // The side panel lists the folder's children with a checkbox each, and every checkbox applies at once.
 export async function manageHidden(parent: string[]): Promise<void> {
@@ -417,7 +456,9 @@ async function refreshHiddenChoices(): Promise<void> {
 export async function setChildHidden(name: string, on: boolean): Promise<boolean> {
   const parent = state.managing;
   if (!parent) return false;
-  const saved = await run(async () => applyMutation(await api.setNodeHidden([...parent, name], on), null, false));
+  const recursive = await hideScopeDialog(on, name);
+  if (recursive === null) return false;
+  const saved = await run(async () => applyMutation(await api.setNodeHidden([...parent, name], on, recursive), null, false));
   if (saved) {
     const choice = state.hiddenChoices.find((c) => c.node.name === name);
     if (choice) choice.hidden = on;
@@ -427,6 +468,9 @@ export async function setChildHidden(name: string, on: boolean): Promise<boolean
 
 export const setOutput = (node: TreeNode, output: string | null) =>
   mutate(() => api.setNodeOutput(node.relParts, output), node.relParts);
+
+export const setTags = (node: TreeNode, tags: string[]) =>
+  mutate(() => api.setNodeTags(node.relParts, tags), node.relParts);
 
 // Finishing a worknode delivers its output, asking first when none is set (where nothing is a valid answer); reopening it brings the delivery back.
 export async function setDetails(node: TreeNode, status: WkbStatus | null, owner: string | null): Promise<boolean> {
@@ -465,9 +509,7 @@ export const setFavorite = (node: TreeNode, on: boolean) =>
   mutate(() => api.setFavorite(node.relParts, on), node.relParts);
 
 export const setFavorites = (nodes: TreeNode[], on: boolean) =>
-  run(async () => {
-    for (const node of nodes.filter((n) => n.favorite !== on)) await applyMutation(await api.setFavorite(node.relParts, on), node.relParts, false);
-  });
+  run(() => applyEach(nodes.filter((n) => n.favorite !== on), (node) => api.setFavorite(node.relParts, on), null, false));
 
 // Each worknode goes through the single-item path, so finishing one still asks for its output.
 export async function setManyDetails(nodes: TreeNode[], status: WkbStatus | null, owner: string | null): Promise<void> {
@@ -477,7 +519,8 @@ export async function setManyDetails(nodes: TreeNode[], status: WkbStatus | null
 // Several marked worknodes are flagged in one go; a lone one is also selected, like a favorite.
 export const setImportant = (nodes: TreeNode[], on: boolean) =>
   run(async () => {
-    for (const node of nodes.filter((n) => n.important !== on)) await applyMutation(await api.setImportant(node.relParts, on), node.relParts, nodes.length === 1);
+    const marked = nodes.filter((n) => n.important !== on);
+    await applyEach(marked, (node) => api.setImportant(node.relParts, on), marked[0]?.relParts ?? null, nodes.length === 1);
   });
 
 // Placing cards never moves the selection, so the board keeps the card the user is on.
@@ -574,6 +617,31 @@ const pasteIntoNative = (target: string[]) =>
 // A native folder is not the storage, so refreshing it reads only the disk.
 export const refreshNative = (folder: string[]) => run(() => relistNative(folder));
 
+// Items of the storage or a native folder go into a native one; what another app drops arrives as paths and is copied.
+export async function placeInNative(target: string[], sources: string[][], paths: string[], copy: boolean): Promise<void> {
+  const nodes = sources.map((parts) => findNode(parts));
+  const tracked = copy ? [] : nodes.filter((n): n is TreeNode => n !== null && !n.file && n.inYaml);
+  // Outside the storage a folder keeps no status, tags or owner, and Ctrl+Z cannot bring those back.
+  if (tracked.length > 0 && !(await warningConfirmDialog("Move out of the storage?", [`${tracked.map((n) => `"${n.name}"`).join(", ")} will leave the storage for ${systemName(target)}, and its details in the storage are removed. Ctrl+Z cannot undo this.`], "Move", "danger"))) return;
+  const count = plural(sources.length + paths.length, "item");
+  const copied = copy || paths.length > 0;
+  await run(async () => {
+    const { placed, failures } = await api.placeInNative(target, sources, paths, copy);
+    if (!copied) {
+      noteNativeMoves(placed.flatMap((p) => {
+        const n = nodes[p.source];
+        return n && tracked.includes(n) ? [] : [{ now: [...target, p.name], path: p.path, parent: (sources[p.source] ?? []).slice(0, -1) }];
+      }));
+    }
+    const left = copied ? [] : sources.map((parts) => parts.slice(0, -1));
+    await relist([...new Map([target, ...left].map((parts) => [keyOf(parts), parts])).values()], true);
+    doneNotice = failures.length > 0 ? { level: "warning", text: failures.join(". ") } : { level: "info", text: `${copied ? "Copied" : "Moved"} ${plural(placed.length, "item")} to ${target.length > 1 ? target[target.length - 1] : systemName(target)}.` };
+  }, `${copied ? "Copying" : "Moving"} ${count} to ${systemName(target)}…`);
+  if (tracked.length === 0) return;
+  await refresh();
+  await forgetMoved(tracked.map((n) => n.relParts));
+}
+
 // The new folder is named by the user right away, so the edit starts once the operation lets go of the busy flag.
 export async function newNativeFolder(parent: string[]): Promise<void> {
   let made = "";
@@ -608,6 +676,7 @@ export const moveFiles = (sources: string[][], target: string[], copy: boolean) 
       if (!copy) selectionAfterMoving(sources);
       const { mutation, placed } = await api.moveFilesIn(sources, target, copy);
       await applyMutation(mutation);
+      if (!copy) noteFileMoves(sources, placed);
       doneNotice = dropNotice(placed, mutation.warnings);
     },
     `${copy ? "Copying" : "Moving"} files to "${target[target.length - 1]}"…`,
@@ -617,26 +686,29 @@ export const moveFiles = (sources: string[][], target: string[], copy: boolean) 
 
 // A folder moved out of the storage on purpose loses its record, instead of staying listed as missing.
 export const forgetMoved = (sources: string[][]) =>
-  run(async () => {
-    for (const parts of sources) {
-      if (!findNode(parts)?.ghost) continue;
-      await applyMutation(await api.deleteNode(parts, true, false), null, false);
-    }
-  });
+  // The tree is no longer updated between deletes, so a ghost inside another one is left to its ancestor's delete.
+  run(() => applyEach(outermost(sources.filter((parts) => findNode(parts)?.ghost)), (parts) => api.deleteNode(parts, true, false), null, false));
 
 // Folders move one at a time, each on its own mutation; a failed one is reported without stopping the rest.
 export const moveFolders = (sources: string[][], destination: string[], copy: boolean) =>
   run(
     async () => {
       if (!copy) selectionAfterMoving(sources);
+      const done: Mutation[] = [];
       const failures: string[] = [];
+      const moved: { now: string[]; parent: string[]; name: string }[] = [];
       for (const source of sources) {
         try {
-          await applyMutation(await api.moveFolder(source, destination, copy), null, false);
+          const m = await api.moveFolder(source, destination, copy);
+          done.push(m);
+          // A folder that lands past the depth limit selects its destination, so its new name is unknown and the move is not undoable.
+          if (!copy && m.select && keyOf(m.select) !== keyOf(destination)) moved.push({ now: m.select, parent: source.slice(0, -1), name: source.at(-1) ?? "" });
         } catch (e) {
           failures.push(api.describeError(e));
         }
       }
+      noteFolderMoves(moved);
+      if (done.length > 0) await applyMutation(mergeMutations(done), null, false);
       if (failures.length > 0) setStatus("error", failures.join(". "));
     },
     `${copy ? "Copying" : "Moving"} ${sources.length === 1 ? `"${sources[0][sources[0].length - 1]}"` : `${sources.length} folders`} to "${destination[destination.length - 1]}"…`,
@@ -650,6 +722,11 @@ export const resolveInvalid = (relParts: string[], resolution: Resolution) =>
     `Fixing "${relParts[relParts.length - 1]}"…`,
   );
 
+function deleteFolderLine(name: string, { files, dirs }: { files: number; dirs: number }): string {
+  const inside = [files > 0 ? plural(files, "file") : "", dirs > 0 ? plural(dirs, "folder") : ""].filter(Boolean).join(" and ");
+  return inside ? `"${name}" goes to the Recycle Bin with the ${inside} inside` : `"${name}" goes to the Recycle Bin`;
+}
+
 // The invalid folder may not be in the loaded tree, so the backend inspects it and the dialog asks like a tree delete does.
 export async function deleteInvalid(relParts: string[]): Promise<boolean> {
   const name = relParts[relParts.length - 1] ?? "";
@@ -658,8 +735,7 @@ export async function deleteInvalid(relParts: string[]): Promise<boolean> {
     const preview = await api.inspectDelete(relParts);
     const nonEmpty = preview.files + preview.dirs > 0;
     if (state.settings.confirmDelete && !preview.ghost) {
-      const what = nonEmpty ? `contains ${preview.files} files and ${preview.dirs} folders. They go` : "goes";
-      if (!(await warningConfirmDialog("Delete folder", [`"${name}" ${what} to the Recycle Bin`, UNDO_HINT], "Delete", "danger"))) return;
+      if (!(await warningConfirmDialog("Delete folder", [deleteFolderLine(name, preview)], "Delete", "danger"))) return;
     }
     beginOperationStatus(`Deleting "${name}"…`);
     await applyMutation(await api.deleteNode(relParts, preview.ghost, nonEmpty));
@@ -711,8 +787,7 @@ export const remove =(node: TreeNode) =>
     const preview = await api.inspectDelete(node.relParts);
     const nonEmpty = preview.files + preview.dirs > 0;
     if (state.settings.confirmDelete && !preview.ghost) {
-      const what = nonEmpty ? `contains ${preview.files} files and ${preview.dirs} folders. They go` : "goes";
-      if (!(await warningConfirmDialog("Delete folder", [`"${node.name}" ${what} to the Recycle Bin`, UNDO_HINT], "Delete", "danger"))) return;
+      if (!(await warningConfirmDialog("Delete folder", [deleteFolderLine(node.name, preview)], "Delete", "danger"))) return;
     }
     beginOperationStatus(`Deleting "${node.name}"…`);
     const sibling = nearestSibling(node);
@@ -738,7 +813,7 @@ async function tracked<T>(targets: string[][], work: () => Promise<T>): Promise<
   await api.beginDelete(targets).catch((e: unknown) => reportError("warning", e, "Transfer progress"));
   try {
     const done = await work();
-    if (!targets.some(inSystem)) noteDeleted();
+    if (!targets.some(inSystem)) noteDeleted(targets.length);
     return done;
   } finally {
     await api.endDelete().catch((e: unknown) => reportError("warning", e, "Transfer progress"));

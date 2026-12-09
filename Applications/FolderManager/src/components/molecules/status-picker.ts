@@ -9,6 +9,7 @@ import type { WkbStatus } from "../../services/ipc/types";
 export interface StatusPicker {
   button: HTMLButtonElement;
   readonly value: string;
+  set(next: WkbStatus | null): void;
 }
 
 let pickerCount = 0;
@@ -64,6 +65,10 @@ export function statusPicker(current: WkbStatus | null, attrs: Record<string, st
     button,
     get value() {
       return value ?? "";
+    },
+    set(next) {
+      value = next;
+      paint();
     },
   };
 }

@@ -131,7 +131,7 @@ pub async fn drop_into_downloads(app: AppHandle, root: Option<String>, rel_parts
 }
 
 // The first of "name", "name (2)"... not taken in the folder; a file keeps its extension after the number.
-fn free_name(dir: &Path, name: &str, file: bool) -> String {
+pub(super) fn free_name(dir: &Path, name: &str, file: bool) -> String {
     let (stem, ext) = match name.rfind('.').filter(|&i| file && i > 0) {
         Some(i) => name.split_at(i),
         None => (name, ""),
@@ -179,7 +179,7 @@ pub async fn paste_into_downloads(app: AppHandle, root: Option<String>, rel_part
 }
 
 // A cut tries a plain rename first; across drives it becomes a copy whose original then goes to the Recycle Bin.
-fn place_pasted(from: &Path, to: &Path, copy: bool) -> R<()> {
+pub(super) fn place_pasted(from: &Path, to: &Path, copy: bool) -> R<()> {
     if !copy && std::fs::rename(from, to).is_ok() {
         return Ok(());
     }

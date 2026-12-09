@@ -1,5 +1,6 @@
 // Building blocks shared by the anchored dropdown, the status picker, the view popup and the node context menu.
 import { el } from "../dom";
+import { popIn, popOut } from "../../services/motion";
 import { guiIcon, type GuiIcon } from "../atoms/gui-icons";
 
 export const EDGE = 4;
@@ -41,6 +42,29 @@ export function rove(items: HTMLElement[], ev: KeyboardEvent): boolean {
   items[(to + items.length) % items.length]?.focus();
   ev.preventDefault();
   return true;
+}
+
+export function roveRow(items: HTMLElement[], ev: KeyboardEvent): boolean {
+  const i = items.indexOf(document.activeElement as HTMLElement);
+  const step = ev.key === "ArrowRight" ? 1 : ev.key === "ArrowLeft" ? -1 : 0;
+  if (i < 0 || step === 0) return false;
+  items[(i + step + items.length) % items.length]?.focus();
+  ev.preventDefault();
+  return true;
+}
+
+// The everyday actions sit as icons in one row above the list, as in Windows 11; the tooltip names each with its shortcut.
+export function quickRow(items: HTMLButtonElement[]): HTMLElement {
+  for (const b of items) if (!b.hasAttribute("title")) b.dataset.tip ??= b.textContent?.trim() ?? "";
+  return el("div", { class: "ctx-quick", role: "group", "aria-label": "Quick actions" }, ...items);
+}
+
+// Shortens the visible label while the tooltip and the accessible name keep the full one; call before adding the icon.
+export function captioned(b: HTMLButtonElement, caption: string): void {
+  const full = b.textContent?.trim() ?? "";
+  b.dataset.tip = full;
+  b.setAttribute("aria-label", full);
+  b.textContent = caption;
 }
 
 export const focusInitial = (items: HTMLElement[]) => (items.find((b) => b.getAttribute("aria-checked") === "true") ?? items[0])?.focus();
@@ -85,11 +109,14 @@ export function autoDismiss(inside: (target: Node) => boolean, dismiss: (restore
 export interface Submenu {
   element: HTMLElement;
   trigger: HTMLButtonElement;
+  flyout: HTMLElement;
   choices: HTMLButtonElement[];
   open(): void;
   close(): void;
   onKey(ev: KeyboardEvent): void;
 }
+
+let flyoutCount = 0;
 
 // A trigger row that opens its choices in a flyout beside it, so long option lists stay out of the main menu.
 export function submenu(label: string, choices: HTMLButtonElement[], enabled: boolean): Submenu {
@@ -97,9 +124,11 @@ export function submenu(label: string, choices: HTMLButtonElement[], enabled: bo
   trigger.setAttribute("aria-haspopup", "menu");
   trigger.setAttribute("aria-expanded", "false");
   trigger.append(guiIcon("chevronRight"));
-  const flyout = el("div", { class: "ctx-menu ctx-flyout", role: "menu", "aria-label": label }, ...choices);
+  const flyout = el("div", { id: `ctx-flyout-${++flyoutCount}`, class: "ctx-menu ctx-flyout", role: "menu", "aria-label": label }, ...choices);
   flyout.hidden = true;
-  const element = el("div", { class: "ctx-sub" }, trigger, flyout);
+  // The flyout is placed beside the menu, not inside it, so a blurred menu neither clips nor offsets it; aria-owns keeps the tree.
+  const element = el("div", { class: "ctx-sub", "aria-owns": flyout.id }, trigger);
+  trigger.setAttribute("aria-controls", flyout.id);
 
   function open(): void {
     if (!enabled) return;
@@ -113,15 +142,19 @@ export function submenu(label: string, choices: HTMLButtonElement[], enabled: bo
     flyout.hidden = true;
     trigger.setAttribute("aria-expanded", "false");
   }
-  function onKey(ev: KeyboardEvent): void {
+  return { element, trigger, flyout, choices, open, close, onKey: flyoutKeys(trigger, choices, close) };
+}
+
+// Left or Escape steps back to the trigger; the other arrows rove the choices.
+export function flyoutKeys(trigger: HTMLButtonElement, choices: HTMLButtonElement[], close: () => void): (ev: KeyboardEvent) => void {
+  return (ev) => {
     if (ev.key === "ArrowLeft" || ev.key === "Escape") {
       close();
       trigger.focus();
     } else if (!rove(choices, ev)) return;
     ev.preventDefault();
     ev.stopPropagation();
-  }
-  return { element, trigger, choices, open, close, onKey };
+  };
 }
 
 // Shows a popup that belongs to its anchor; the returned close runs once, and an outside press or a resize also calls it.
@@ -129,12 +162,20 @@ export function submenu(label: string, choices: HTMLButtonElement[], enabled: bo
 export function openPopup(anchor: HTMLElement, popup: HTMLElement, position: () => void, onClose: () => void): (restore?: boolean) => void {
   (anchor.closest("dialog") ?? document.body).append(popup);
   position();
+  // Breadcrumb lists unfold with their own motion; every other popup grows from its button's near edge.
+  const animated = !popup.classList.contains("ctx-compact");
+  if (animated) {
+    const a = anchor.getBoundingClientRect();
+    const below = popup.getBoundingClientRect().top >= a.top + a.height / 2;
+    popIn(popup, a.left + a.width / 2, below ? a.bottom : a.top);
+  }
   let open = true;
   const close = (restore = true): void => {
     if (!open) return;
     open = false;
     onClose();
-    popup.remove();
+    if (animated) popOut(popup);
+    else popup.remove();
     stopWatching();
     anchor.setAttribute("aria-expanded", "false");
     if (restore) anchor.focus();
