@@ -14,7 +14,7 @@ import { handleFileDrag } from "./hooks/file-drop";
 import { answerAgent } from "./hooks/agent-ui";
 import { installShortcuts } from "./hooks/shortcuts";
 import { isRenderingOther, renderOther } from "./hooks/split";
-import { closeTab, nextTab, openSearchTab, openTab, syncTabs } from "./hooks/tabs";
+import { closeTab, nextTab, openSearchTab, openTab, openSavedTabs, syncTabs } from "./hooks/tabs";
 import { restoreFocus, trackFieldFocus } from "./hooks/focus-return";
 import { checkForUpdates } from "./hooks/updates";
 import { startBackups } from "./hooks/backups";
@@ -75,6 +75,9 @@ function followBatch(): void {
 
 subscribe(() => {
   if (isRenderingOther()) return;
+  // The icons are drawn in the theme's colors, so those are set first.
+  applyAppearance();
+  openSavedTabs();
   followBatch();
   // The view settles which folder it shows first, so the breadcrumb and the tab read that folder.
   views.current().render();
@@ -92,7 +95,6 @@ subscribe(() => {
   batch.render();
   panel.render();
   rememberSelection();
-  applyAppearance();
 });
 // Input handlers read the drawn views, so a repaint still waiting for its frame lands before they run.
 for (const type of ["keydown", "pointerdown", "click", "dblclick", "contextmenu"]) window.addEventListener(type, flushNotify, true);

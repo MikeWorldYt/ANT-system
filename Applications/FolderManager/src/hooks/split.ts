@@ -3,7 +3,7 @@ import { el } from "../components/dom";
 import { reportError } from "../components/organisms/bars/status-line";
 import { listChildren } from "../services/ipc/api";
 import type { Place } from "../services/store/place";
-import { findNode, notify, state, type VirtualId } from "../services/store/state";
+import { findNode, isVirtualShown, notify, state, type VirtualId } from "../services/store/state";
 import { virtualKeys } from "../services/store/virtual";
 import type { ViewSwitcher } from "./view-switch";
 import type { TabNavigator, Trail } from "./tabs";
@@ -23,6 +23,8 @@ export interface Split {
 
 export interface SavedSplit {
   key: string | null;
+  virtual?: VirtualId | null;
+  via?: string | null;
   view: string;
   right: boolean;
   ratio: number;
@@ -130,15 +132,34 @@ export function restoreSplit(next: Split | null): void {
   split = next;
   if (next) otherPane()?.views.switchTo(next.view);
   showPanes();
-  void loadOther();
+  void loadRestored(next);
 }
 
-export const savedSplit = (s: Split | null): SavedSplit | null => s && { key: s.other.selectedKey, view: s.view, right: s.right, ratio: s.ratio, empty: s.empty };
+// A native folder's list comes first, as the selection below it is found through it.
+async function loadRestored(next: Split | null): Promise<void> {
+  if (next && next.other.virtual !== null && next.other.virtualKeys.length === 0) {
+    try {
+      await loadOtherVirtual();
+    } catch (e) {
+      reportError("warning", e);
+    }
+    notify();
+  }
+  await loadOther();
+}
 
-export function parkedSplit({ key, view, right: onRight, ratio, empty }: SavedSplit): Split {
+// A search and the board do not outlive the session as half of a tab.
+const lasting = (id: VirtualId | null | undefined): VirtualId | null => (id && id !== "search" && id !== "board" && isVirtualShown(id) ? id : null);
+
+export const savedSplit = (s: Split | null): SavedSplit | null => s && { key: s.other.selectedKey, virtual: s.other.virtual, via: s.other.via, view: s.view, right: s.right, ratio: s.ratio, empty: s.empty };
+
+export function parkedSplit({ key: savedKey, virtual: savedVirtual, via, view, right: onRight, ratio, empty }: SavedSplit): Split {
+  const virtual = lasting(savedVirtual);
+  // An entry hidden since takes its place with it.
+  const key = savedVirtual && virtual === null ? null : savedKey;
   const parts = key?.split("/") ?? [];
   const expanded = new Set(parts.map((_, i) => parts.slice(0, i + 1).join("/")));
-  return { other: { selectedKey: key, selectedKeys: key === null ? [] : [key], expanded, virtual: null, virtualKeys: [], via: null, pasteKey: null, editing: null }, trail: { history: [], at: -1 }, view, right: onRight, ratio, empty: empty ?? false };
+  return { other: { selectedKey: key, selectedKeys: key === null ? [] : [key], expanded, virtual, virtualKeys: [], via: virtual === null ? null : (via ?? null), pasteKey: null, editing: null }, trail: { history: [], at: -1 }, view, right: onRight, ratio, empty: empty ?? false };
 }
 
 // The parked pane may stand deeper than anything the focused pane loaded.

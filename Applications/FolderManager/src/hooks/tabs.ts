@@ -129,14 +129,18 @@ function loadTabs(): void {
 
 const saveTabs = () => savePref(`${PREF}:${root}`, JSON.stringify({ places: tabs.map((t) => t.place), views: tabs.map((t) => t.view), splits: tabs.map((t) => savedSplit(t.split)), shown: tabs.map((t) => t.shown ?? null), active }));
 
+// Runs before a paint: the saved split decides which pane is the focused one, and that is the pane the paint draws.
+export function openSavedTabs(): void {
+  const open = state.tree?.root ?? null;
+  if (open === null || moving || open === root) return;
+  root = open;
+  loadTabs();
+}
+
 // Follows the store after every change, so the labels and what the next launch restores stay current.
 export function syncTabs(): void {
-  const open = state.tree?.root ?? null;
-  if (open === null || moving) return;
-  if (open !== root) {
-    root = open;
-    loadTabs();
-  }
+  if (!state.tree || moving) return;
+  openSavedTabs();
   const tab = tabs[active];
   if (tab) {
     tab.place = currentPlace();
