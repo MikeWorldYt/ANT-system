@@ -431,6 +431,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     window.clearTimeout(restTimer);
     latest++;
     input.value = "";
+    ghost.hide();
     chips.length = 0;
     redraw();
     close();
