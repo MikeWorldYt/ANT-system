@@ -33,6 +33,5 @@
 .details-actions { display: flex; gap: 6px; margin-top: 4px; }
 .details-actions .btn { flex: 1; min-width: 0; white-space: nowrap; }
 .details-actions .btn:not(.btn-primary):hover { background: var(--delete-hover); }
-.detail-field:has(> dd > .details-actions) { grid-column: 1 / -1; }
-.detail-field:has(> dd > .details-actions) > dd { grid-column: 1 / -1; }
+.detail-field:has(> dd > .details-actions), .detail-field:has(> dd > .details-actions) > dd { grid-column: 1 / -1; }
 .details-empty { margin: 0; color: var(--muted); }

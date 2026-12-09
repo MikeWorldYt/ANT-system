@@ -43,9 +43,6 @@
 .see-through .tab-list:not(.reordering) .tab.active:has(+ .tab) { --keep-end: conic-gradient(at calc(100% - 8px) calc(100% - 23px), transparent 162deg, #000 0); }
 .tab-name { flex: 1; min-width: 0; padding: 5px 10px; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .tab.active .tab-name { font-weight: 600; }
-.tab-dots { display: flex; align-items: center; justify-content: space-around; }
-.tab-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
-.tab-dot.on { background: var(--button); }
 .tab-dots-bar { flex: none; width: 1px; height: 14px; background: var(--tab-outline); }
 /* Two titles share a split tab, so it gets more room than a plain one. */
 .tab:has(.tab-half) { flex-basis: 320px; min-width: 180px; max-width: 360px; }
