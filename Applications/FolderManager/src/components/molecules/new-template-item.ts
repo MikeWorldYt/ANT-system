@@ -13,8 +13,6 @@ export function newTemplateItem(home: TreeNode, cls: string, role: string): HTML
     void newTemplate(home.relParts);
   };
   item.addEventListener("click", create);
-  item.addEventListener("keydown", (ev) => {
-    if (ev.key === "Enter" || ev.key === " ") create(ev);
-  });
+  item.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") create(ev); });
   return item;
 }

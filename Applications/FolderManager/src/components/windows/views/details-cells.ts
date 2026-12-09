@@ -34,16 +34,13 @@ const VALUES: Record<Exclude<ColumnId, "name">, (n: TreeNode) => string> = {
 
 const cellClass = (id: ColumnId) => `detail-cell detail-${id}`;
 
-export const detailCells = (n: TreeNode): HTMLElement[] =>
-  shownColumns().flatMap((c) => (c.id === "name" ? [] : [el("span", { class: cellClass(c.id) }, VALUES[c.id](n))]));
+export const detailCells = (n: TreeNode): HTMLElement[] => shownColumns().flatMap((c) => (c.id === "name" ? [] : [el("span", { class: cellClass(c.id) }, VALUES[c.id](n))]));
 
 // A root entry is no folder on disk, so it only fills the Type column.
-export const entryCells = (type: string): HTMLElement[] =>
-  shownColumns().flatMap((c) => (c.id === "name" ? [] : [el("span", { class: cellClass(c.id) }, c.id === "type" ? type : "")]));
+export const entryCells = (type: string): HTMLElement[] => shownColumns().flatMap((c) => (c.id === "name" ? [] : [el("span", { class: cellClass(c.id) }, c.id === "type" ? type : "")]));
 
 // One column template shared by the header and every row, which line up on it as the columns of a sheet.
-export const detailTemplate = (folder: string, over?: { id: ColumnId; width: number }): string =>
-  shownColumns().map((c) => `${over?.id === c.id ? over.width : widthOf(folder, c.id)}px`).join(" ");
+export const detailTemplate = (folder: string, over?: { id: ColumnId; width: number }): string => shownColumns().map((c) => `${over?.id === c.id ? over.width : widthOf(folder, c.id)}px`).join(" ");
 
 // The batch lays its rows out in tables, so it sizes each cell from its own variable instead.
 const BATCH = "::batch";

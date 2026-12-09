@@ -8,8 +8,6 @@ export function inputControl(label: string, placeholder: string, buttonLabel: st
   const submit = () => {
     if (input.value.trim()) onSubmit(input.value.trim());
   };
-  input.addEventListener("keydown", (ev) => {
-    if (ev.key === "Enter") submit();
-  });
+  input.addEventListener("keydown", (ev) => { if (ev.key === "Enter") submit(); });
   return el("div", { class: "sw-actions sw-input-row" }, input, buttonControl(buttonLabel, submit));
 }

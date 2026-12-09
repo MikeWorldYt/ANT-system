@@ -14,7 +14,7 @@ import { batch, openBatchFrom } from "../../../hooks/automations/batch";
 import { reviewScope } from "../../../hooks/automations/scope/review-scope";
 import { isSelected, keyOf, selectedNodes, startEdit, state, virtualRoot } from "../../../services/store/state";
 import { menuItems, runMenuItem } from "../../../extensions/host";
-import { menuIcon, closingItem, menuItem, separator, submenu, type Submenu } from "../../molecules/menu";
+import { menuIcon, closingItem, deleteItem, menuItem, separator, submenu, type Submenu } from "../../molecules/menu";
 import { installMenuPopup } from "./menu-popup-host";
 import { openMenuWith } from "./open-menu";
 import { boardMenu, type MenuParts } from "./board-menu";
@@ -86,6 +86,13 @@ export { openMenuWith };
 
 export const isMenuKey = (ev: KeyboardEvent) => ev.key === "ContextMenu" || (ev.key === "F10" && ev.shiftKey);
 
+export function menuKey(ev: KeyboardEvent, host: Element, node: TreeNode | null | undefined, anchor: string): boolean {
+  if (!isMenuKey(ev)) return false;
+  if (node) nodeMenuFromKey(host, node, host.querySelector(anchor));
+  ev.preventDefault();
+  return true;
+}
+
 export function nodeMenuFromKey(host: Element, node: TreeNode, anchor: Element | null): void {
   const r = (anchor ?? host).getBoundingClientRect();
   const nodes = isSelected(keyOf(node.relParts)) && state.selectedKeys.length > 1 ? selectedNodes() : undefined;
@@ -108,11 +115,7 @@ function downloadsMenu(nodes: TreeNode[], close: (restore?: boolean) => void): M
   const [one] = nodes.length === 1 ? nodes : [];
   const copy = action("Copy", true, () => void putOnClipboard(nodes, false));
   const cut = action("Cut", true, () => void putOnClipboard(nodes, true));
-  const del = menuItem("Delete", "menuitem", true, () => {
-    close();
-    void removeDownloads(nodes);
-  }, "ctx-item danger");
-  del.prepend(guiIcon("trash"));
+  const del = deleteItem(close, true, () => void removeDownloads(nodes));
   copy.prepend(guiIcon("duplicate"));
   cut.prepend(guiIcon("cut"));
   if (!one) {
@@ -201,11 +204,7 @@ function nodeMenu(node: TreeNode, close: (restore?: boolean) => void): MenuParts
   const openIn = submenu("Open in", [newTab, splitTab], true);
   const subs: Submenu[] = [submenu("Change type", typeChoices, a.changeType)];
   if (node.nodeType?.base === "WKB") subs.push(submenu("Change status", statusChoices, a.editDetails));
-  const del = menuItem("Delete", "menuitem", a.delete, () => {
-    close();
-    void remove(node);
-  }, "ctx-item danger");
-  del.prepend(guiIcon("trash"));
+  const del = deleteItem(close, a.delete, () => void remove(node));
   const hideElement = action("Hide element", a.hide, () => void hideNode(node));
   hideElement.prepend(guiIcon("hide"));
 
@@ -289,11 +288,7 @@ function selectionMenu(nodes: TreeNode[], close: (restore?: boolean) => void): M
   hideElement.prepend(guiIcon("hide"));
   const copy = action("Copy", true, () => void putOnClipboard(nodes, false));
   const cut = action("Cut", true, () => void putOnClipboard(nodes, true));
-  const del = menuItem("Delete", "menuitem", nodes.every((n) => n.actions.delete), () => {
-    close();
-    void removeMany(nodes);
-  }, "ctx-item danger");
-  del.prepend(guiIcon("trash"));
+  const del = deleteItem(close, nodes.every((n) => n.actions.delete), () => void removeMany(nodes));
   copy.prepend(guiIcon("duplicate"));
   cut.prepend(guiIcon("cut"));
   const subItems = wkb.subs.map((s) => s.trigger);

@@ -13,7 +13,6 @@ import { followAppearance } from "../../hooks/appearance";
 import { onItemTotals } from "../../services/ipc/events";
 import { customise } from "./properties-customise";
 import type { Customise } from "./properties-customise";
-import { count, formatBytes, formatStamp } from "./properties-format";
 import { tabs } from "./properties-tabs";
 import { findNode, worknodeGroup } from "./properties-details";
 import { fitToTextSize, openWindow, playReveal, revealItems, valuesOf, visibleValues } from "./properties-intro";
@@ -239,4 +238,27 @@ export async function mountPropertiesWindow(target: PropertiesTarget): Promise<v
     stop?.();
     sizes.removeAttribute("aria-busy");
   }
+}
+
+const UNITS = ["KB", "MB", "GB", "TB"];
+
+const count = (n: number): string => n.toLocaleString("en-US");
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${count(bytes)} bytes`;
+  let unit = -1;
+  let value = bytes;
+  while (value >= 1024 && unit < UNITS.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  const shown = value < 10 ? value.toFixed(2) : value < 100 ? value.toFixed(1) : value.toFixed(0);
+  return `${shown} ${UNITS[unit]} (${count(bytes)} bytes)`;
+}
+
+function formatStamp(ms: number | null): string {
+  if (ms === null) return "Unavailable";
+  const at = new Date(ms);
+  const day = at.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+  return `${day}, ${at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit" })}`;
 }

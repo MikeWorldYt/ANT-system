@@ -140,9 +140,7 @@ export async function mountDictionaryEditor(folder: string[]): Promise<void> {
   };
 
   // A save still waiting when the window closes runs at once, so the last keystrokes reach the file.
-  window.addEventListener("beforeunload", () => {
-    if (timer !== undefined) save();
-  });
+  window.addEventListener("beforeunload", () => { if (timer !== undefined) save(); });
 
   try {
     text.value = await readDictionary(folder);

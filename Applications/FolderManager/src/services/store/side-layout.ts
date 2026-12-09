@@ -35,9 +35,7 @@ function readRail(): RailItem[] {
     const { id, shown } = (entry ?? {}) as Partial<RailItem>;
     if (RAIL_IDS.includes(id as RailId) && !items.some((i) => i.id === id)) items.push({ id: id as RailId, shown: shown !== false });
   }
-  RAIL_IDS.forEach((id, index) => {
-    if (!items.some((i) => i.id === id)) items.splice(Math.min(index, items.length), 0, { id, shown: !RAIL_OFF_BY_DEFAULT.includes(id) });
-  });
+  RAIL_IDS.forEach((id, index) => { if (!items.some((i) => i.id === id)) items.splice(Math.min(index, items.length), 0, { id, shown: !RAIL_OFF_BY_DEFAULT.includes(id) }); });
   return items;
 }
 

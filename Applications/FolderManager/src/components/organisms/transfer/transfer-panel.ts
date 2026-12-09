@@ -105,9 +105,7 @@ export function installTransferPanel(host: HTMLElement): void {
     pause.textContent = p.paused ? "Resume" : "Pause";
   }
 
-  pause.addEventListener("click", () => {
-    if (last) void pauseTransfer(!last.paused).catch((e: unknown) => reportError("warning", e, "Pause"));
-  });
+  pause.addEventListener("click", () => { if (last) void pauseTransfer(!last.paused).catch((e: unknown) => reportError("warning", e, "Pause")); });
   minimize.addEventListener("click", () => void getCurrentWindow().minimize().catch((e: unknown) => reportError("warning", e, "Minimize")));
   cancel.addEventListener("click", () => void cancelTransfer().catch((e: unknown) => reportError("warning", e, "Cancel")));
 

@@ -133,8 +133,7 @@ export function startExtensions(): void {
 
 export const reloadExtensions = (): void => void load();
 
-export const menuItems = (): { extId: string; id: string; label: string }[] =>
-  [...running.values()].flatMap((ext) => [...ext.menu].map(([id, label]) => ({ extId: ext.info.id, id, label })));
+export const menuItems = (): { extId: string; id: string; label: string }[] => [...running.values()].flatMap((ext) => [...ext.menu].map(([id, label]) => ({ extId: ext.info.id, id, label })));
 
 export function runMenuItem(extId: string, id: string, node: TreeNode): void {
   const ext = running.get(extId);

@@ -1,5 +1,5 @@
 // Grid, List, Details and Cards views: the contents of one folder as large icons, plain rows, rows with columns or icons with details, entered with double click or Enter.
-import { folderContextMenu, isMenuKey, nodeContextMenu, nodeMenuFromKey } from "../../organisms/menus/context-menu";
+import { folderContextMenu, menuKey, nodeContextMenu } from "../../organisms/menus/context-menu";
 import { el } from "../../dom";
 import { guiIcon } from "../../atoms/gui-icons";
 import { folderIcon } from "../../atoms/icons";
@@ -217,11 +217,7 @@ ${item.title}`;
     // Modified arrows belong to the global shortcuts (Ctrl+Right, Alt+Down, Alt+Up).
     if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
     const n = selectedNode();
-    if (isMenuKey(ev)) {
-      if (n) nodeMenuFromKey(root, n, root.querySelector(".grid-item.selected"));
-      ev.preventDefault();
-      return;
-    }
+    if (menuKey(ev, root, n, ".grid-item.selected")) return;
     // Entries sit between the folders, so the arrows walk the tiles in the order they are drawn.
     const nodes = shownNodes();
     const i = order.findIndex((o) => (o.entry ? o.entry === state.marked : o.key !== undefined && state.selectedKeys.includes(o.key)));
@@ -234,27 +230,13 @@ ${item.title}`;
       if (target) select(target.relParts);
     };
     switch (ev.key) {
-      case "ArrowRight":
-        go(i + 1);
-        break;
-      case "ArrowLeft":
-        go(i < 0 ? 0 : i - 1);
-        break;
-      case "ArrowDown":
-        go(i < 0 ? 0 : i + perRow());
-        break;
-      case "ArrowUp":
-        go(i < 0 ? 0 : i - perRow());
-        break;
-      case "Home":
-        go(0);
-        break;
-      case "End":
-        go(order.length - 1);
-        break;
-      case "F2":
-        if (n) startEdit(n.relParts);
-        break;
+      case "ArrowRight": go(i + 1); break;
+      case "ArrowLeft": go(i < 0 ? 0 : i - 1); break;
+      case "ArrowDown": go(i < 0 ? 0 : i + perRow()); break;
+      case "ArrowUp": go(i < 0 ? 0 : i - perRow()); break;
+      case "Home": go(0); break;
+      case "End": go(order.length - 1); break;
+      case "F2": if (n) startEdit(n.relParts); break;
       case "Enter":
         if (state.marked && state.selectedKey === null) void openVirtual(state.marked);
         else if (i < 0) go(0);

@@ -18,5 +18,4 @@ export function statusMark(status: WkbStatus): HTMLElement {
   return el("span", { class: `status-mark st-${status}`, role: "img", "aria-label": label, title: label }, guiIcon(ICONS[status]));
 }
 
-export const statusLabeled = (status: WkbStatus): HTMLElement =>
-  el("span", { class: "status-labeled" }, guiIcon(ICONS[status]), statusLabel(status));
+export const statusLabeled = (status: WkbStatus): HTMLElement => el("span", { class: "status-labeled" }, guiIcon(ICONS[status]), statusLabel(status));

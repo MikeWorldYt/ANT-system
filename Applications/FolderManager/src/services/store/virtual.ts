@@ -54,9 +54,7 @@ export async function loadVirtual(): Promise<void> {
     return;
   }
   if (id === null) return;
-  const keys = await virtualKeys(id, (partial) => {
-    if (state.virtual === id) state.virtualKeys = partial;
-  });
+  const keys = await virtualKeys(id, (partial) => { if (state.virtual === id) state.virtualKeys = partial; });
   // Another entry may have been opened, or this one closed, while the list loaded.
   if (state.virtual === id) state.virtualKeys = keys;
 }

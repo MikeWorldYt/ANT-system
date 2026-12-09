@@ -128,9 +128,7 @@ export function createPathInput(path: HTMLElement, render: () => void, visit: (p
       }
     });
     input.addEventListener("input", () => input.removeAttribute("aria-invalid"));
-    input.addEventListener("blur", () => {
-      if (editing) stopEditing();
-    });
+    input.addEventListener("blur", () => { if (editing) stopEditing(); });
     path.replaceChildren(input);
     input.focus();
     input.select();
@@ -147,9 +145,7 @@ export function createPathInput(path: HTMLElement, render: () => void, visit: (p
       clearStatus();
       stopEditing();
     });
-    input.addEventListener("blur", (ev) => {
-      if (editing && !(ev.relatedTarget instanceof Node && path.nextElementSibling?.contains(ev.relatedTarget))) stopEditing();
-    });
+    input.addEventListener("blur", (ev) => { if (editing && !(ev.relatedTarget instanceof Node && path.nextElementSibling?.contains(ev.relatedTarget))) stopEditing(); });
     input.focus();
   }
 

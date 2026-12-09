@@ -9,12 +9,9 @@ export const onReviewIndex = (fn: (e: ReviewIndexEvent) => void) =>
   listen<ReviewIndexEvent>("fm://review-index", (ev) => fn(ev.payload));
 
 export const onWindowFocus = (fn: () => void) =>
-  getCurrentWindow().onFocusChanged(({ payload }) => {
-    if (payload) fn();
-  });
+  getCurrentWindow().onFocusChanged(({ payload }) => { if (payload) fn(); });
 
-export const onFileDrag = (fn: (e: DragDropEvent) => void) =>
-  getCurrentWebview().onDragDropEvent(({ payload }) => fn(payload));
+export const onFileDrag = (fn: (e: DragDropEvent) => void) => getCurrentWebview().onDragDropEvent(({ payload }) => fn(payload));
 
 export const onStorageChanged =(fn: (e: StorageChangedEvent) => void) =>
   listen<StorageChangedEvent>("storage-changed", (ev) => fn(ev.payload));

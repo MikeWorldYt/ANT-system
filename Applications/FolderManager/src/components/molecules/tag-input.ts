@@ -5,8 +5,7 @@ import { tagLabel } from "../../services/store/node-info";
 
 const chip = (tag: string, ...extra: HTMLElement[]) => el("span", { class: "search-chip tag-chip" }, el("span", { class: "chip-value" }, tagLabel(tag)), ...extra);
 
-export const tagList = (tags: string[]): HTMLElement =>
-  el("ul", { class: "tag-chips", "aria-label": "Tags" }, ...tags.map((tag) => el("li", {}, chip(tag))));
+export const tagList = (tags: string[]): HTMLElement => el("ul", { class: "tag-chips", "aria-label": "Tags" }, ...tags.map((tag) => el("li", {}, chip(tag))));
 
 export interface TagInput {
   element: HTMLElement;
@@ -61,9 +60,7 @@ export function tagInput(initial: string[], attrs: Record<string, string>): TagI
       draw();
     }
   });
-  element.addEventListener("click", (ev) => {
-    if (ev.target === element) input.focus();
-  });
+  element.addEventListener("click", (ev) => { if (ev.target === element) input.focus(); });
   draw();
   return {
     element,

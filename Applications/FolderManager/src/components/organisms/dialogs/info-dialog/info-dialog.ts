@@ -24,8 +24,7 @@ export async function choiceDialog(title: string, message: string | HTMLElement,
   return value === "" ? "later" : value;
 }
 
-export const confirmDialog = (title: string, message: string, confirmLabel: string): Promise<boolean> =>
-  confirmed({ title, body: [el("p", {}, message)] }, dialogButton(confirmLabel, "ok", "danger"));
+export const confirmDialog = (title: string, message: string, confirmLabel: string): Promise<boolean> => confirmed({ title, body: [el("p", {}, message)] }, dialogButton(confirmLabel, "ok", "danger"));
 
 const warningCopy = (paragraphs: (string | HTMLElement)[]): HTMLElement =>
   el("div", { class: "warning-confirm-copy" }, ...paragraphs.map((paragraph) => (typeof paragraph === "string" ? el("p", {}, paragraph) : paragraph)));

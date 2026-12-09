@@ -61,11 +61,9 @@ export const displayNodeName = (n: TreeNode): string => {
 const OWNER_KEYS = ["owner", "holder", "client"];
 
 export const isWorknode = (n: TreeNode) => n.nodeType?.base === "WKB";
-export const ownerOf = (n: TreeNode): string | null =>
-  n.info?.fields.find((f) => OWNER_KEYS.includes(f.key.toLowerCase()))?.value ?? null;
+export const ownerOf = (n: TreeNode): string | null => n.info?.fields.find((f) => OWNER_KEYS.includes(f.key.toLowerCase()))?.value ?? null;
 // Tags come from the backend as one ", "-joined field, stored lowercase.
-export const tagsOf = (n: TreeNode): string[] =>
-  (n.info?.fields.find((f) => f.key.toLowerCase() === "tags")?.value ?? "").split(", ").filter(Boolean);
+export const tagsOf = (n: TreeNode): string[] => (n.info?.fields.find((f) => f.key.toLowerCase() === "tags")?.value ?? "").split(", ").filter(Boolean);
 export const tagLabel = (tag: string): string => tag.charAt(0).toUpperCase() + tag.slice(1);
 export const outputOf =(n: TreeNode): string | null => n.info?.fields.find((f) => f.key.toLowerCase() === "output")?.value ?? null;
 
@@ -128,8 +126,7 @@ export const linkDashes = (n: TreeNode): string => "-".repeat(Math.max(0, (linkL
 export const linkCategory = (n: TreeNode): string | null => n.linkPath?.split("/")[0] ?? null;
 
 // The 998.Review filter is stored by the backend as fields of its info.json.
-const filterField = (n: TreeNode, key: string): string | undefined =>
-  n.info?.fields.find((f) => f.key.toLowerCase() === key)?.value;
+const filterField = (n: TreeNode, key: string): string | undefined => n.info?.fields.find((f) => f.key.toLowerCase() === key)?.value;
 
 // Categories the filter hides, as one comma-separated field.
 export const hiddenCategories = (n: TreeNode): string[] =>

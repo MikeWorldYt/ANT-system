@@ -388,9 +388,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     if (ev.key.startsWith("Arrow") && chosen) mark();
   });
   // The box stays focused after a pick, so a click is how the user comes back to the paused search.
-  input.addEventListener("click", () => {
-    if (list.hidden && (input.value.trim() || chips.length > 0)) void run();
-  });
+  input.addEventListener("click", () => { if (list.hidden && (input.value.trim() || chips.length > 0)) void run(); });
   input.addEventListener("focus", () => {
     focused = true;
     sync();
@@ -421,9 +419,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     sync();
   });
   // Keeping focus stops an empty bar from collapsing on press, which swallowed the click below.
-  icon.addEventListener("mousedown", (ev) => {
-    if (focused) ev.preventDefault();
-  });
+  icon.addEventListener("mousedown", (ev) => { if (focused) ev.preventDefault(); });
   // The Advanced Search tab gets what is typed, and it searches files too.
   function goAdvanced(): void {
     const term = queryText();
@@ -442,9 +438,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     ev.stopPropagation();
     goAdvanced();
   });
-  field.addEventListener("click", () => {
-    if (element.classList.contains("collapsed")) input.focus();
-  });
+  field.addEventListener("click", () => { if (element.classList.contains("collapsed")) input.focus(); });
 
   return {
     element,

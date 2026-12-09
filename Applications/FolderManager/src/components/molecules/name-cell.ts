@@ -40,9 +40,7 @@ export function nameCell(n: TreeNode, inlineStar = true, staircase = false, wrap
   if (edit && edit.key === key && edit.view === undefined) edit.view = pressed;
   if (!edit || edit.key !== key) return plainName(n, inlineStar, staircase, wrap);
   // Queued before the editor focuses itself, so other views showing the same node swap back to the plain name first.
-  queueMicrotask(() => {
-    if (edit.view && cell.isConnected && !edit.view.contains(cell)) cell.replaceWith(plainName(n, inlineStar, staircase, wrap));
-  });
+  queueMicrotask(() => { if (edit.view && cell.isConnected && !edit.view.contains(cell)) cell.replaceWith(plainName(n, inlineStar, staircase, wrap)); });
   const cell = editor(n, edit, key, wrap);
   return cell;
 }
@@ -67,9 +65,7 @@ function editor(n: TreeNode, edit: NonNullable<typeof state.editing>, key: strin
     stopEdit();
     if (commit) void renameTo(n, text);
   };
-  input.addEventListener("input", () => {
-    edit.draft = input.value;
-  });
+  input.addEventListener("input", () => { edit.draft = input.value; });
   (input as HTMLElement).addEventListener("keydown", (ev) => {
     ev.stopPropagation();
     if (ev.key === "Enter") finish(true);

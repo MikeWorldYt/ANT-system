@@ -11,8 +11,6 @@ export function sideAction(label: string, icon: GuiIcon | null, run: () => void,
   const text = el("span", { class: "side-action-label" }, label);
   const slot = el("span", { class: "side-action-icon" }, ...(icon ? [guiIcon(icon)] : []));
   const button = el("button", { type: "button", class: `side-action ${tone}`.trim() }, ...(icon ? [slot] : []), text);
-  button.addEventListener("click", () => {
-    if (!isDisabled(button)) run();
-  });
+  button.addEventListener("click", () => { if (!isDisabled(button)) run(); });
   return { button, setLabel: (t) => (text.textContent = t) };
 }

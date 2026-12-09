@@ -1,5 +1,5 @@
 // Editor for the collapsed side panel: which rail buttons show and in what order; HTML5 drag events never reach the webview.
-import { countAbove, pastThreshold, pointOf, released, type Point } from "../../../../hooks/pointer";
+import { LIFTED, SORTING, countAbove, mark, pastThreshold, pointOf, released, type Point } from "../../../../hooks/pointer";
 import { el } from "../../../dom";
 import { guiIcon, type GuiIcon } from "../../../atoms/gui-icons";
 import { railLayout, setRailLayout, type RailId, type RailItem } from "../../../../services/store/side-layout";
@@ -12,11 +12,6 @@ const ROWS: Record<RailId, { label: string; icon: GuiIcon }> = {
   edit: { label: "Edit details", icon: "pencil" },
   delete: { label: "Delete", icon: "trash" },
 };
-
-const LIFTED = "is-lifted";
-const SORTING = "is-sorting";
-const DROP_BEFORE = "drop-before";
-const DROP_AFTER = "drop-after";
 
 interface Drag {
   row: HTMLElement;
@@ -58,19 +53,11 @@ export function railEditor(): HTMLElement {
     return slot === d.from || slot === d.from + 1 ? null : slot;
   }
 
-  function mark(slot: number | null): void {
-    const all = rows();
-    for (const r of all) r.classList.remove(DROP_BEFORE, DROP_AFTER);
-    if (slot === null) return;
-    if (slot < all.length) all[slot]?.classList.add(DROP_BEFORE);
-    else all[all.length - 1]?.classList.add(DROP_AFTER);
-  }
-
   function end(): void {
     if (!drag) return;
     drag.row.classList.remove(LIFTED);
     list.classList.remove(SORTING);
-    mark(null);
+    mark(rows(), null);
     document.removeEventListener("keydown", onEscape, true);
     window.removeEventListener("blur", end);
     drag = null;
@@ -104,7 +91,7 @@ export function railEditor(): HTMLElement {
       window.addEventListener("blur", end);
     }
     drag.slot = slotAt(drag, ev.clientY);
-    mark(drag.slot);
+    mark(rows(), drag.slot);
   });
   list.addEventListener("pointerup", () => {
     const done = drag;

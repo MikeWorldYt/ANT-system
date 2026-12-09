@@ -33,9 +33,7 @@ export function markNodeItem(item: HTMLElement, n: TreeNode): void {
 function renameOnSlowClick(item: HTMLElement, n: TreeNode, key: string): void {
   let wasOnly = false;
   let timer: number | undefined;
-  item.addEventListener("pointerdown", () => {
-    wasOnly = state.selectedKeys.length === 1 && isSelected(key);
-  });
+  item.addEventListener("pointerdown", () => { wasOnly = state.selectedKeys.length === 1 && isSelected(key); });
   item.addEventListener("click", (ev) => {
     window.clearTimeout(timer);
     const onName = ev.target instanceof Element && ev.target.closest(".name-text") !== null;

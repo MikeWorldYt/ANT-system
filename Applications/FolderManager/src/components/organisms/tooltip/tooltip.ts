@@ -46,12 +46,6 @@ const MENU_SHORTCUTS: Record<string, string | KeyCombo> = {
 const keysOf = (s: string | KeyCombo | undefined): string[] => (s === undefined ? [] : comboKeys(typeof s === "string" ? comboOf(s) : s));
 export const menuKeys = (label: string): string[] => keysOf(MENU_SHORTCUTS[label]);
 
-const keysFor = (text: string): string[] => {
-  const s = SHORTCUTS[text];
-  if (s === undefined) return [];
-  return comboKeys(typeof s === "string" ? comboOf(s) : s);
-};
-
 const tip = el("div", { class: "app-tooltip", role: "tooltip", "aria-hidden": "true" });
 let owner: HTMLElement | null = null;
 let timer: number | undefined;
@@ -83,7 +77,7 @@ function show(target: HTMLElement): void {
   if (!text || !target.isConnected) return;
   // Menu buttons go by the menu's own shortcut list, so the quick row's icons show Ctrl+C and the like.
   // A dialog's own Back and Forward have no keys: global shortcuts rest while it is open.
-  const keys = target.closest(".ctx-menu") ? menuKeys(text) : target.closest("dialog") ? [] : keysFor(text);
+  const keys = target.closest(".ctx-menu") ? menuKeys(text) : target.closest("dialog") ? [] : keysOf(SHORTCUTS[text]);
   const label = el("span", { class: "app-tooltip-text" }, text);
   tip.replaceChildren(label, ...(keys.length > 0 ? [el("span", { class: "app-tooltip-keys" }, ...keys.map((k) => el("kbd", {}, k)))] : []));
   tip.classList.add("shown");

@@ -26,7 +26,3 @@ export function dotChoices<T>(options: Dot<T>[]): [T, HTMLButtonElement][] {
     return [o.value, button];
   });
 }
-
-export function dotsControl<T extends string>(label: string, options: Dot<T>[], value: T, onChange: (value: T) => void): HTMLElement {
-  return pressGroup("sw-dots", label, dotChoices(options), value, onChange);
-}

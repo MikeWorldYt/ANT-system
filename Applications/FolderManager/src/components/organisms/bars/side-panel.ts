@@ -11,6 +11,7 @@ import { quickActionsShown, railLayout, type RailId } from "../../../services/st
 import { selectedNode, state, toggleHidingLinks } from "../../../services/store/state";
 import { toggleBox } from "../../../services/motion";
 import { shownEntry } from "../../molecules/virtual-entry";
+import { roveStrip } from "../../molecules/menu";
 import { canEdit, createDetailsPanel } from "./details-panel";
 import { createPreviewPanel } from "./preview-panel";
 import { slideSwap } from "./side-slide";
@@ -139,23 +140,7 @@ export function createSidePanel({ openSelected, openSettings }: SidePanelActions
   rail.setAttribute("role", "toolbar");
   rail.setAttribute("aria-orientation", "vertical");
   const railStops = () => [...rail.querySelectorAll<HTMLButtonElement>("button")].filter((b) => !b.disabled && b.offsetParent !== null);
-  const rove = (to: HTMLButtonElement) => {
-    for (const b of rail.querySelectorAll<HTMLButtonElement>("button")) b.tabIndex = b === to ? 0 : -1;
-  };
-  rail.addEventListener("focusin", (ev) => {
-    if (ev.target instanceof HTMLButtonElement) rove(ev.target);
-  });
-  rail.addEventListener("keydown", (ev) => {
-    if (ev.ctrlKey || ev.altKey || ev.metaKey || !["ArrowDown", "ArrowUp", "Home", "End"].includes(ev.key)) return;
-    const stops = railStops();
-    const at = stops.indexOf(document.activeElement as HTMLButtonElement);
-    const step = ev.key === "ArrowDown" ? 1 : ev.key === "ArrowUp" ? -1 : 0;
-    const next = ev.key === "Home" ? stops[0] : ev.key === "End" ? stops[stops.length - 1] : stops[(at + step + stops.length) % stops.length];
-    if (!next) return;
-    ev.preventDefault();
-    ev.stopPropagation();
-    next.focus();
-  });
+  const rove = roveStrip(rail, ["ArrowUp", "ArrowDown"], { stops: railStops });
 
   // Rebuilt only when the layout changes, since replacing the buttons drops keyboard focus.
   function layoutRail(): void {

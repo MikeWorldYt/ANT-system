@@ -163,15 +163,9 @@ export function attachFilterSuggest(field: HTMLElement, input: HTMLInputElement,
   });
   // Mousedown on a suggestion would blur the input and close the list before the click lands.
   // The date picker's own controls must take focus, so only the plain rows keep it in the input.
-  list.addEventListener("mousedown", (ev) => {
-    if (!(ev.target instanceof HTMLInputElement || ev.target instanceof HTMLSelectElement)) ev.preventDefault();
-  });
-  input.addEventListener("blur", (ev) => {
-    if (!(ev.relatedTarget instanceof Node && list.contains(ev.relatedTarget))) close();
-  });
-  list.addEventListener("focusout", (ev) => {
-    if (!(ev.relatedTarget instanceof Node && (list.contains(ev.relatedTarget) || ev.relatedTarget === input))) close();
-  });
+  list.addEventListener("mousedown", (ev) => { if (!(ev.target instanceof HTMLInputElement || ev.target instanceof HTMLSelectElement)) ev.preventDefault(); });
+  input.addEventListener("blur", (ev) => { if (!(ev.relatedTarget instanceof Node && list.contains(ev.relatedTarget))) close(); });
+  list.addEventListener("focusout", (ev) => { if (!(ev.relatedTarget instanceof Node && (list.contains(ev.relatedTarget) || ev.relatedTarget === input))) close(); });
   field.addEventListener("click", () => input.focus());
 
   return {

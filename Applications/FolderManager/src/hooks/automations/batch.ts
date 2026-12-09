@@ -67,8 +67,7 @@ let unlisten: (() => void)[] = [];
 let session = 0;
 let seen = "";
 
-const fileList = async (folder: string[]): Promise<string> =>
-  (await api.listChildren(folder)).filter((c) => c.file).map((c) => c.name).sort().join("\n");
+const fileList = async (folder: string[]): Promise<string> => (await api.listChildren(folder)).filter((c) => c.file).map((c) => c.name).sort().join("\n");
 
 function stopWatch(): void {
   session++;

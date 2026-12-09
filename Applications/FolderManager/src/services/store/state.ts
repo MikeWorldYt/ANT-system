@@ -265,8 +265,7 @@ export function actedNodes(): TreeNode[] {
 }
 
 // A folder's selected contents travel with it, so only the outermost picks count.
-export const outermost = (paths: string[][]): string[][] =>
-  paths.filter((p) => !paths.some((o) => o.length < p.length && o.every((part, i) => part === p[i])));
+export const outermost = (paths: string[][]): string[][] => paths.filter((p) => !paths.some((o) => o.length < p.length && o.every((part, i) => part === p[i])));
 
 export const listed = (nodes: TreeNode[]): TreeNode[] => {
   const shown = state.hidingLinks ? nodes : nodes.filter((n) => !n.hidden);
@@ -295,8 +294,7 @@ export function visibleRows(nodes: TreeNode[] = state.tree?.nodes ?? []): TreeNo
   return rows;
 }
 
-export const serializeSetting = (value: Settings[keyof Settings]): string =>
-  typeof value === "object" ? JSON.stringify(value) : String(value);
+export const serializeSetting = (value: Settings[keyof Settings]): string => typeof value === "object" ? JSON.stringify(value) : String(value);
 
 function readPercent(raw: string | undefined, min: number, fallback: number): number {
   const n = Number(raw);

@@ -22,8 +22,7 @@ export interface WorknodeEdit {
 
 const termId = (label: string) => `prop-term-${label.toLowerCase()}`;
 const labelled = (label: string) => ({ id: `prop-field-${label.toLowerCase()}`, "aria-labelledby": termId(label) });
-const row = (key: string, content: Node | string) =>
-  el("div", { class: "prop-row" }, el("dt", { id: termId(key) }, `${key}:`), el("dd", { class: "prop-value" }, content));
+const row = (key: string, content: Node | string) => el("div", { class: "prop-row" }, el("dt", { id: termId(key) }, `${key}:`), el("dd", { class: "prop-value" }, content));
 
 // Same rule as the details panel: a broken info.json blocks these fields.
 const canEditFields = (n: TreeNode) => !n.ghost && n.actions.changeType && !n.info?.error;

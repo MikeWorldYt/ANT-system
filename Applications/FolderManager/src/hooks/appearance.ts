@@ -59,9 +59,7 @@ function themeInk(light: boolean): string {
 const onColor = (color: string) => (contrast(toRgb(color), toRgb("#202020")) >= contrast(toRgb(color), toRgb("#ffffff")) ? "#202020" : "#ffffff");
 
 const lightQuery = matchMedia("(prefers-color-scheme: light)");
-lightQuery.addEventListener("change", () => {
-  if (state.settings.theme === "system") applyAppearance();
-});
+lightQuery.addEventListener("change", () => { if (state.settings.theme === "system") applyAppearance(); });
 
 // The whole interface is scaled, because most sizes in the stylesheet are fixed points.
 const TEXT_ZOOM: Record<TextSize, string> = { small: "1", medium: "1.1", large: "1.25" };

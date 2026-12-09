@@ -16,7 +16,6 @@ import type {
   FmError,
   IntakeReport,
   IdTarget,
-  MoveDirection,
   NewKind,
   Mutation,
   ReorderPlan,
@@ -56,8 +55,7 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
 
 export const getStorage = () => call<StorageInfo>("get_storage");
 // The snapshot carries files too, so Hidden items is applied to every level it holds, not only to later listings.
-const visibleOnly = (nodes: TreeNode[]): TreeNode[] =>
-  nodes.filter((n) => !n.concealed).map((n) => (n.children ? { ...n, children: visibleOnly(n.children) } : n));
+const visibleOnly = (nodes: TreeNode[]): TreeNode[] => nodes.filter((n) => !n.concealed).map((n) => (n.children ? { ...n, children: visibleOnly(n.children) } : n));
 const filterSnapshot = (tree: TreeSnapshot): TreeSnapshot => (hiddenItemsShown() ? tree : { ...tree, nodes: visibleOnly(tree.nodes) });
 // Mutations hand back trees and levels read on disk, so they pass the same Hidden items filter.
 export const visibleMutation = (m: Mutation): Mutation =>
@@ -73,8 +71,7 @@ export const finishSupportUpgrade = (stamp: string) => call<string[]>("finish_su
 export const checkExtraReviews = () => call<ExtraReview[]>("check_extra_reviews");
 export const mergeExtraReview = (relParts: string[]) => call<Mutation>("merge_extra_review", { relParts });
 export const previewInvalid = (rows: { relParts: string[]; resolution: Resolution }[]) => call<string[]>("preview_invalid", { rows });
-export const resolveInvalid = (relParts: string[], resolution: Resolution) =>
-  call<Mutation>("resolve_invalid", { relParts, resolution });
+export const resolveInvalid = (relParts: string[], resolution: Resolution) => call<Mutation>("resolve_invalid", { relParts, resolution });
 // Native folder paths start with a marker; the backend takes it apart as the folder to use and the names below it.
 const native = (relParts: string[]) => ({ root: relParts[0], relParts: relParts.slice(1) });
 // One call per native folder, as each call names a single one.
@@ -152,14 +149,10 @@ export function streamChildren(relParts: string[], onBatch: (nodes: TreeNode[]) 
 export const listAllChildren = (relParts: string[]) => call<TreeNode[]>("list_children", { relParts });
 // Answers arrive as folder-size events, one per folder, while the call runs.
 export const folderSizes = (targets: string[][]) => call<void>("folder_sizes", { targets });
-export const renameNode = (relParts: string[], newEditable: string) =>
-  call<Mutation>("rename_node", { relParts, newEditable });
-export const setNodeType = (relParts: string[], typeBase: EditableType, status: WkbStatus | null) =>
-  call<Mutation>("set_node_type", { relParts, typeBase, status });
-export const openNode = (relParts: string[]) =>
-  inSystem(relParts) ? call<void>("open_download", native(relParts)) : call<void>("open_node", { relParts });
-export const revealNode = (relParts: string[]) =>
-  inSystem(relParts) ? call<void>("reveal_download", native(relParts)) : call<void>("reveal_node", { relParts });
+export const renameNode = (relParts: string[], newEditable: string) => call<Mutation>("rename_node", { relParts, newEditable });
+export const setNodeType = (relParts: string[], typeBase: EditableType, status: WkbStatus | null) => call<Mutation>("set_node_type", { relParts, typeBase, status });
+export const openNode = (relParts: string[]) => inSystem(relParts) ? call<void>("open_download", native(relParts)) : call<void>("open_node", { relParts });
+export const revealNode = (relParts: string[]) => inSystem(relParts) ? call<void>("reveal_download", native(relParts)) : call<void>("reveal_node", { relParts });
 export const renameDownload = (relParts: string[], newName: string) => call<void>("rename_download", { ...native(relParts), newName });
 export const createDownloadFolder = (relParts: string[], name: string) => call<string>("create_download_folder", { ...native(relParts), name });
 export const pasteIntoDownloads = (relParts: string[]) => call<string[]>("paste_into_downloads", native(relParts));
@@ -238,11 +231,9 @@ export const stopDebugLog = () => call<void>("stop_debug_log");
 export const logDebug = (level: "info" | "warning" | "error", message: string) => call<void>("log_debug", { level, message });
 export const openLogsFolder = () => call<void>("open_logs_folder");
 export const openDevtools = () => call<void>("open_devtools");
-export const setNodeDetails = (relParts: string[], status: WkbStatus | null, owner: string | null) =>
-  call<Mutation>("set_node_details", { relParts, status, owner });
+export const setNodeDetails = (relParts: string[], status: WkbStatus | null, owner: string | null) => call<Mutation>("set_node_details", { relParts, status, owner });
 export const setNodeTags = (relParts: string[], tags: string[]) => call<Mutation>("set_node_tags", { relParts, tags });
 export const setNodeHidden = (relParts: string[], on: boolean, recursive: boolean) => call<Mutation>("set_node_hidden", { relParts, on, recursive });
-export const setHiddenNodes = (parent: string[], hidden: string[], recursive: boolean) => call<Mutation>("set_hidden_nodes", { parent, hidden, recursive });
 export const listHiddenChoices = (parent: string[]) => call<HiddenChoice[]>("list_hidden_choices", { parent });
 export const createTemplate = (identifier: string, name: string, description: string | null) => call<string[]>("create_template", { identifier, name, description });
 export const setOutcomeDefault = (relParts: string[], key: string, value: string | null) => call<Mutation>("set_outcome_default", { relParts, key, value });
@@ -251,17 +242,13 @@ export const deliverOutput = (relParts: string[], date: string, all: boolean) =>
 export const restoreOutput = (relParts: string[]) => call<Mutation>("restore_output", { relParts });
 export const addNode = (relParts: string[], kind: NewKind) => call<Mutation>("add_node", { relParts, kind });
 export const addChild = (relParts: string[], kind: NewKind) => call<Mutation>("add_child", { relParts, kind });
-export const moveNode = (relParts: string[], direction: MoveDirection) =>
-  call<Mutation>("move_node", { relParts, direction });
 export const reorderPlan = (parentRelParts: string[]) => call<ReorderPlan>("reorder_plan", { parentRelParts });
 export const reorderIds = (parentRelParts: string[], targets: IdTarget[]) => call<Mutation>("reorder_ids", { parentRelParts, targets });
 export const dropFiles = (target: string[], paths: string[], replace: string[] = []) => call<DropOutcome>("drop_files", { target, paths, replace });
 export const pasteFiles = (target: string[]) => call<DropOutcome>("paste_files", { target });
-export const moveFilesIn = (sources: string[][], target: string[], copy: boolean) =>
-  call<DropOutcome>("move_files_in", { sources, target, copy });
+export const moveFilesIn = (sources: string[][], target: string[], copy: boolean) => call<DropOutcome>("move_files_in", { sources, target, copy });
 // keepName is the name an undone move takes back when it is still free.
-export const moveFolder = (source: string[], destination: string[], copy: boolean, keepName: string | null = null) =>
-  call<Mutation>("move_folder", { source, destination, copy, keepName });
+export const moveFolder = (source: string[], destination: string[], copy: boolean, keepName: string | null = null) => call<Mutation>("move_folder", { source, destination, copy, keepName });
 export const dropCopies = () => call<boolean>("drop_copies");
 // The drop effect Explorer chose: 2 when the items were moved out of the storage.
 export const startDragOut = (targets: string[][]) => call<number>("start_drag_out", { targets });
@@ -269,12 +256,10 @@ export interface ShortcutCreated {
   name: string;
   folder: string;
 }
-export const createShortcutIn = (target: string[], folder: string) =>
-  call<ShortcutCreated>("create_shortcut_in", { target, folder });
+export const createShortcutIn = (target: string[], folder: string) => call<ShortcutCreated>("create_shortcut_in", { target, folder });
 export const copyItems = (targets: string[][], cut: boolean) =>
   targets.every(inSystem) && byRoot(targets).length <= 1 ? call<void>("copy_downloads", { root: targets[0]?.[0], targets: targets.map((t) => t.slice(1)), cut }) : call<void>("copy_items", { targets, cut });
-export const createFileShortcutIn = (target: string[], folder: string) =>
-  call<ShortcutCreated>("create_file_shortcut_in", { target, folder });
+export const createFileShortcutIn = (target: string[], folder: string) => call<ShortcutCreated>("create_file_shortcut_in", { target, folder });
 export const setReviewAutomation = (relParts: string[], automation: keyof Picks, on: boolean) => call<Mutation>("set_review_automation", { relParts, automation, on });
 export const planAutomations = (folder: string[], only: string[], picks: Picks) => call<PlannedFile[]>("plan_automations", { folder, only, ...picks });
 export const openDictionaryWindow = (folder: string[]) => call<void>("open_dictionary_window", { folder });
@@ -304,8 +289,7 @@ export const applyAutomations = (folder: string[], rows: PlannedFile[]) => call<
 export const renameFile = (relParts: string[], newName: string) => call<Mutation>("rename_file", { relParts, newName });
 export const deleteFile = (relParts: string[]) => call<Mutation>("delete_file", { relParts });
 export const inspectDelete =(relParts: string[]) => call<DeletePreview>("inspect_delete", { relParts });
-export const deleteNode = (relParts: string[], expectGhost: boolean, confirmNonEmpty: boolean) =>
-  call<Mutation>("delete_node", { relParts, expectGhost, confirmNonEmpty });
+export const deleteNode = (relParts: string[], expectGhost: boolean, confirmNonEmpty: boolean) => call<Mutation>("delete_node", { relParts, expectGhost, confirmNonEmpty });
 export const answerUiRequest = (id: number, value: unknown, error: string | null) => call<void>("answer_ui_request", { id, value, error });
 export const searchNodes = (query: string) => call<string[][]>("search_nodes", { query });
 export const listFavorites = () => call<string[][]>("list_favorites");
@@ -336,8 +320,7 @@ export interface FileHit {
   folder: string[];
   name: string;
 }
-export const searchFiles = (query: string, signal?: AbortSignal) =>
-  cancellable(signal, (request) => call<FileHit[]>("search_files", { request, query }), []);
+export const searchFiles = (query: string, signal?: AbortSignal) => cancellable(signal, (request) => call<FileHit[]>("search_files", { request, query }), []);
 export interface Suggestion {
   value: string;
   label: string;

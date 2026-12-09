@@ -100,9 +100,7 @@ export function shrinkBox(box: HTMLElement, done: () => void): Animation | null 
     box.style.overflowY = "";
     done();
   });
-  anim.addEventListener("cancel", () => {
-    box.style.overflowY = "";
-  });
+  anim.addEventListener("cancel", () => { box.style.overflowY = ""; });
   return anim;
 }
 

@@ -1,5 +1,4 @@
 // What a review-folder automation acts on, read from the selection: a node or review folder, a folder inside it, one item, or several.
-import * as api from "../../../services/ipc/api";
 import { findNode, selectedNode, selectedNodes, state } from "../../../services/store/state";
 import { DOWNLOADS_ROOT, inDownloads, type TreeNode } from "../../../services/ipc/types";
 
@@ -45,11 +44,4 @@ export function reviewScope(): ReviewScope | null {
   if (!n || !review) return null;
   if (!n.file) return { folders: [n.relParts], files: [], label: `Files in ${n.name}`, review };
   return { folders: [n.relParts.slice(0, -1)], files: [], label: `Files beside ${n.name}`, review };
-}
-
-// Every file the scope reaches, listed fresh from disk so nothing the tree has not loaded yet is missed.
-export async function scopeFiles(scope: ReviewScope): Promise<TreeNode[]> {
-  const files = [...scope.files];
-  for (const folder of scope.folders) files.push(...(await api.listChildren(folder)).filter((c) => c.file));
-  return files;
 }

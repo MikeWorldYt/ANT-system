@@ -1,5 +1,5 @@
 // Columns view: one column per depth of the selected path, children of an opened selection in the next one.
-import { folderContextMenu, isMenuKey, nodeContextMenu, nodeMenuFromKey } from "../../organisms/menus/context-menu";
+import { folderContextMenu, menuKey, nodeContextMenu } from "../../organisms/menus/context-menu";
 import { el } from "../../dom";
 import { guiIcon } from "../../atoms/gui-icons";
 import { folderIcon } from "../../atoms/icons";
@@ -66,9 +66,7 @@ export function createColumnsView(): ViewMode {
   let windows = new Map<string, { column: HTMLElement; win: GridWindow }>();
   let painting: Painting[] = [];
   // A pane that opens or changes width shows the deepest column, which is the one in use.
-  const resized = new ResizeObserver(() => {
-    root.scrollLeft = root.scrollWidth;
-  });
+  const resized = new ResizeObserver(() => { root.scrollLeft = root.scrollWidth; });
 
   function isOpen(n: TreeNode): boolean {
     const key = keyOf(n.relParts);
@@ -112,9 +110,7 @@ export function createColumnsView(): ViewMode {
       item.append(chevron);
     }
     onItemClick(item, n, () => siblings, () => pick(n));
-    item.addEventListener("dblclick", (ev) => {
-      if (!fromToggle(ev)) openOnDouble(n);
-    });
+    item.addEventListener("dblclick", (ev) => { if (!fromToggle(ev)) openOnDouble(n); });
     item.addEventListener("contextmenu", (ev) => nodeContextMenu(ev, n, root));
     return item;
   }
@@ -234,11 +230,7 @@ export function createColumnsView(): ViewMode {
     // A focused hide box keeps its own Space.
     if (ev.target instanceof HTMLInputElement) return;
     const n = selectedNode();
-    if (isMenuKey(ev)) {
-      if (n) nodeMenuFromKey(root, n, root.querySelector(".col-item.selected"));
-      ev.preventDefault();
-      return;
-    }
+    if (menuKey(ev, root, n, ".col-item.selected")) return;
     const cols = buildColumns(openKey, held);
     if ((ev.key === "ArrowDown" || ev.key === "ArrowUp") && stepRoot(n, cols[0]?.nodes ?? [], ev.key === "ArrowDown" ? 1 : -1)) {
       ev.preventDefault();
@@ -288,22 +280,14 @@ export function createColumnsView(): ViewMode {
     };
     switch (ev.key) {
       // The ends wrap around, so the last row leads back to the first and the first to the last.
-      case "ArrowDown":
-        move(i + 1 >= siblings.length ? 0 : i + 1);
-        break;
+      case "ArrowDown": move(i + 1 >= siblings.length ? 0 : i + 1); break;
       case "ArrowUp":
         if (head && i === 0 && siblings === cols[0]?.nodes) void openVirtual(leadEntries().at(-1)?.id ?? head.id);
         else move(i < 0 ? 0 : i === 0 ? siblings.length - 1 : i - 1);
         break;
-      case "Home":
-        move(0);
-        break;
-      case "End":
-        move(siblings.length - 1);
-        break;
-      case "ArrowRight":
-        if (n) void enterChildren(n);
-        break;
+      case "Home": move(0); break;
+      case "End": move(siblings.length - 1); break;
+      case "ArrowRight": if (n) void enterChildren(n); break;
       case "ArrowLeft": {
         // A listed entry steps back to its virtual list, not to the real folder it lives in.
         if (state.virtual !== null && (n === null || keyOf(n.relParts) === state.via)) {
@@ -318,9 +302,7 @@ export function createColumnsView(): ViewMode {
         select(parent.relParts);
         break;
       }
-      case "F2":
-        if (n) startEdit(n.relParts);
-        break;
+      case "F2": if (n) startEdit(n.relParts); break;
       case "Enter":
         if (n?.file) void openFolder(n);
         else if (n) void enterChildren(n);
@@ -399,9 +381,7 @@ export function createColumnsView(): ViewMode {
         }),
       );
       root.scrollLeft = left;
-      root.querySelectorAll<HTMLElement>(".column[data-key]").forEach((c) => {
-        if (!windows.has(c.dataset.key ?? "")) c.scrollTop = offsets.get(c.dataset.key ?? "") ?? 0;
-      });
+      root.querySelectorAll<HTMLElement>(".column[data-key]").forEach((c) => { if (!windows.has(c.dataset.key ?? "")) c.scrollTop = offsets.get(c.dataset.key ?? "") ?? 0; });
       // Only a move of the path or a new column scrolls; any other render must not fight the user's scrolling.
       const reveal = `${state.selectedKey}|${openKey}|${root.childElementCount}`;
       // The path row of a big column is built before the slide starts and the scroll below looks for it.

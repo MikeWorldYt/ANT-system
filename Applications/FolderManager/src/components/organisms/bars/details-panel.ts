@@ -106,9 +106,7 @@ export function createDetailsPanel(onEditEnd: () => void): DetailsSection {
       owner.addEventListener("focus", updateOwners);
       owner.addEventListener("blur", () => { ownerChoices.hidden = true; });
       void suggestSearch("owner", "")
-        .then((owners) => {
-          ownerNames = [...new Set(owners.map((item) => item.value).filter(Boolean))];
-        })
+        .then((owners) => { ownerNames = [...new Set(owners.map((item) => item.value).filter(Boolean))]; })
         .catch((e: unknown) => reportError("warning", e));
       first ??= owner;
       tags = tagInput(tagsOf(n), labelled("Tags"));

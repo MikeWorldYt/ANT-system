@@ -225,8 +225,7 @@ async function reportTaskProblems(): Promise<void> {
   }
 }
 
-const applySupportUpgrade = (relParts: string[]) =>
-  run(async () => applyMutation(await api.applySupportUpgrade(relParts)), `Updating "${relParts[relParts.length - 1]}"…`);
+const applySupportUpgrade = (relParts: string[]) => run(async () => applyMutation(await api.applySupportUpgrade(relParts)), `Updating "${relParts[relParts.length - 1]}"…`);
 
 // The root folders change shape, so the tree is read again and any leftover the move kept is reported.
 const finishSupportUpgrade = () =>
@@ -237,8 +236,7 @@ const finishSupportUpgrade = () =>
     else clearStatus();
   }, "Updating the storage root…");
 
-const mergeExtraReview = (relParts: string[]) =>
-  run(async () => applyMutation(await api.mergeExtraReview(relParts)), `Merging "${relParts[relParts.length - 1]}"…`);
+const mergeExtraReview = (relParts: string[]) => run(async () => applyMutation(await api.mergeExtraReview(relParts)), `Merging "${relParts[relParts.length - 1]}"…`);
 
 export const changeSetting = <K extends keyof Settings>(key: K, value: Settings[K]) =>
   run(async () => {
@@ -466,11 +464,9 @@ export async function setChildHidden(name: string, on: boolean): Promise<boolean
   return saved;
 }
 
-export const setOutput = (node: TreeNode, output: string | null) =>
-  mutate(() => api.setNodeOutput(node.relParts, output), node.relParts);
+export const setOutput = (node: TreeNode, output: string | null) => mutate(() => api.setNodeOutput(node.relParts, output), node.relParts);
 
-export const setTags = (node: TreeNode, tags: string[]) =>
-  mutate(() => api.setNodeTags(node.relParts, tags), node.relParts);
+export const setTags = (node: TreeNode, tags: string[]) => mutate(() => api.setNodeTags(node.relParts, tags), node.relParts);
 
 // Finishing a worknode delivers its output, asking first when none is set (where nothing is a valid answer); reopening it brings the delivery back.
 export async function setDetails(node: TreeNode, status: WkbStatus | null, owner: string | null): Promise<boolean> {
@@ -505,11 +501,9 @@ export async function setDetails(node: TreeNode, status: WkbStatus | null, owner
   return true;
 }
 
-export const setFavorite = (node: TreeNode, on: boolean) =>
-  mutate(() => api.setFavorite(node.relParts, on), node.relParts);
+export const setFavorite = (node: TreeNode, on: boolean) => mutate(() => api.setFavorite(node.relParts, on), node.relParts);
 
-export const setFavorites = (nodes: TreeNode[], on: boolean) =>
-  run(() => applyEach(nodes.filter((n) => n.favorite !== on), (node) => api.setFavorite(node.relParts, on), null, false));
+export const setFavorites = (nodes: TreeNode[], on: boolean) => run(() => applyEach(nodes.filter((n) => n.favorite !== on), (node) => api.setFavorite(node.relParts, on), null, false));
 
 // Each worknode goes through the single-item path, so finishing one still asks for its output.
 export async function setManyDetails(nodes: TreeNode[], status: WkbStatus | null, owner: string | null): Promise<void> {
@@ -526,8 +520,7 @@ export const setImportant = (nodes: TreeNode[], on: boolean) =>
 // Placing cards never moves the selection, so the board keeps the card the user is on.
 export const placeOnBoard = (cards: BoardCard[]) => mutate(() => api.setBoard(cards));
 
-export const setLinkHidden = (node: TreeNode, on: boolean) =>
-  mutate(() => api.setLinkHidden(node.relParts, on), node.relParts);
+export const setLinkHidden = (node: TreeNode, on: boolean) => mutate(() => api.setLinkHidden(node.relParts, on), node.relParts);
 
 export function setReviewFilter(hidden: string[], favorites: boolean): void {
   const listing = () => virtualNodes().map((n) => keyOf(n.relParts));
@@ -542,11 +535,9 @@ export function setReviewFilter(hidden: string[], favorites: boolean): void {
   select(nearest ? nearest.split("/") : null);
 }
 
-export const setUserFlag = (node: TreeNode, on: boolean, flag: "data" | "autom" = "data") =>
-  mutate(() => api.setUserFlag(node.relParts, on, flag), node.relParts);
+export const setUserFlag = (node: TreeNode, on: boolean, flag: "data" | "autom" = "data") => mutate(() => api.setUserFlag(node.relParts, on, flag), node.relParts);
 
-export const setReviewAutomation = (node: TreeNode, automation: keyof Picks, on: boolean) =>
-  mutate(() => api.setReviewAutomation(node.relParts, automation, on), node.relParts);
+export const setReviewAutomation = (node: TreeNode, automation: keyof Picks, on: boolean) => mutate(() => api.setReviewAutomation(node.relParts, automation, on), node.relParts);
 
 // What comes in from outside may break the storage's rules, so the refresh checks run right after it lands, keeping the drop notice.
 async function revalidate(): Promise<void> {
@@ -680,9 +671,7 @@ export const moveFiles = (sources: string[][], target: string[], copy: boolean) 
       doneNotice = dropNotice(placed, mutation.warnings);
     },
     `${copy ? "Copying" : "Moving"} files to "${target[target.length - 1]}"…`,
-  ).then(async (ok) => {
-    if (ok) await revalidate();
-  });
+  ).then(async (ok) => { if (ok) await revalidate(); });
 
 // A folder moved out of the storage on purpose loses its record, instead of staying listed as missing.
 export const forgetMoved = (sources: string[][]) =>
@@ -712,9 +701,7 @@ export const moveFolders = (sources: string[][], destination: string[], copy: bo
       if (failures.length > 0) setStatus("error", failures.join(". "));
     },
     `${copy ? "Copying" : "Moving"} ${sources.length === 1 ? `"${sources[0][sources[0].length - 1]}"` : `${sources.length} folders`} to "${destination[destination.length - 1]}"…`,
-  ).then(async (ok) => {
-    if (ok) await revalidate();
-  });
+  ).then(async (ok) => { if (ok) await revalidate(); });
 
 export const resolveInvalid = (relParts: string[], resolution: Resolution) =>
   run(

@@ -3,7 +3,7 @@ import { el } from "../../dom";
 import { growTab, shrinkTab, widenTab } from "../../../services/motion";
 import { iconButton } from "../../atoms/icon-button";
 import { closeHalf, focusPane, openSplit } from "../../../hooks/split";
-import { closingItem, menuIcon } from "../../molecules/menu";
+import { closingItem, menuIcon, roveStrip } from "../../molecules/menu";
 import { openMenuWith } from "../menus/context-menu";
 import { closeTab, duplicateTab, moveTab, openTab, selectTab, tabViews, type TabView } from "../../../hooks/tabs";
 
@@ -86,27 +86,10 @@ export function createTabBar(): { element: HTMLElement; render(): void } {
     list.scrollLeft += Math.min(0, rect.left - box.left - FADE_PX) || Math.max(0, rect.right - box.right + FADE_PX);
   };
   // The strip is one Tab stop; Left/Right/Home/End walk its tabs and their close buttons.
-  const rove = (to: HTMLElement | null) => {
-    for (const b of list.querySelectorAll<HTMLButtonElement>("button")) b.tabIndex = b === to ? 0 : -1;
-  };
-  list.addEventListener("focusin", (ev) => {
-    if (ev.target instanceof HTMLButtonElement) rove(ev.target);
-  });
+  const rove = roveStrip(list, ["ArrowLeft", "ArrowRight"]);
   // Leaving the strip resets its stop to the active tab, so Tab always comes back to it.
   list.addEventListener("focusout", (ev) => {
     if (!(ev.relatedTarget instanceof Node && list.contains(ev.relatedTarget))) rove(list.querySelector<HTMLElement>(".tab.active .tab-name"));
-  });
-  list.addEventListener("keydown", (ev) => {
-    if (ev.ctrlKey || ev.altKey || ev.metaKey || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(ev.key)) return;
-    const stops = [...list.querySelectorAll<HTMLButtonElement>("button")];
-    const at = stops.indexOf(document.activeElement as HTMLButtonElement);
-    const step = ev.key === "ArrowRight" ? 1 : -1;
-    const next = ev.key === "Home" ? stops[0] : ev.key === "End" ? stops[stops.length - 1] : stops[(at + step + stops.length) % stops.length];
-    if (!next) return;
-    ev.preventDefault();
-    ev.stopPropagation();
-    next.focus();
-    next.scrollIntoView({ block: "nearest", inline: "nearest" });
   });
   new ResizeObserver(fades).observe(list);
 

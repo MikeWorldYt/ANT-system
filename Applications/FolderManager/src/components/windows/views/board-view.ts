@@ -65,12 +65,8 @@ export function createBoardView(host: HTMLElement, editDetails: () => void): { e
       card.setAttribute("aria-current", "true");
     }
     const fromButton = (ev: Event) => ev.target instanceof Element && ev.target.closest("button") !== null;
-    card.addEventListener("click", (ev) => {
-      if (!fromButton(ev)) select(n.relParts);
-    });
-    card.addEventListener("dblclick", (ev) => {
-      if (!fromButton(ev)) void goToReal(n.relParts);
-    });
+    card.addEventListener("click", (ev) => { if (!fromButton(ev)) select(n.relParts); });
+    card.addEventListener("dblclick", (ev) => { if (!fromButton(ev)) void goToReal(n.relParts); });
     card.addEventListener("keydown", (ev) => {
       if (fromButton(ev)) return;
       if (isMenuKey(ev)) {

@@ -1,11 +1,13 @@
 // Every global keyboard shortcut in one table, so adding or changing one never means hunting through the views.
 import { undoLast } from "./undo";
-import { actedNodes, selectedNode, state, type KeyCombo } from "../services/store/state";
+import { activeColumnKey, actedNodes, findNode, keyOf, listed, selectedNode, selectKeys, state, virtualRoot, type KeyCombo } from "../services/store/state";
+import { virtualNodes } from "../services/store/virtual";
+import { isSystemRoot } from "../services/store/system-folders";
+import type { TreeNode } from "../services/ipc/types";
 import { deleteActed, favoriteActed } from "./acted-nodes";
 import { addNext } from "./ops";
 import { openBatchHere } from "./automations/batch-open";
 import { pasteHere } from "./paste-target";
-import { selectAll } from "./select-all";
 import { putOnClipboard } from "./folder-share";
 import { openSplit } from "./split";
 import { duplicateTab, standingInSelection } from "./tabs";
@@ -172,4 +174,17 @@ export function installShortcuts(go: ShortcutTargets): void {
     ev.preventDefault();
     hit.run();
   });
+}
+
+// Ctrl+A marks every item of the folder the selection stands in, instead of selecting the page's text.
+function siblings(): TreeNode[] {
+  const parent = activeColumnKey();
+  if (isSystemRoot(parent)) return virtualRoot(state.virtual) === parent ? virtualNodes() : (state.system[parent] ?? []);
+  if (parent === "") return state.virtual !== null ? virtualNodes() : (state.tree?.nodes ?? []);
+  return findNode(parent.split("/"))?.children ?? [];
+}
+
+function selectAll(): void {
+  const keys = listed(siblings()).map((n) => keyOf(n.relParts));
+  if (keys.length > 0) selectKeys(keys);
 }

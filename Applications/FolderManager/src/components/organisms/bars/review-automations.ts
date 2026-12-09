@@ -48,9 +48,7 @@ export function createReviewAutomations(): { element: HTMLElement; render(): voi
   const autoState = el("strong", { class: "automation-auto-state" }, "Auto:");
   const autoList = el("ul", { class: "automation-auto-list" });
   const stop = textButton("Stop", "side-action automation-auto-stop", () => void switchAuto([]));
-  const editAuto = textButton("Edit", "side-action", () => {
-    if (scope?.review) void openBatchFrom(scope);
-  });
+  const editAuto = textButton("Edit", "side-action", () => { if (scope?.review) void openBatchFrom(scope); });
   const autoBox = el("div", { class: "automation-auto", role: "group", "aria-label": "Automatic run" }, autoState, autoList, el("div", { class: "automation-auto-actions" }, stop, editAuto));
 
 
