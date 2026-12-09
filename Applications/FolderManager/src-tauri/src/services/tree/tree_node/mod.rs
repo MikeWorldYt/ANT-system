@@ -35,7 +35,7 @@ pub struct NodeType {
     pub level: Option<u32>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TreeNode {
     pub name: String,
@@ -182,30 +182,12 @@ fn file_node(root: &Path, parent: &[String], name: String, concealed: bool, stam
         abs_path: abs.to_string_lossy().into_owned(),
         rel_parts,
         depth: parent.len(),
-        ghost: false,
-        in_yaml: false,
-        node_type: None,
-        status: None,
-        status_raw: None,
-        locked: false,
-        reserved: false,
-        linked: false,
-        link_path: None,
-        flags: Vec::new(),
-        has_children: false,
-        has_folders: false,
-        is_git: false,
-        fixed_prefix: String::new(),
         editable_name: name.clone(),
-        favorite: false,
-        important: false,
-        hidden: false,
         concealed,
         file: true,
-        info: None,
-        children: None,
         actions: file_actions(),
         name,
+        ..Default::default()
     }
 }
 

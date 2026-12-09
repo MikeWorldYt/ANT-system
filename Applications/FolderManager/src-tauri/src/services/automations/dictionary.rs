@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::domain::error::{FmError, R};
 use crate::domain::names::editable_part;
-use crate::infra::fs_safe::{io_err, join_rel, resolve, write_atomic, StorageLock};
+use crate::infra::fs_safe::{dir_entries, io_err, join_rel, resolve, write_atomic, StorageLock};
 
 pub const DICTIONARY_FILE: &str = "dictionary.md";
 pub const NO_GROUP: &str = "do not group";
@@ -347,13 +347,7 @@ pub fn write_text(root: &Path, folder: &[String], text: &str) -> R<()> {
 }
 
 fn subdirs(dir: &Path) -> R<Vec<String>> {
-    let mut names = Vec::new();
-    for entry in fs::read_dir(dir).map_err(|e| io_err("list folder", dir, &e))? {
-        let entry = entry.map_err(|e| io_err("list folder", dir, &e))?;
-        if entry.path().is_dir() {
-            names.push(entry.file_name().to_string_lossy().into_owned());
-        }
-    }
+    let mut names = dir_entries(dir, "list folder")?.filter_map(|e| e.map(|e| e.path().is_dir().then(|| e.file_name().to_string_lossy().into_owned())).transpose()).collect::<R<Vec<_>>>()?;
     names.sort();
     Ok(names)
 }

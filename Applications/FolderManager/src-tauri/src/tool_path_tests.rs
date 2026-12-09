@@ -1,20 +1,10 @@
 // Keeps Windows tools from being started by a bare name, which Rust resolves from the app folder first.
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+
+use crate::layer_tests::rust_files;
 
 const TOOLS: [&str; 7] = ["explorer", "rundll32", "attrib", "powershell", "curl", "schtasks", "cmd"];
-
-fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    let entries = fs::read_dir(dir).unwrap_or_else(|e| panic!("Could not list {}: {e}", dir.display()));
-    for entry in entries {
-        let path = entry.unwrap_or_else(|e| panic!("Could not list {}: {e}", dir.display())).path();
-        if path.is_dir() {
-            rust_files(&path, out);
-        } else if path.extension().is_some_and(|ext| ext == "rs") {
-            out.push(path);
-        }
-    }
-}
 
 #[test]
 fn no_windows_tool_starts_from_a_bare_name() {

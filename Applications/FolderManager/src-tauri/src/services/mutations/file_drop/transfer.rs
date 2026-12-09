@@ -4,7 +4,7 @@ use std::io::ErrorKind;
 use std::path::Path;
 use std::time::Duration;
 
-use crate::services::mutations::recycle::move_to_bin;
+use crate::services::mutations::delete::move_to_bin;
 use crate::services::transfer as progress;
 use crate::infra::fs_safe::{io_err, redirects};
 

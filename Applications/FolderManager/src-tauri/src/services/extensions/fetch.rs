@@ -1,5 +1,4 @@
 // Downloads through curl, kept to https and a short list of GitHub hosts.
-#[cfg(not(windows))]
 use std::process::Command;
 
 use super::fail;
@@ -67,7 +66,9 @@ pub fn split_effective(out: &[u8]) -> Option<(&[u8], &str)> {
 }
 
 #[cfg(windows)]
-use crate::platform::windows::curl::curl;
+fn curl() -> Command {
+    crate::platform::windows::system::system_command("curl.exe")
+}
 
 #[cfg(not(windows))]
 fn curl() -> Command {

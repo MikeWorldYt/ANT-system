@@ -15,7 +15,7 @@ use crate::domain::tree_types::{child_entries, flags_in};
 use crate::domain::config::{DATA_DIR, HIDDEN_FLAG, REVIEW_PREFIX};
 use crate::domain::names::support_kind;
 use crate::domain::error::R;
-use crate::infra::fs_safe::{io_err, resolve, Journal, StorageLock};
+use crate::infra::fs_safe::{dir_entries, io_err, resolve, Journal, StorageLock};
 use crate::services::index::{node_names, review_folders};
 use crate::infra::naming::free_name;
 use crate::services::mutations::child_rel;
@@ -183,10 +183,9 @@ fn move_to_review(dir: &Path, rel: &[String], review: Option<&str>, report: &mut
 }
 
 fn direct_files(dir: &Path) -> R<Vec<OsString>> {
-    let entries = fs::read_dir(dir).map_err(|e| io_err("list folder", dir, &e))?;
     let mut files = Vec::new();
-    for entry in entries {
-        let entry = entry.map_err(|e| io_err("list folder", dir, &e))?;
+    for entry in dir_entries(dir, "list folder")? {
+        let entry = entry?;
         let kind = entry.file_type().map_err(|e| io_err("inspect path", &entry.path(), &e))?;
         let name = entry.file_name();
         if kind.is_file() && !is_skipped_file(&name.to_string_lossy()) {

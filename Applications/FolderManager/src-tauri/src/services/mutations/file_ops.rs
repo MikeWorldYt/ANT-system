@@ -2,7 +2,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::recycle::move_to_bin;
+use super::delete::move_to_bin;
 use super::{finish, scope, load_synced_at, locate, parent_of, Mutation};
 
 use crate::domain::config::is_hidden_dir;

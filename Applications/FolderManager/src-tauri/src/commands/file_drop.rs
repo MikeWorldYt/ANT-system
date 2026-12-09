@@ -12,8 +12,6 @@ use crate::platform::recycle::send_to_recycle_bin;
 use crate::services::mutations::{self, DropOutcome};
 use crate::services::ops_log;
 use crate::services::transfer::place_name;
-#[cfg(windows)]
-use crate::platform::windows::input::ctrl_held;
 
 // `replace` names the worknodes the user chose to swap for the one already in the storage.
 #[tauri::command]
@@ -60,6 +58,14 @@ fn listed(root: &Path, paths: &[PathBuf], target: &[String]) -> String {
 
 fn indexed(root: &Path, DropOutcome { mutation, placed, conflicts }: DropOutcome) -> R<DropOutcome> {
     Ok(DropOutcome { mutation: with_search_index(root, Ok(mutation))?, placed, conflicts })
+}
+
+// Tauri's drop event carries no modifier keys, so the Ctrl state is read when the command arrives.
+#[cfg(windows)]
+fn ctrl_held() -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL};
+    // SAFETY: GetAsyncKeyState only reads the keyboard state; the high bit is set while the key is down.
+    unsafe { GetAsyncKeyState(i32::from(VK_CONTROL)) < 0 }
 }
 
 #[cfg(not(windows))]

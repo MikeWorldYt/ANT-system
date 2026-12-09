@@ -4,7 +4,7 @@ use std::path::Path;
 
 use serde_yaml::{Mapping, Value};
 
-use crate::services::mutations::recycle::move_to_bin;
+use crate::services::mutations::delete::move_to_bin;
 use crate::services::mutations::{child_rel, guard_frozen};
 use super::transfer::{copy_whole, crosses_devices, move_across, remove_original};
 use super::{WorknodeConflict, ALREADY_INSIDE};

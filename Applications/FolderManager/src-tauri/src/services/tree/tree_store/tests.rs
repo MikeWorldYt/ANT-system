@@ -358,7 +358,7 @@ fn a_path_save_of_a_delete_matches_a_full_save() {
 
 #[test]
 fn a_path_save_of_a_flag_change_matches_a_full_save() {
-    assert_same_as_full_save("ps-flag", |d| set_flag(get_node_mut(d, &rel(&["100.A", "02.D"])).unwrap(), "hidden", true), &[&["100.A", "02.D"]]);
+    assert_same_as_full_save("ps-flag", |d| { set_flag(get_node_mut(d, &rel(&["100.A", "02.D"])).unwrap(), "hidden", true); }, &[&["100.A", "02.D"]]);
 }
 
 #[test]

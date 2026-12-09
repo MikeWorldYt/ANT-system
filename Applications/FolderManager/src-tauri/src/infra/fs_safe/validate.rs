@@ -146,14 +146,7 @@ mod tests {
         let dir = TempDir::new("resolve-link");
         let outside = TempDir::new("resolve-outside");
         let link = dir.path().join("01.Link");
-        let made = std::os::windows::fs::symlink_dir(outside.path(), &link).is_ok()
-            || std::process::Command::new("cmd")
-                .args(["/C", "mklink", "/J"])
-                .arg(&link)
-                .arg(outside.path())
-                .output()
-                .is_ok_and(|o| o.status.success());
-        if !made {
+        if !(std::os::windows::fs::symlink_dir(outside.path(), &link).is_ok() || crate::test_support::junction(&link, outside.path())) {
             eprintln!("skipped: could not create a symlink or junction");
             return;
         }
@@ -211,13 +204,7 @@ mod tests {
         let dir = TempDir::new("redirect-junction");
         let outside = TempDir::new("redirect-outside");
         let link = dir.path().join("j");
-        let made = std::process::Command::new("cmd")
-            .args(["/C", "mklink", "/J"])
-            .arg(&link)
-            .arg(outside.path())
-            .output()
-            .is_ok_and(|o| o.status.success());
-        if !made {
+        if !crate::test_support::junction(&link, outside.path()) {
             eprintln!("skipped: could not create a junction");
             return;
         }

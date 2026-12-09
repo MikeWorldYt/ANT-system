@@ -7,7 +7,7 @@ use std::path::Path;
 use serde::Serialize;
 use serde_yaml::Mapping;
 
-use super::recycle::move_to_bin;
+use super::delete::move_to_bin;
 use super::{child_rel, ensure_free, finish, guard_frozen, load_synced_at, locate, persist, scope, subtrees, Mutation, Target};
 use crate::domain::config::DATA_DIR;
 use crate::domain::error::{FmError, R};

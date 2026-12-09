@@ -29,16 +29,20 @@ const TOOLS: [(&str, &str, &str, Schemas); 7] = [
     ("suggest_search", "Suggest search", "Completions for a `key:` filter while a query is typed: folders for `in`, known values for any other key.", schema::suggest_search),
 ];
 
+pub(super) fn entry(name: &str, title: &str, description: &str, (input, output): (Value, Value), annotations: Value) -> Value {
+    json!({ "name": name, "title": title, "description": description, "inputSchema": input, "outputSchema": output, "annotations": annotations })
+}
+
+pub(super) fn reads(title: &str, open_world: bool) -> Value {
+    json!({ "title": title, "readOnlyHint": true, "openWorldHint": open_world })
+}
+
+pub(super) fn writes(title: &str, destructive: bool, idempotent: bool, open_world: bool) -> Value {
+    json!({ "title": title, "readOnlyHint": false, "destructiveHint": destructive, "idempotentHint": idempotent, "openWorldHint": open_world })
+}
+
 pub(super) fn list() -> Vec<Value> {
-    let read = TOOLS
-        .iter()
-        .map(|(name, title, description, schemas)| {
-            let (input, output) = schemas();
-            json!({
-                "name": name, "title": title, "description": description, "inputSchema": input, "outputSchema": output,
-                "annotations": { "title": title, "readOnlyHint": true, "openWorldHint": false },
-            })
-        });
+    let read = TOOLS.iter().map(|(name, title, description, schemas)| entry(name, title, description, schemas(), reads(title, false)));
     read.chain(write::list()).chain(automate::list()).chain(files::list()).chain(admin::list()).chain(ui::list()).collect()
 }
 

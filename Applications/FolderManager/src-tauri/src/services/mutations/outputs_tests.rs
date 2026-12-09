@@ -53,16 +53,6 @@ fn assert_no_output_set(result: R<Mutation>) {
     }
 }
 
-#[cfg(windows)]
-fn junction(link: &Path, target: &Path) -> bool {
-    std::process::Command::new("cmd")
-        .args(["/C", "mklink", "/J"])
-        .arg(link)
-        .arg(target)
-        .output()
-        .is_ok_and(|o| o.status.success())
-}
-
 #[test]
 fn delivering_moves_the_contents_of_the_output_folder_and_leaves_a_link_inside_it() {
     let dir = fixture("out-deliver");
@@ -163,7 +153,7 @@ fn an_output_behind_a_junction_counts_as_unset() {
     let outside = outside_folder("out-junction-outside");
     // `mklink` reads a forward slash as a switch, so the path is rebuilt with native separators.
     let link: PathBuf = dir.path().join(WKB).join("linked").components().collect();
-    if !junction(&link, outside.path()) {
+    if !crate::test_support::junction(&link, outside.path()) {
         eprintln!("skipped: could not create a junction");
         return;
     }

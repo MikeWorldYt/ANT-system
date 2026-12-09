@@ -2,7 +2,8 @@ use std::fs;
 
 use serde_json::{json, Value};
 
-use super::claude_desktop::{config_dir, connect_in, disconnect_in, is_connected_in, write_config};
+use super::claude_desktop::{config_dir, connect_in, disconnect_in, is_connected_in};
+use super::shared::write_json as write_config;
 use crate::test_support::TempDir;
 
 const EXE: &str = r"C:\Apps\FolderManager.exe";

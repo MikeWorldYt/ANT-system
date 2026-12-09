@@ -97,7 +97,7 @@ fn rename_legacy_types(node: &mut Mapping) -> bool {
     changed
 }
 
-pub(crate) fn set_flag(node: &mut Mapping, flag: &str, on: bool) {
+pub(crate) fn set_flag(node: &mut Mapping, flag: &str, on: bool) -> Vec<String> {
     let mut flags = flags_in(node);
     flags.retain(|f| f != flag);
     if on {
@@ -108,6 +108,7 @@ pub(crate) fn set_flag(node: &mut Mapping, flag: &str, on: bool) {
     } else {
         node.insert("flags".into(), flags.join(",").into());
     }
+    flags
 }
 
 // The database and the folder's dragpath.json agree on "hidden": a true on either side hides the folder, and a missing key never unhides it.

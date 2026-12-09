@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use super::gate::MAX_FILES;
 use super::protocol::{RpcError, INVALID_PARAMS};
 use super::schema::{object, output, rel_parts, strings};
-use super::tools::args;
+use super::tools::{args, entry, reads, writes};
 use super::write::{indexed, source};
 use super::Server;
 use crate::domain::error::{FmError, R};
@@ -34,12 +34,8 @@ pub(super) fn list() -> Vec<Value> {
     TOOLS
         .iter()
         .map(|(name, title, description, schemas, destructive)| {
-            let (input, out) = schemas();
-            let annotations = match *name {
-                "list_downloads" => json!({ "title": title, "readOnlyHint": true, "openWorldHint": false }),
-                _ => json!({ "title": title, "readOnlyHint": false, "destructiveHint": destructive, "idempotentHint": false, "openWorldHint": false }),
-            };
-            json!({ "name": name, "title": title, "description": description, "inputSchema": input, "outputSchema": out, "annotations": annotations })
+            let annotations = if *name == "list_downloads" { reads(title, false) } else { writes(title, *destructive, false, false) };
+            entry(name, title, description, schemas(), annotations)
         })
         .collect()
 }

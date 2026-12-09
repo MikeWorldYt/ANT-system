@@ -207,8 +207,7 @@ fn free_name(outcomes: &Path, base: &str) -> (PathBuf, String) {
 
 // The app's own folders stay with the folder they describe: `.ant` holds its status, owner and lasting id.
 fn children_of(dir: &Path) -> R<Vec<PathBuf>> {
-    let entries = fs::read_dir(dir).map_err(|e| io_err("list folder", dir, &e))?;
-    let paths = entries.map(|e| e.map(|e| e.path()).map_err(|e| io_err("list folder", dir, &e))).collect::<R<Vec<PathBuf>>>()?;
+    let paths = dir_entries(dir, "list folder")?.map(|e| e.map(|e| e.path())).collect::<R<Vec<PathBuf>>>()?;
     Ok(paths.into_iter().filter(|p| !p.file_name().is_some_and(|n| is_hidden_dir(&n.to_string_lossy()))).collect())
 }
 

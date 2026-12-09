@@ -13,7 +13,7 @@ use crate::domain::error::{FmError, R};
 use crate::domain::names::{next_track_number, sanitize_train_case, untracked_parts};
 use crate::domain::project_group::{group, Tier};
 use crate::domain::tree_types::child_entries;
-use crate::infra::fs_safe::{io_err, join_rel, validate_component, write_atomic, Journal, StorageLock};
+use crate::infra::fs_safe::{dir_entries, io_err, join_rel, validate_component, write_atomic, Journal, StorageLock};
 use crate::infra::scan::visible_folders;
 use crate::infra::storage::info::write_info;
 use crate::services::tree::depth;
@@ -54,13 +54,7 @@ fn undo_file(root: &Path) -> PathBuf {
 
 pub fn preview_project_groups(root: &Path, folder: &[String]) -> R<Vec<ProjectGroup>> {
     let dir = join_rel(root, folder);
-    let mut names = Vec::new();
-    for entry in fs::read_dir(&dir).map_err(|e| io_err("list folder", &dir, &e))? {
-        let entry = entry.map_err(|e| io_err("list folder", &dir, &e))?;
-        if entry.path().is_file() {
-            names.push(entry.file_name().to_string_lossy().into_owned());
-        }
-    }
+    let mut names = dir_entries(&dir, "list folder")?.filter_map(|e| e.map(|e| e.path().is_file().then(|| e.file_name().to_string_lossy().into_owned())).transpose()).collect::<R<Vec<_>>>()?;
     names.sort();
     Ok(group(&names)
         .into_iter()

@@ -2,10 +2,10 @@
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use super::protocol::{RpcError, INVALID_PARAMS};
-use super::tools::{args, node};
+use super::tools::{args, entry, node, reads, writes};
 use super::ui_schema::{self as schema, VIEWS};
 use super::Server;
 use crate::domain::error::{FmError, R};
@@ -26,12 +26,8 @@ pub(super) fn list() -> Vec<Value> {
     TOOLS
         .iter()
         .map(|(name, title, description, schemas)| {
-            let (input, output) = schemas();
-            let annotations = match *name {
-                "ui_get_state" => json!({ "title": title, "readOnlyHint": true, "openWorldHint": false }),
-                _ => json!({ "title": title, "readOnlyHint": false, "destructiveHint": false, "idempotentHint": *name != "ui_open_tab", "openWorldHint": false }),
-            };
-            json!({ "name": name, "title": title, "description": description, "inputSchema": input, "outputSchema": output, "annotations": annotations })
+            let annotations = if *name == "ui_get_state" { reads(title, false) } else { writes(title, false, *name != "ui_open_tab", false) };
+            entry(name, title, description, schemas(), annotations)
         })
         .collect()
 }

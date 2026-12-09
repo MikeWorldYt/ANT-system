@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::protocol::{RpcError, INVALID_PARAMS};
-use super::tools::args;
+use super::tools::{args, entry, reads, writes};
 use super::view::Change;
 use super::retry::retrying;
 use super::gate::{MAX_BATCH, MAX_ENTRIES, MAX_FILES};
@@ -68,15 +68,11 @@ pub(super) fn list() -> Vec<Value> {
     TOOLS
         .iter()
         .map(|(name, title, description, schemas, kind)| {
-            let (input, output) = schemas();
             let annotations = match kind {
-                Kind::Read => json!({ "title": title, "readOnlyHint": true, "openWorldHint": false }),
-                _ => json!({
-                    "title": title, "readOnlyHint": false, "destructiveHint": matches!(kind, Kind::Destructive),
-                    "idempotentHint": matches!(kind, Kind::Idempotent), "openWorldHint": false,
-                }),
+                Kind::Read => reads(title, false),
+                _ => writes(title, matches!(kind, Kind::Destructive), matches!(kind, Kind::Idempotent), false),
             };
-            json!({ "name": name, "title": title, "description": description, "inputSchema": input, "outputSchema": output, "annotations": annotations })
+            entry(name, title, description, schemas(), annotations)
         })
         .collect()
 }

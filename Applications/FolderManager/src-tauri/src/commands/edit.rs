@@ -8,7 +8,7 @@ use super::{locked, off_thread, review_emitter, run_locked, run_unlocked};
 use crate::app::storage_session::Storage;
 use crate::platform::shortcuts::create_shortcuts;
 use crate::domain::config::{EditableType, NewKind, WkbStatus};
-use crate::services::mutations::{self, CopyAnswer, DeletePreview, IdTarget, MoveDirection, Mutation, ReorderPlan};
+use crate::services::mutations::{self, CopyAnswer, DeletePreview, IdTarget, Mutation, ReorderPlan};
 use crate::domain::error::R;
 use crate::services::{automations, edit, held_trash};
 use crate::services::index::{review_index, Emit};
@@ -162,11 +162,6 @@ pub async fn set_node_hidden(app: AppHandle, rel_parts: Vec<String>, on: bool, r
 }
 
 #[tauri::command]
-pub async fn set_hidden_nodes(app: AppHandle, parent: Vec<String>, hidden: Vec<String>, recursive: bool) -> R<Mutation> {
-    run_search_indexed(app, move |root| mutations::set_hidden_children(root, &parent, &hidden, recursive)).await
-}
-
-#[tauri::command]
 pub async fn list_hidden_choices(app: AppHandle, parent: Vec<String>) -> R<Vec<mutations::HiddenChoice>> {
     run_locked(app, move |root| mutations::hidden_choices(root, &parent)).await
 }
@@ -184,11 +179,6 @@ pub async fn add_node(app: AppHandle, rel_parts: Vec<String>, kind: NewKind) -> 
 #[tauri::command]
 pub async fn add_child(app: AppHandle, rel_parts: Vec<String>, kind: NewKind) -> R<Mutation> {
     run_indexed(app, move |root| mutations::add_node(root, &rel_parts, kind)).await
-}
-
-#[tauri::command]
-pub async fn move_node(app: AppHandle, rel_parts: Vec<String>, direction: MoveDirection) -> R<Mutation> {
-    run_indexed(app, move |root| mutations::move_node(root, &rel_parts, direction)).await
 }
 
 #[tauri::command]

@@ -136,36 +136,29 @@ impl Store {
 
     // UNION rather than UNION ALL, so a corrupt parent loop ends instead of recursing forever.
     fn subtree(&self, id: i64) -> rusqlite::Result<HashMap<i64, Vec<Node>>> {
-        let mut by_parent: HashMap<i64, Vec<Node>> = HashMap::new();
         let mut stmt = self.conn.prepare(
             "WITH RECURSIVE sub(id) AS (SELECT id FROM nodes WHERE parent_id = ?1 UNION SELECT n.id FROM nodes n JOIN sub ON n.parent_id = sub.id)              SELECT n.id, n.parent_id, n.name, n.type, n.status, n.extra, n.uid, n.flags FROM nodes n JOIN sub ON n.id = sub.id ORDER BY n.id",
         )?;
-        let rows = stmt.query_map([id], |r| {
-            let node = Node { id: r.get(0)?, name: r.get(2)?, row: row_at(r, 3)? };
-            Ok((r.get::<_, i64>(1)?, node))
-        })?;
-        for row in rows {
-            let (parent, node) = row?;
-            by_parent.entry(parent).or_default().push(node);
-        }
-        Ok(by_parent)
+        by_parent(&mut stmt, [id])
     }
 
     fn read_tree(&self) -> rusqlite::Result<Mapping> {
-        let mut by_parent: HashMap<i64, Vec<Node>> = HashMap::new();
         let mut stmt = self.conn.prepare("SELECT id, parent_id, name, type, status, extra, uid, flags FROM nodes ORDER BY id")?;
-        let rows = stmt.query_map([], |r| {
-            let node = Node { id: r.get(0)?, name: r.get(2)?, row: row_at(r, 3)? };
-            Ok((r.get::<_, i64>(1)?, node))
-        })?;
-        for row in rows {
-            let (parent, node) = row?;
-            by_parent.entry(parent).or_default().push(node);
-        }
+        let children = by_parent(&mut stmt, [])?;
         let mut root = self.root_mapping()?;
-        attach_children(&mut root, 0, &by_parent);
+        attach_children(&mut root, 0, &children);
         Ok(root)
     }
+}
+
+// Groups the rows of a select of id, parent_id, name and the node columns under their parent's id.
+fn by_parent(stmt: &mut rusqlite::Statement, params: impl rusqlite::Params) -> rusqlite::Result<HashMap<i64, Vec<Node>>> {
+    let mut by_parent: HashMap<i64, Vec<Node>> = HashMap::new();
+    for row in stmt.query_map(params, |r| Ok((r.get::<_, i64>(1)?, Node { id: r.get(0)?, name: r.get(2)?, row: row_at(r, 3)? })))? {
+        let (parent, node) = row?;
+        by_parent.entry(parent).or_default().push(node);
+    }
+    Ok(by_parent)
 }
 
 // Reads the node columns that start at `first`, in the order the select lists them.

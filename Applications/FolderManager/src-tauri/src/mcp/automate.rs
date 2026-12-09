@@ -8,7 +8,7 @@ use super::gate::MAX_FILES;
 use super::protocol::{RpcError, INVALID_PARAMS};
 use super::retry::retrying;
 use super::schema::{object, output, rel_parts, strings};
-use super::tools::args;
+use super::tools::{args, entry, reads, writes};
 use super::Server;
 use crate::domain::config::AUTOM_FLAG;
 use crate::domain::error::R;
@@ -37,14 +37,13 @@ pub(super) fn list() -> Vec<Value> {
     TOOLS
         .iter()
         .map(|(name, title, description, schemas)| {
-            let (input, out) = schemas();
             let annotations = match *name {
-                "plan_automations" => json!({ "title": title, "readOnlyHint": true, "openWorldHint": false }),
-                "apply_automations" => json!({ "title": title, "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false }),
-                "build_dictionary" => json!({ "title": title, "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": true }),
-                _ => json!({ "title": title, "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }),
+                "plan_automations" => reads(title, false),
+                "apply_automations" => writes(title, true, false, false),
+                "build_dictionary" => writes(title, true, false, true),
+                _ => writes(title, false, true, false),
             };
-            json!({ "name": name, "title": title, "description": description, "inputSchema": input, "outputSchema": out, "annotations": annotations })
+            entry(name, title, description, schemas(), annotations)
         })
         .collect()
 }
