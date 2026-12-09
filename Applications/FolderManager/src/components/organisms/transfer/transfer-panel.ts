@@ -1,78 +1,105 @@
-// The transfer window's panel: the running copy or move with its graph, progress, pause and cancel.
-import { el } from "../../dom";
-import { cancelTransfer, pauseTransfer } from "../../../services/ipc/api";
-import { onTransfer } from "../../../services/ipc/events";
+// The transfer window's panel: the running copy, move or deletion, compact by default, with its graph and stats for big jobs or on demand.
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { emit } from "@tauri-apps/api/event";
+import { cancelTransfer, dismissTransferWindow, fitTransferWindow, pauseTransfer } from "../../../services/ipc/api";
+import { onTransfer } from "../../../services/ipc/events";
+import { reducedMotion } from "../../../services/motion";
+import { textZoom } from "../../../hooks/appearance";
 import { reportError } from "../bars/status-line";
-import { plural } from "../../../services/plural";
-import { SAMPLES, transferChart, type Sample } from "./transfer-chart";
+import { SAMPLES, type Sample } from "./transfer-chart";
+import { bytesText, routeText, shareOf, timeText, titleText } from "./transfer-format";
+import { transferView } from "./transfer-view";
 import type { TransferProgress } from "../../../services/ipc/types";
 
 const SAMPLE_MS = 1000;
 const ETA_SAMPLES = 5;
-// Said once the job ends, so it reads as finished rather than stuck at 100%.
-const DONE: Record<string, string> = { Copying: "Copied successfully", Moving: "Moved successfully", Deleting: "Sent to the Recycle Bin" };
-const FAILED: Record<string, string> = { Copying: "not copied", Moving: "not moved" };
-const UNITS = ["B", "KB", "MB", "GB", "TB"];
+const BIG_BYTES = 256 * 1024 * 1024;
+const BIG_FILES = 20;
+const LONG_MS = 10_000;
+const DISMISS_SECONDS = 3;
+const ARIA_MS = 1000;
+const MILESTONE = 25;
 
-function bytesText(n: number): string {
-  let i = 0;
-  while (n >= 1024 && i < UNITS.length - 1) {
-    n /= 1024;
-    i++;
-  }
-  return `${n.toFixed(i === 0 ? 0 : 1)} ${UNITS[i]}`;
+const warn = (label: string) => (e: unknown) => reportError("warning", e, label);
+
+export interface TransferPanel {
+  refit: () => void;
 }
 
-function timeText(seconds: number): string {
-  const s = Math.max(0, Math.round(seconds));
-  const pad = (v: number) => String(v).padStart(2, "0");
-  return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
-}
-
-function stat(label: string): [HTMLElement, HTMLElement] {
-  const value = el("strong", { class: "transfer-stat-value" }, "-");
-  return [el("div", { class: "transfer-stat" }, value, el("span", { class: "transfer-stat-label" }, label)), value];
-}
-
-export function installTransferPanel(host: HTMLElement): void {
-  const chart = transferChart();
-  const title = el("h2", { class: "transfer-title" });
-  const route = el("p", { class: "transfer-route" });
-  const [current, currentValue] = stat("Current");
-  const [peak, peakValue] = stat("Peak");
-  const [total, totalValue] = stat("Total");
-  const [files, filesValue] = stat("Files");
-  const filesLabel = files.querySelector(".transfer-stat-label") ?? files;
-  const percent = el("span", { class: "transfer-percent" });
-  const eta = el("span", { class: "transfer-eta" });
-  const bar = el("progress", { class: "transfer-progress", max: "100", value: "0", "aria-label": "Transfer progress" }) as HTMLProgressElement;
-  const name = el("p", { class: "transfer-current" });
-  const pause = el("button", { type: "button", class: "transfer-btn" }, "Pause");
-  const cancel = el("button", { type: "button", class: "transfer-btn danger" }, "Cancel");
-  const minimize = el("button", { type: "button", class: "transfer-btn" }, "Minimize");
-  const legend = el("div", { class: "transfer-legend" }, el("span", { class: "legend-bars" }, "Data"), el("span", { class: "legend-line" }, "Files"));
-  const panel = el(
-    "section",
-    { class: "transfer-panel", role: "region", "aria-label": "File transfer" },
-    el("div", { class: "transfer-graph", "data-tauri-drag-region": "" }, chart.element, legend),
-    el("div", { class: "transfer-side" }, title, route, el("div", { class: "transfer-stats" }, current, peak, total, files), el("div", { class: "transfer-row" }, percent, eta), bar, name, el("div", { class: "transfer-actions" }, minimize, pause, cancel)),
-  );
-  host.replaceChildren(panel);
+export function installTransferPanel(host: HTMLElement): TransferPanel {
+  const v = transferView();
+  host.replaceChildren(v.panel);
 
   let job = -1;
   let last: TransferProgress | null = null;
+  let seenAt = 0;
   let mark = { at: 0, bytes: 0, files: 0 };
   let samples: Sample[] = [];
   let top = 0;
+  let expanded = false;
+  let chosen = false;
+  let ariaAt = 0;
+  let milestone = 0;
+  let countdown = 0;
+  let timer = 0;
+  // One fit at a time, so a growth never races the next one.
+  let fitting: Promise<void> = Promise.resolve();
 
-  function reset(p: TransferProgress): void {
+  function fit(animate: boolean): void {
+    fitting = fitting
+      .then(() => fitTransferWindow(expanded, animate && !reducedMotion(), textZoom()))
+      .then((narrow) => void v.panel.classList.toggle("narrow", narrow), warn("Window size"));
+  }
+
+  function showDetails(on: boolean): void {
+    expanded = on;
+    v.details.hidden = !on;
+    v.toggle.setAttribute("aria-expanded", String(on));
+  }
+
+  const big = (p: TransferProgress, now: number): boolean => p.bytesTotal >= BIG_BYTES || p.filesTotal >= BIG_FILES || (!p.finished && now - seenAt > LONG_MS);
+  const announce = (text: string): void => void (v.live.textContent = text);
+
+  function stopCountdown(): void {
+    window.clearInterval(timer);
+    timer = 0;
+  }
+
+  function dismiss(): void {
+    stopCountdown();
+    dismissTransferWindow().catch(warn("Close"));
+  }
+
+  // Pointing at or working in the window holds the countdown.
+  const held = (): boolean => v.panel.matches(":hover") || (document.hasFocus() && v.panel.matches(":focus-within"));
+
+  function startCountdown(): void {
+    countdown = DISMISS_SECONDS;
+    v.eta.textContent = `Closes in ${countdown} s`;
+    timer = window.setInterval(() => {
+      if (held()) return;
+      countdown -= 1;
+      if (countdown <= 0) dismiss();
+      else v.eta.textContent = `Closes in ${countdown} s`;
+    }, 1000);
+  }
+
+  // The window may first see a job already under way, so speeds count from what it had done by then.
+  function reset(p: TransferProgress, now: number): void {
     job = p.id;
-    mark = { at: performance.now(), bytes: 0, files: 0 };
+    last = null;
+    seenAt = now;
+    mark = { at: now, bytes: p.bytesDone, files: p.filesDone };
     samples = [];
     top = 0;
-    chart.draw(samples);
+    ariaAt = 0;
+    milestone = 0;
+    chosen = false;
+    stopCountdown();
+    v.chart.draw(samples);
+    showDetails(big(p, now));
+    fit(false);
+    if (!p.finished) announce(`${p.action} ${routeText(p)}`);
   }
 
   function sample(p: TransferProgress, now: number): void {
@@ -81,42 +108,91 @@ export function installTransferPanel(host: HTMLElement): void {
     samples = [...samples, { bytes: (p.bytesDone - mark.bytes) / secs, files: (p.filesDone - mark.files) / secs }].slice(-SAMPLES);
     mark = { at: now, bytes: p.bytesDone, files: p.filesDone };
     top = Math.max(top, samples.at(-1)?.bytes ?? 0);
-    chart.draw(samples);
+    v.chart.draw(samples);
   }
 
-  function render(p: TransferProgress): void {
+  function setCorner(closing: boolean): void {
+    const label = closing ? "Close" : "Minimize";
+    if (v.corner.title === label) return;
+    v.corner.className = `transfer-icon-btn ${closing ? "close" : "minimize"}`;
+    v.corner.setAttribute("aria-label", label);
+    v.corner.title = label;
+  }
+
+  function etaText(p: TransferProgress): string {
+    if (p.paused) return `${bytesText(p.bytesDone)} of ${bytesText(p.bytesTotal)}`;
     const recent = samples.slice(-ETA_SAMPLES);
     const speed = recent.reduce((a, s) => a + s.bytes, 0) / Math.max(1, recent.length);
-    const share = p.bytesTotal > 0 ? (p.bytesDone / p.bytesTotal) * 100 : 0;
-    const deleting = p.action === "Deleting";
-    title.textContent = p.finished ? (p.failed > 0 ? `${plural(p.failed, "item")} ${FAILED[p.action] ?? "not done"}` : DONE[p.action] ?? "Done") : p.paused ? "Paused" : p.action;
-    panel.classList.toggle("finished", p.finished && p.failed === 0);
-    pause.hidden = cancel.hidden = p.finished;
-    route.textContent = `${plural(p.filesTotal, deleting ? "item" : "file")} from ${p.from || "outside"} to ${p.to}`;
-    filesLabel.textContent = deleting ? "Items" : "Files";
-    currentValue.textContent = `${bytesText(samples.at(-1)?.bytes ?? 0)}/s`;
-    peakValue.textContent = `${bytesText(top)}/s`;
-    totalValue.textContent = `${bytesText(p.bytesDone)} / ${bytesText(p.bytesTotal)}`;
-    filesValue.textContent = `${p.filesDone} / ${p.filesTotal}`;
-    percent.textContent = `${Math.floor(share)}%`;
-    eta.textContent = p.finished ? (p.failed > 0 ? "Incomplete" : "Done") : speed > 0 && !p.paused ? `${timeText((p.bytesTotal - p.bytesDone) / speed)} remaining` : "Estimating...";
-    bar.value = share;
-    name.textContent = p.current;
-    pause.textContent = p.paused ? "Resume" : "Pause";
+    return speed > 0 ? `${bytesText(speed)}/s · ${timeText((p.bytesTotal - p.bytesDone) / speed)} remaining` : "Estimating...";
   }
 
-  pause.addEventListener("click", () => { if (last) void pauseTransfer(!last.paused).catch((e: unknown) => reportError("warning", e, "Pause")); });
-  minimize.addEventListener("click", () => void getCurrentWindow().minimize().catch((e: unknown) => reportError("warning", e, "Minimize")));
-  cancel.addEventListener("click", () => void cancelTransfer().catch((e: unknown) => reportError("warning", e, "Cancel")));
+  function render(p: TransferProgress, now: number): void {
+    const share = shareOf(p);
+    const route = routeText(p);
+    v.title.textContent = titleText(p);
+    v.panel.classList.toggle("finished", p.finished && p.failed === 0);
+    v.pause.hidden = v.cancel.hidden = p.finished;
+    v.pause.textContent = p.paused ? "Resume" : "Pause";
+    setCorner(p.finished);
+    v.route.textContent = route;
+    v.route.title = route;
+    v.percent.textContent = `${Math.floor(share)}%`;
+    v.bar.value = share;
+    v.filesLabel.textContent = p.action === "Deleting" ? "Items" : "Files";
+    v.currentValue.textContent = `${bytesText(samples.at(-1)?.bytes ?? 0)}/s`;
+    v.peakValue.textContent = `${bytesText(top)}/s`;
+    v.totalValue.textContent = `${bytesText(p.bytesDone)} / ${bytesText(p.bytesTotal)}`;
+    v.filesValue.textContent = `${p.filesDone} / ${p.filesTotal}`;
+    v.name.textContent = p.current;
+    v.name.title = p.current;
+    if (!p.finished) v.eta.textContent = etaText(p);
+    else if (p.failed > 0) v.eta.textContent = "Incomplete";
+    if (p.finished || now - ariaAt >= ARIA_MS) {
+      ariaAt = now;
+      v.bar.setAttribute("aria-valuetext", `${Math.floor(share)}%, ${bytesText(p.bytesDone)} of ${bytesText(p.bytesTotal)}`);
+    }
+  }
+
+  function milestones(p: TransferProgress, prev: TransferProgress | null): void {
+    if (p.finished) return announce(titleText(p));
+    if (prev && prev.paused !== p.paused) return announce(p.paused ? "Paused" : "Resumed");
+    const reached = Math.floor(shareOf(p) / MILESTONE) * MILESTONE;
+    if (reached > milestone && reached < 100) {
+      milestone = reached;
+      announce(`${reached}% done`);
+    }
+  }
+
+  v.toggle.addEventListener("click", () => {
+    chosen = true;
+    showDetails(!expanded);
+    fit(true);
+  });
+  v.pause.addEventListener("click", () => { if (last) pauseTransfer(!last.paused).catch(warn("Pause")); });
+  v.cancel.addEventListener("click", () => void cancelTransfer().catch(warn("Cancel")));
+  v.corner.addEventListener("click", () => {
+    if (last?.finished) dismiss();
+    else getCurrentWindow().minimize().catch(warn("Minimize"));
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && last?.finished) dismiss(); });
 
   const listening = onTransfer((p) => {
-    if (p.id !== job) reset(p);
+    const now = performance.now();
+    if (p.id !== job) reset(p, now);
     // A tick sent just before the end must not undo the finished state.
     else if (last?.finished) return;
+    const prev = last;
     last = p;
-    sample(p, performance.now());
-    render(p);
+    sample(p, now);
+    if (!chosen && !expanded && big(p, now)) {
+      showDetails(true);
+      fit(true);
+    }
+    render(p, now);
+    milestones(p, prev);
+    if (p.finished && p.failed === 0) startCountdown();
   });
-  // The backend starts the job only once the window says it listens, so the first frame already has it.
-  listening.then(() => emit("fm://transfer-ready")).catch((e: unknown) => reportError("warning", e, "Transfer progress unavailable"));
+  // The backend waits for this before it sends frames, so the window misses none.
+  listening.then(() => emit("fm://transfer-ready")).catch(warn("Transfer progress unavailable"));
+  return { refit: () => fit(false) };
 }

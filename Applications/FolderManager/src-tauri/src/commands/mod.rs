@@ -22,6 +22,7 @@ mod support;
 #[cfg(test)]
 mod tests;
 pub(crate) mod transfer;
+mod transfer_window;
 mod tree;
 mod ui_bridge;
 mod update;
@@ -55,6 +56,7 @@ pub use share::*;
 pub use storage::*;
 pub use support::*;
 pub use transfer::*;
+pub use transfer_window::*;
 pub use tree::*;
 pub use ui_bridge::*;
 pub use update::*;

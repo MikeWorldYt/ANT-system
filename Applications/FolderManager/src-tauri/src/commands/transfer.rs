@@ -1,89 +1,29 @@
-// Opens the transfer window before a copy, move or deletion starts, sends it progress a few times a second, and closes it a moment after the end.
+// Shows the transfer window for a copy, move or deletion that outlasts a short delay, and sends it progress a few times a second.
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter, Listener, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager};
 
 use super::off_thread;
+use super::transfer_window::open_window;
 use crate::domain::error::R;
 use crate::app::storage_session::Storage;
 
 use crate::services::bridge::{Reply, UiCall};
-use crate::services::transfer::{self, Job};
+use crate::services::transfer::{self, Job, Progress};
 
 const EVENT: &str = "fm://transfer";
 const TICK: Duration = Duration::from_millis(250);
-const READY_WAIT: Duration = Duration::from_secs(2);
-const LINGER: Duration = Duration::from_secs(3);
-const READY_EVENT: &str = "fm://transfer-ready";
-const LABEL: &str = "transfer";
-const MARGIN: f64 = 12.0;
-
-// Waits until the new window listens, so its first frame already has the job; an open window is reused at once.
-fn open_window(app: &AppHandle) {
-    if app.get_webview_window(LABEL).is_some() {
-        return;
-    }
-    let (tx, rx) = std::sync::mpsc::channel();
-    let id = app.once(READY_EVENT, move |_| {
-        // The wait may have timed out already; nobody listens then.
-        let _ = tx.send(());
-    });
-    let built = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
-        .title("Transfer")
-        .inner_size(840.0, 236.0)
-        .min_inner_size(640.0, 220.0)
-        .decorations(false)
-        .transparent(true)
-        .shadow(false)
-        .background_color(tauri::window::Color(0, 0, 0, 0))
-        .always_on_top(true)
-        .theme(Some(tauri::Theme::Dark))
-        .additional_browser_args(super::dictionary::BROWSER_ARGS)
-        .initialization_script("window.__TRANSFER__ = true;")
-        .visible(false)
-        .build();
-    match built {
-        Ok(w) => {
-            place_in_corner(app, &w);
-            if let Err(e) = w.show() {
-                eprintln!("Could not show the transfer window: {e}");
-            }
-        }
-        Err(e) => eprintln!("Could not open the transfer window: {e}"),
-    }
-    if rx.recv_timeout(READY_WAIT).is_err() {
-        app.unlisten(id);
-    }
-}
-
-// The bottom right corner of the screen the app is on, above the taskbar, so it never lands over the work.
-fn place_in_corner(app: &AppHandle, w: &tauri::WebviewWindow) {
-    let monitor = app.get_webview_window("main").and_then(|m| m.current_monitor().ok().flatten()).or_else(|| w.primary_monitor().ok().flatten());
-    let (Some(monitor), Ok(size)) = (monitor, w.outer_size()) else { return };
-    let area = monitor.work_area();
-    let margin = (MARGIN * monitor.scale_factor()) as i32;
-    let x = area.position.x + area.size.width as i32 - size.width as i32 - margin;
-    let y = area.position.y + area.size.height as i32 - size.height as i32 - margin;
-    if let Err(e) = w.set_position(tauri::PhysicalPosition::new(x, y)) {
-        eprintln!("Could not place the transfer window: {e}");
-    }
-}
-
-fn close_window(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window(LABEL) {
-        if let Err(e) = w.destroy() {
-            eprintln!("Could not close the transfer window: {e}");
-        }
-    }
-}
+// A job done sooner never opens the window; the main status line already reports it.
+const SHOW_DELAY: Duration = Duration::from_millis(400);
 
 pub(crate) struct Tracked {
     app: AppHandle,
     stop: Arc<AtomicBool>,
+    last: Arc<Mutex<Option<Progress>>>,
     sources: Vec<PathBuf>,
     _job: Job,
 }
@@ -94,42 +34,45 @@ pub(crate) fn track(app: &AppHandle, sources: &[PathBuf], to: &str, copy: bool) 
     tracked
 }
 
-// Counts the jobs shown, so a lingering watcher never closes the window a newer job is using.
-static WATCHES: AtomicU64 = AtomicU64::new(0);
+fn send(app: &AppHandle, p: &Progress) {
+    if let Err(e) = app.emit(EVENT, p) {
+        eprintln!("Could not send {EVENT}: {e}");
+    }
+}
 
 fn watch(app: &AppHandle, job: Job) -> Tracked {
-    open_window(app);
     let stop = Arc::new(AtomicBool::new(false));
-    let (done, sender) = (stop.clone(), app.clone());
-    let mine = WATCHES.fetch_add(1, Ordering::Relaxed) + 1;
+    let last = Arc::new(Mutex::new(None));
+    let (done, settled, sender) = (stop.clone(), last.clone(), app.clone());
     std::thread::spawn(move || {
+        std::thread::sleep(SHOW_DELAY);
+        if done.load(Ordering::Relaxed) {
+            return;
+        }
+        open_window(&sender);
         while !done.load(Ordering::Relaxed) {
             if let Some(p) = transfer::snapshot() {
-                if let Err(e) = sender.emit(EVENT, &p) {
-                    eprintln!("Could not send {EVENT}: {e}");
-                }
+                send(&sender, &p);
             }
             std::thread::sleep(TICK);
         }
-        // The final numbers stay in sight a moment before the window goes.
-        std::thread::sleep(LINGER);
-        if WATCHES.load(Ordering::Relaxed) == mine {
-            close_window(&sender);
+        // The final numbers may have gone out before the new window listened; a window that has them ignores the repeat.
+        if let Some(p) = settled.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            send(&sender, &p);
         }
     });
-    Tracked { app: app.clone(), stop, sources: Vec::new(), _job: job }
+    Tracked { app: app.clone(), stop, last, sources: Vec::new(), _job: job }
 }
 
-// The last numbers are sent while the job still exists, so even an instant move shows what it did.
+// The last numbers are sent while the job still exists, so even an instant move shows what it did; they are kept before the watcher is stopped so it can repeat them.
 impl Drop for Tracked {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
         if let Some(mut p) = transfer::snapshot() {
             transfer::settle(&mut p, &self.sources);
-            if let Err(e) = self.app.emit(EVENT, &p) {
-                eprintln!("Could not send {EVENT}: {e}");
-            }
+            send(&self.app, &p);
+            *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(p);
         }
+        self.stop.store(true, Ordering::Relaxed);
     }
 }
 

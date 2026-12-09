@@ -429,6 +429,8 @@ export function describeError(e: unknown): string {
 
 export const cancelTransfer = () => call<void>("cancel_transfer");
 export const pauseTransfer = (paused: boolean) => call<void>("pause_transfer", { paused });
+export const fitTransferWindow = (expanded: boolean, animate: boolean, zoom: number) => call<boolean>("fit_transfer_window", { expanded, animate, zoom });
+export const dismissTransferWindow = () => call<void>("dismiss_transfer_window");
 export const beginDelete = (targets: string[][]) => call<void>("begin_delete", { targets });
 export const endDelete = () => call<void>("end_delete");
 export const pdfPage = (relParts: string[], page: number) => call<{ url: string; count: number } | null>("pdf_page", { relParts, page });

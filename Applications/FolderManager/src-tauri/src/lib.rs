@@ -201,6 +201,8 @@ pub fn run() {
             commands::move_files_in,
             commands::cancel_transfer,
             commands::pause_transfer,
+            commands::fit_transfer_window,
+            commands::dismiss_transfer_window,
             commands::begin_delete,
             commands::pdf_page,
             commands::undo_delete,

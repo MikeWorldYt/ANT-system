@@ -106,7 +106,7 @@ fn center_final_rect(app: &AppHandle, window: &tauri::WebviewWindow, zoom: f64) 
 }
 
 // The Text size setting zooms the whole page, so the window scales with it to keep the same layout.
-fn text_zoom(zoom: f64) -> f64 {
+pub(super) fn text_zoom(zoom: f64) -> f64 {
     if zoom.is_finite() { zoom.clamp(1.0, 2.0) } else { 1.0 }
 }
 
