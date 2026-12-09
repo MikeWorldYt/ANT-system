@@ -7,13 +7,16 @@ import { textButton } from "../atoms/button";
 import { textInput } from "../atoms/text-input";
 import { describeError, itemProperties, itemTotals, outcomeDefaults, setNodeHidden, supportNodes } from "../../services/ipc/api";
 import { hideScopeDialog } from "../organisms/dialogs/info-dialog/hide-scope-dialog";
+import { onStatus } from "../organisms/bars/status-line";
+import { createTitleBar } from "../organisms/bars/title-bar";
+import { followAppearance } from "../../hooks/appearance";
 import { onItemTotals } from "../../services/ipc/events";
 import { customise } from "./properties-customise";
 import type { Customise } from "./properties-customise";
 import { count, formatBytes, formatStamp } from "./properties-format";
 import { tabs } from "./properties-tabs";
 import { findNode, worknodeGroup } from "./properties-details";
-import { openWindow, playReveal, revealItems, valuesOf, visibleValues } from "./properties-intro";
+import { fitToTextSize, openWindow, playReveal, revealItems, valuesOf, visibleValues } from "./properties-intro";
 import type { WorknodeEdit } from "./properties-details";
 import { antTypeName } from "../../services/store/node-info";
 import { inSystem } from "../../services/ipc/types";
@@ -37,6 +40,11 @@ const flag = (label: string): [HTMLElement, HTMLInputElement] => {
 export async function mountPropertiesWindow(target: PropertiesTarget): Promise<void> {
   const app = document.querySelector<HTMLDivElement>("#app");
   if (!app) throw new Error("Missing #app mount point");
+  // The look comes first, so the title bar is never seen in the default theme.
+  const lookFailure = await followAppearance(fitToTextSize).then(
+    () => "",
+    (e: unknown) => `Could not read the appearance settings: ${describeError(e)}`,
+  );
   const name = textInput({ class: "prop-name", readonly: "", "aria-label": "Name" });
   const [kindRow, kind] = field("Type:");
   const [levelRow, level] = field("Level:");
@@ -55,7 +63,11 @@ export async function mountPropertiesWindow(target: PropertiesTarget): Promise<v
   const [hiddenLabel, hidden] = flag("Hidden");
   const worknode = el("div", { class: "prop-worknode" });
   const sizes = el("dl", { class: "prop-group" }, sizeRow, diskRow, containsRow);
-  const error = el("p", { class: "prop-error", role: "alert" });
+  const error = el("p", { class: "prop-error", role: "alert" }, lookFailure);
+  // This window has no status line, so failures of the shared title bar and window effect show here.
+  onStatus((_level, text) => {
+    error.textContent = text;
+  });
   const close = (): void => {
     getCurrentWindow().close().catch((e: unknown) => {
       error.textContent = `Could not close the window: ${describeError(e)}`;
@@ -120,7 +132,7 @@ export async function mountPropertiesWindow(target: PropertiesTarget): Promise<v
   );
   const pages = tabs("Properties");
   const main = el("main", { class: "prop-window prop-pending" }, pages.list, general, error, el("footer", { class: "prop-actions" }, ok, cancel, apply));
-  app.replaceChildren(main);
+  app.replaceChildren(...createTitleBar(false), main);
   pages.add("General", general);
   const grown = openWindow().catch((e: unknown) => {
     error.textContent = `Could not open the window: ${describeError(e)}`;

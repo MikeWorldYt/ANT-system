@@ -278,8 +278,8 @@ export const createFileShortcutIn = (target: string[], folder: string) =>
 export const setReviewAutomation = (relParts: string[], automation: keyof Picks, on: boolean) => call<Mutation>("set_review_automation", { relParts, automation, on });
 export const planAutomations = (folder: string[], only: string[], picks: Picks) => call<PlannedFile[]>("plan_automations", { folder, only, ...picks });
 export const openDictionaryWindow = (folder: string[]) => call<void>("open_dictionary_window", { folder });
-export const openPropertiesWindow = (relParts: string[], icon: string) => call<void>("open_properties_window", { relParts, icon });
-export const growPropertiesWindow = (animate: boolean) => call<void>("grow_properties_window", { animate });
+export const openPropertiesWindow = (relParts: string[], icon: string, zoom: number) => call<void>("open_properties_window", { relParts, icon, zoom });
+export const growPropertiesWindow = (animate: boolean, zoom: number) => call<void>("grow_properties_window", { animate, zoom });
 export const prepareMenuPopup = () => call<void>("prepare_menu_popup");
 // The anchor is in physical pixels from the main window's client corner.
 export const menuPopupScreen = (x: number, y: number) => call<MenuScreen>("menu_popup_screen", { x, y });

@@ -1,5 +1,5 @@
 // Tauri event subscriptions kept out of api.ts, which owns only command calls.
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { DragDropEvent } from "@tauri-apps/api/webview";
@@ -32,5 +32,10 @@ export const onDownloadsDictionary = (fn: () => void) => listen("fm://downloads-
 export const onUiRequest = (fn: (e: UiRequest) => void) => listen<UiRequest>("fm://ui-request", (ev) => fn(ev.payload));
 
 export const onWindowTitle = (fn: (title: string) => void) => listen<string>("fm://window-title", (ev) => fn(ev.payload));
+
+// The main window's look, sent to the Properties windows so they follow it while open.
+const APPEARANCE = "fm://appearance";
+export const shareAppearance = <T>(look: T) => emit(APPEARANCE, look);
+export const onAppearance = <T>(fn: (look: T) => void) => listen<T>(APPEARANCE, (ev) => fn(ev.payload));
 
 export const onTransfer = (fn: (p: TransferProgress) => void) => listen<TransferProgress>("fm://transfer", (ev) => fn(ev.payload));

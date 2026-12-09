@@ -2,6 +2,7 @@
 import { openPropertiesWindow } from "../services/ipc/api";
 import { folderIcon, kindIcon } from "../components/atoms/icons";
 import { reportError } from "../components/organisms/bars/status-line";
+import { textZoom } from "./appearance";
 import type { TreeNode } from "../services/ipc/types";
 
 export const showProperties = (node: TreeNode): void => open(node.relParts, folderIcon(node).src);
@@ -10,5 +11,5 @@ export const showProperties = (node: TreeNode): void => open(node.relParts, fold
 export const showFolderProperties = (relParts: string[]): void => open(relParts, kindIcon("folder").src);
 
 function open(relParts: string[], icon: string): void {
-  openPropertiesWindow(relParts, icon).catch((e: unknown) => reportError("error", e, "Properties window"));
+  openPropertiesWindow(relParts, icon, textZoom()).catch((e: unknown) => reportError("error", e, "Properties window"));
 }
