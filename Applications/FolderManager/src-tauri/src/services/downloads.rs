@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use crate::domain::error::R;
 use crate::infra::fs_safe::{dir_entries, io_err, resolve};
+use crate::infra::scan::CANCEL_EVERY;
 use crate::services::listing::in_chunks;
 use crate::services::tree::tree_node::{stamps_from, stamps_of, NodeActions, Stamps, TreeNode};
 
@@ -58,7 +59,10 @@ pub fn list(base: &Path, root: &str, rel: &[String]) -> R<Vec<TreeNode>> {
 pub fn stream(base: &Path, root: &str, rel: &[String], cancelled: impl Fn() -> bool, send: impl FnMut(Vec<TreeNode>) -> R<()>) -> R<bool> {
     let dir = path_of(base, rel)?;
     let mut found = Vec::new();
-    for entry in dir_entries(&dir, "read the folder")? {
+    for (i, entry) in dir_entries(&dir, "read the folder")?.enumerate() {
+        if i % CANCEL_EVERY == 0 && cancelled() {
+            return Ok(false);
+        }
         let entry = entry?;
         let kind = entry.file_type().map_err(|e| io_err("read the folder", &dir, &e))?;
         found.push((!kind.is_dir(), entry.file_name().to_string_lossy().into_owned(), entry, kind.is_symlink()));

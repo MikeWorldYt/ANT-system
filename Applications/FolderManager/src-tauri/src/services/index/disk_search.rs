@@ -4,7 +4,7 @@ use std::path::Path;
 use serde_yaml::Mapping;
 
 use crate::infra::fs_safe::io_err;
-use crate::infra::scan::list_subdirs;
+use crate::infra::scan::visible_folders;
 use crate::domain::search::{canonical_key, Query, TAG_KEY, TAG_SEPARATOR};
 use crate::domain::tree_types::flags_in;
 use crate::domain::config::HIDDEN_FLAG;
@@ -74,7 +74,7 @@ pub fn search_files_until(root: &Path, query: &Query, cancelled: impl Fn() -> bo
 
 // Visits every folder that is not hidden, parents first; `stop` returning true ends the walk.
 fn visit(dir: &Path, parts: &mut Vec<String>, data: &Mapping, query: &Query, stop: &mut dyn FnMut(&Path, &[String]) -> bool) -> R<bool> {
-    for name in list_subdirs(dir)? {
+    for name in visible_folders(dir)? {
         let folder = dir.join(&name);
         parts.push(name);
         // A hidden, excluded or out-of-scope folder is neither matched nor read.

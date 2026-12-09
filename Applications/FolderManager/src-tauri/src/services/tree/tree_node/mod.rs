@@ -19,7 +19,7 @@ use crate::domain::model::Copied;
 use crate::domain::names::{is_system_root_name, is_worknode_name, name_parts};
 use crate::domain::tree_types::{flags_in, type_base, type_level, META_KEYS};
 use crate::infra::fs_safe::join_rel;
-use crate::infra::scan::list_subdirs;
+use crate::infra::scan::visible_folders;
 use crate::infra::storage::info::{field_of, read_info, NodeInfo};
 use crate::services::tree::depth;
 use crate::services::tree::review_links;
@@ -121,7 +121,7 @@ pub(crate) fn managed_children(root: &Path, data: &Mapping, parent: &[String]) -
     }
     let limit = depth::limit(root)?;
     let mut nodes = Vec::new();
-    for name in list_subdirs(&dir)?.into_iter().filter(|n| !META_KEYS.contains(&n.as_str()) && !is_hidden_dir(n)) {
+    for name in visible_folders(&dir)?.into_iter().filter(|n| !META_KEYS.contains(&n.as_str()) && !is_hidden_dir(n)) {
         let mut rel = parent.to_vec();
         rel.push(name.clone());
         let in_yaml = get_node(data, &rel).is_some();
@@ -137,7 +137,7 @@ pub fn fill_children(root: &Path, data: &Mapping, nodes: &mut [TreeNode]) -> R<(
 
 fn children_at(root: &Path, data: &Mapping, parent: &[String], limit: usize) -> R<Vec<TreeNode>> {
     let mut nodes = Vec::new();
-    for entry in level_entries(root, data, parent, limit)? {
+    for entry in level_entries(root, data, parent, limit, &|| false)?.unwrap_or_default() {
         nodes.push(node_of(root, data, parent, entry, limit)?);
     }
     mark_moves(&mut nodes);

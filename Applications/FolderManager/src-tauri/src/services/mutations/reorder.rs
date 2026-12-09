@@ -5,7 +5,7 @@ use serde::Deserialize;
 
 use super::{child_rel, editable_target, ensure_free, finish, load_synced_at, parent_of, persist, scope, split, subtrees, Mutation};
 use crate::domain::names::{editable_part, is_movable_node, numeric_id};
-use crate::infra::scan::list_subdirs;
+use crate::infra::scan::visible_folders;
 use crate::domain::error::{FmError, R};
 use crate::infra::fs_safe::{join_rel, same_name, validate_component, Journal, StorageLock};
 use crate::services::tree::tree_store::{get_node, get_node_mut, get_type};
@@ -26,7 +26,7 @@ pub fn move_node(root: &Path, rel: &[String], dir: MoveDirection) -> R<Mutation>
         return Err(FmError::NotMovable);
     }
     let parent_abs = join_rel(root, parent);
-    let mut movable: Vec<(u32, String)> = list_subdirs(&parent_abs)?
+    let mut movable: Vec<(u32, String)> = visible_folders(&parent_abs)?
         .into_iter()
         .filter(|s| is_movable_node(s, &get_type(&data, &child_rel(parent, s))))
         .filter_map(|s| numeric_id(&s).map(|id| (id, s)))

@@ -14,7 +14,7 @@ use crate::domain::names::{next_track_number, sanitize_train_case, untracked_par
 use crate::domain::project_group::{group, Tier};
 use crate::domain::tree_types::child_entries;
 use crate::infra::fs_safe::{io_err, join_rel, validate_component, write_atomic, Journal, StorageLock};
-use crate::infra::scan::list_subdirs;
+use crate::infra::scan::visible_folders;
 use crate::infra::storage::info::write_info;
 use crate::services::tree::depth;
 use crate::services::tree::tree_store::{self, delete_key, get_node, get_node_mut};
@@ -99,7 +99,7 @@ fn fill_project(dir: &Path, plan: &ProjectPlan, parent: &str) -> R<()> {
 // Written as the name tidy leaves a worknode, so it never renames the folder the undo looks for.
 fn numbered_name(dir: &Path, node: Option<&Mapping>, project: &str) -> R<String> {
     let Some((tracker, title)) = untracked_parts(project) else { return Ok(project.to_string()) };
-    let mut taken = list_subdirs(dir)?;
+    let mut taken = visible_folders(dir)?;
     taken.extend(node.into_iter().flat_map(child_entries).map(|(name, _)| name.to_string()));
     let title = sanitize_train_case(&title.replace('_', "-").replace(['(', ')', '[', ']'], ""));
     let number = next_track_number(tracker, &taken);

@@ -6,7 +6,7 @@ use serde_yaml::Mapping;
 
 use super::{child_rel, editable_target, finish, scope, guard_frozen, load_synced_at, locate, parent_of, Mutation};
 use crate::infra::footprint_file;
-use crate::infra::scan::list_subdirs;
+use crate::infra::scan::visible_folders;
 use crate::domain::tree_types::{flags_in, META_KEYS};
 use crate::domain::config::{is_hidden_dir, FOOTPRINT_FILENAME, HIDDEN_FLAG};
 use crate::domain::error::{FmError, R};
@@ -48,7 +48,7 @@ pub fn set_hidden_children(root: &Path, parent: &[String], hidden: &[String], re
         target.abs
     };
     let mut warnings = Vec::new();
-    for name in list_subdirs(&dir)?.into_iter().filter(|n| listable(n)) {
+    for name in visible_folders(&dir)?.into_iter().filter(|n| listable(n)) {
         let rel = child_rel(parent, &name);
         if is_fixed(&data, &rel) {
             continue;

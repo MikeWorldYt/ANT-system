@@ -10,7 +10,7 @@ use serde_yaml::{Mapping, Value};
 use super::save::register_ids_at;
 use super::{child_rel, ensure_free, finish, guard_frozen, load_synced_at, locate, persist, scope, Mutation};
 use crate::domain::names::{editable_part, next_available_id, next_main_category_id, next_track_number, sanitize_train_case, sanitize_upper};
-use crate::infra::scan::list_subdirs;
+use crate::infra::scan::visible_folders;
 use crate::domain::tree_types::{child_entries, META_KEYS};
 use crate::services::backup::stamp::local_date;
 use crate::domain::config::{NewKind, DATA_DIR, DATA_FLAG, OWNER_KEYS, REVIEW_PREFIX};
@@ -73,7 +73,7 @@ pub fn add_node_named(root: &Path, parent: &[String], kind: NewKind, name: Optio
     let parent_yaml =
         get_node(&data, parent).ok_or_else(|| FmError::NotFound { rel_parts: parent.to_vec() })?;
     // Ghost ids count as taken so a new node never inherits a missing folder's record.
-    let mut taken = list_subdirs(&target.abs)?;
+    let mut taken = visible_folders(&target.abs)?;
     taken.extend(child_entries(parent_yaml).map(|(k, _)| k.to_string()));
     let worknode = kind == NewKind::Worknode;
     let named = editable.as_deref();
@@ -175,7 +175,7 @@ fn add_past_limit(root: &Path, parent: &[String], kind: NewKind, editable: Optio
     }
     let worknode = kind == NewKind::Worknode;
     let name = match (worknode, editable) {
-        (true, named) => format!("PJ.{:03}_{}", next_track_number("PJ.", &list_subdirs(&dir)?), named.as_deref().unwrap_or("New-Worknode")),
+        (true, named) => format!("PJ.{:03}_{}", next_track_number("PJ.", &visible_folders(&dir)?), named.as_deref().unwrap_or("New-Worknode")),
         (false, Some(named)) => named,
         (false, None) => free_name(&dir, "New folder", &[])?,
     };

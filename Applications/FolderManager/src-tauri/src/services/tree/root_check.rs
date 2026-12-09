@@ -6,7 +6,7 @@ use serde_yaml::{Mapping, Value};
 
 use crate::domain::names::{has_node_id, is_main_category, is_track_name, is_valid_root_name};
 
-use crate::infra::scan::{list_subdirs, list_tracked_subdirs};
+use crate::infra::scan::{visible_folders, list_tracked_subdirs};
 use crate::domain::tree_types::{flags_in, type_base};
 use crate::domain::config::{TypeBase, DATA_DIR, HIDDEN_FLAG, INFO_FILENAME, WKB_IDENTIFIERS};
 use crate::domain::error::R;
@@ -104,7 +104,7 @@ fn review_for(root: &Path, dir: &Path, rel: &[String]) -> R<Vec<Vec<String>>> {
     if rel.len() == 1 {
         return category_reviews(root);
     }
-    let sibling = list_subdirs(dir)?.into_iter().find(|name| type_base(&infer_type(name, rel.len() - 1)) == TypeBase::Rev.as_str());
+    let sibling = visible_folders(dir)?.into_iter().find(|name| type_base(&infer_type(name, rel.len() - 1)) == TypeBase::Rev.as_str());
     Ok(sibling
         .map(|name| {
             let mut parts = rel[..rel.len() - 1].to_vec();
@@ -116,8 +116,8 @@ fn review_for(root: &Path, dir: &Path, rel: &[String]) -> R<Vec<Vec<String>>> {
 
 fn category_reviews(root: &Path) -> R<Vec<Vec<String>>> {
     let mut targets = Vec::new();
-    for category in list_subdirs(root)?.iter().filter(|name| is_main_category(name)) {
-        for name in list_subdirs(&root.join(category))? {
+    for category in visible_folders(root)?.iter().filter(|name| is_main_category(name)) {
+        for name in visible_folders(&root.join(category))? {
             if type_base(&infer_type(&name, 1)) == TypeBase::Rev.as_str() {
                 targets.push(vec![category.clone(), name]);
             }

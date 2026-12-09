@@ -8,7 +8,7 @@ use super::file_drop::copy_tree;
 use super::{child_rel, editable_target, finish, scope, guard_frozen, load_synced_at, locate, parent_of, Mutation};
 use crate::domain::config::is_hidden_dir;
 use crate::domain::names::title_of;
-use crate::infra::scan::list_subdirs;
+use crate::infra::scan::visible_folders;
 use crate::platform::shortcuts::create_shortcuts;
 use crate::domain::tree_types::type_base;
 use crate::domain::error::{FmError, R};
@@ -185,7 +185,7 @@ fn link_dir(rel: &[String], worknode: &Path, all: bool) -> PathBuf {
 fn outcomes_beside(root: &Path, data: &serde_yaml::Mapping, rel: &[String]) -> R<PathBuf> {
     let parent = parent_of(rel);
     let parent_abs = join_rel(root, parent);
-    for name in list_subdirs(&parent_abs)? {
+    for name in visible_folders(&parent_abs)? {
         let sibling = child_rel(parent, &name);
         if type_base(&get_type(data, &sibling)) == "OUT" {
             return Ok(parent_abs.join(name));

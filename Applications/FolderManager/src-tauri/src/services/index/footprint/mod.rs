@@ -16,7 +16,7 @@ use crate::domain::config::{DATA_DIR, HIDDEN_FLAG};
 use crate::domain::error::{FmError, R};
 use crate::domain::names::{has_node_id, is_track_name, title_of, untracked_parts};
 use crate::infra::fs_safe::{io_err, join_rel};
-use crate::infra::scan::{list_subdirs, list_tracked_subdirs, resolves_to_dir};
+use crate::infra::scan::{visible_folders, list_tracked_subdirs, resolves_to_dir};
 use crate::domain::model::{Copied, Copies};
 use crate::infra::footprint_file::{read_id, replace_id};
 use crate::infra::storage::db::hide;
@@ -76,7 +76,7 @@ fn strays(root: &Path, data: &Mapping, live: &[Vec<String>]) -> R<Vec<(Vec<Strin
         if candidates.is_empty() {
             continue;
         }
-        let disk = list_subdirs(&join_rel(root, parent))?;
+        let disk = visible_folders(&join_rel(root, parent))?;
         for (name, title, entry) in candidates.into_iter().filter(|(n, ..)| !disk.iter().any(|d| d == n)) {
             let ghost = kind(Some(entry));
             let same: Vec<&Vec<String>> = live
@@ -339,7 +339,7 @@ fn set_uid(data: &mut Mapping, path: &str, uid: &str) -> bool {
 fn still_listed(root: &Path, rel: &[String]) -> bool {
     let Some((name, parent)) = rel.split_last() else { return false };
     let dir = join_rel(root, parent);
-    dir.is_dir() && list_subdirs(&dir).is_ok_and(|names| names.contains(name))
+    dir.is_dir() && visible_folders(&dir).is_ok_and(|names| names.contains(name))
 }
 
 // The earlier path of each id on the chain is read too, so a move or a copy is judged as the full walk would.

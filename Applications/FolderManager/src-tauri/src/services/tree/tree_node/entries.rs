@@ -11,9 +11,9 @@ use crate::domain::config::{is_hidden_dir, HIDDEN_FLAG, HIDDEN_LIST_FILE, LINK_F
 use crate::domain::error::R;
 use crate::domain::names::{is_system_root_name, numeric_id, support_kind};
 use crate::domain::tree_types::{child_entries, flags_in, META_KEYS};
-use crate::infra::fs_safe::{dir_entries, io_err, join_rel};
+use crate::infra::fs_safe::join_rel;
 use crate::infra::link_list;
-use crate::infra::scan::{is_real_dir_entry, list_subdirs};
+use crate::infra::scan::{is_real_dir_entry, read_folder};
 use crate::services::tree::review_links;
 use crate::services::tree::tree_store::get_node;
 
@@ -29,9 +29,17 @@ pub(super) struct Entry {
     pub(super) stamps: Option<Stamps>,
 }
 
-pub(super) fn level_entries(root: &Path, data: &Mapping, parent: &[String], limit: usize) -> R<Vec<Entry>> {
+// None when the listing was cancelled while the folder was read.
+pub(super) fn level_entries(root: &Path, data: &Mapping, parent: &[String], limit: usize, cancelled: &dyn Fn() -> bool) -> R<Option<Vec<Entry>>> {
     let disk_dir = join_rel(root, parent);
-    let disk = if disk_dir.is_dir() { list_subdirs(&disk_dir)? } else { Vec::new() };
+    // The root holds only the folders and the app itself, whose files are not the user's to browse.
+    let wants_files = !parent.is_empty() && lists_files(parent);
+    let (disk, listed_files) = if disk_dir.is_dir() {
+        let Some(read) = read_folder(&disk_dir, wants_files, cancelled)? else { return Ok(None) };
+        read
+    } else {
+        (Vec::new(), Vec::new())
+    };
     let yaml: Vec<&str> = get_node(data, parent)
         .map(|m| child_entries(m).map(|(k, _)| k).collect())
         .unwrap_or_default();
@@ -73,15 +81,10 @@ pub(super) fn level_entries(root: &Path, data: &Mapping, parent: &[String], limi
         Vec::new()
     };
 
-    // The root holds only the folders and the app itself, whose files are not the user's to browse.
-    let file_entries: Vec<Entry> = if !parent.is_empty() && lists_files(parent) {
-        disk_files(&disk_dir)?
-            .into_iter()
-            .map(|(name, concealed, stamps)| Entry { name, on_disk: true, in_yaml: false, link: None, favorite: false, hidden: false, file: true, concealed, stamps: Some(stamps) })
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let file_entries: Vec<Entry> = disk_files(&disk_dir, listed_files)
+        .into_iter()
+        .map(|(name, concealed, stamps)| Entry { name, on_disk: true, in_yaml: false, link: None, favorite: false, hidden: false, file: true, concealed, stamps: Some(stamps) })
+        .collect();
     let yaml_names: HashSet<&str> = yaml.iter().copied().collect();
     let mut entries: Vec<Entry> = names
         .into_iter()
@@ -102,7 +105,7 @@ pub(super) fn level_entries(root: &Path, data: &Mapping, parent: &[String], limi
         .chain(file_entries)
         .collect();
     entries.sort_by_cached_key(|e| (tail_rank(&e.name), natural_key(&e.name)));
-    Ok(entries)
+    Ok(Some(entries))
 }
 
 // level_entries' folder rules stopped at the first folder a level would list, so a chevron costs one partial directory read.
@@ -160,24 +163,18 @@ fn is_linked_folder(name: &str) -> bool {
 }
 
 // Folders also list their files, each marked when it is hidden, so the views can fade it or leave it out.
-fn disk_files(dir: &Path) -> R<Vec<(String, bool, Stamps)>> {
-    if !dir.is_dir() {
-        return Ok(Vec::new());
-    }
+fn disk_files(dir: &Path, listed: Vec<fs::DirEntry>) -> Vec<(String, bool, Stamps)> {
     let exe = std::env::current_exe().ok();
     let mut files = Vec::new();
-    for entry in dir_entries(dir, "read the folder")? {
-        let entry = entry?;
+    for entry in listed {
         let name = entry.file_name().to_string_lossy().into_owned();
         if name == HIDDEN_LIST_FILE || exe.as_deref().is_some_and(|exe| is_running_app(exe, dir, &entry.file_name())) {
             continue;
         }
-        if entry.file_type().map_err(|e| io_err("read the folder", dir, &e))?.is_file() {
-            let stamps = entry.metadata().map(|meta| stamps_from(&meta, true)).unwrap_or_default();
-            files.push((name, crate::services::downloads::is_concealed(&entry), stamps));
-        }
+        let stamps = entry.metadata().map(|meta| stamps_from(&meta, true)).unwrap_or_default();
+        files.push((name, crate::services::downloads::is_concealed(&entry), stamps));
     }
-    Ok(files)
+    files
 }
 
 // The app can sit inside the storage it manages; listing its own executable would show the app inside itself.

@@ -47,15 +47,32 @@ pub fn resolves_to_dir(root: &Path, rel: &[String]) -> bool {
     resolve(root, rel).is_ok_and(|path| is_real_dir(&path))
 }
 
-pub fn list_subdirs(dir: &Path) -> R<Vec<String>> {
+pub fn visible_folders(dir: &Path) -> R<Vec<String>> {
+    Ok(read_folder(dir, false, &|| false)?.map(|(names, _)| names).unwrap_or_default())
+}
+
+// A huge folder takes a while to read, so a listing the window gave up on stops between these many entries.
+pub const CANCEL_EVERY: usize = 1024;
+
+// One pass over the folder: its visible subfolders, sorted, and, when asked, its files as listed. Only a folder read for its
+// subfolders alone may be unreadable; one whose files are shown reports why. None when cancelled.
+pub fn read_folder(dir: &Path, with_files: bool, cancelled: &dyn Fn() -> bool) -> R<Option<(Vec<String>, Vec<std::fs::DirEntry>)>> {
+    let op = if with_files { "read the folder" } else { "list folder" };
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => return Ok(Vec::new()),
-        Err(e) => return Err(io_err("list folder", dir, &e)),
+        Err(e) if !with_files && e.kind() == std::io::ErrorKind::PermissionDenied => return Ok(Some((Vec::new(), Vec::new()))),
+        Err(e) => return Err(io_err(op, dir, &e)),
     };
-    let mut names = Vec::new();
-    for entry in entries {
-        let entry = entry.map_err(|e| io_err("list folder", dir, &e))?;
+    let (mut names, mut files) = (Vec::new(), Vec::new());
+    for (i, entry) in entries.enumerate() {
+        if i % CANCEL_EVERY == 0 && cancelled() {
+            return Ok(None);
+        }
+        let entry = entry.map_err(|e| io_err(op, dir, &e))?;
+        if with_files && entry.file_type().map_err(|e| io_err(op, dir, &e))?.is_file() {
+            files.push(entry);
+            continue;
+        }
         let name = entry.file_name().to_string_lossy().into_owned();
         // The root's backup folder is the app's, so its views never list it.
         if !is_hidden_dir(&name) && is_real_dir_entry(&entry) && !(name.eq_ignore_ascii_case(BACKUP_FOLDER) && is_storage_root(dir)) {
@@ -63,13 +80,13 @@ pub fn list_subdirs(dir: &Path) -> R<Vec<String>> {
         }
     }
     names.sort();
-    Ok(names)
+    Ok(Some((names, files)))
 }
 
 // Dot folders (.git, .claude, .vscode) belong to other programs: the views list them, but the tree, the index and the review
 // rules leave them alone, since renaming or filling them would break those programs.
 pub fn list_tracked_subdirs(dir: &Path) -> R<Vec<String>> {
-    Ok(list_subdirs(dir)?.into_iter().filter(|n| !n.starts_with('.')).collect())
+    Ok(visible_folders(dir)?.into_iter().filter(|n| !n.starts_with('.')).collect())
 }
 
 #[cfg(test)]
@@ -96,7 +113,22 @@ mod tests {
         for d in [".ant", "backup", "100.A/backup"] {
             dir.mkdir(d);
         }
-        assert_eq!(list_subdirs(dir.path()).unwrap(), ["100.A"]);
-        assert_eq!(list_subdirs(&dir.path().join("100.A")).unwrap(), ["backup"]);
+        assert_eq!(visible_folders(dir.path()).unwrap(), ["100.A"]);
+        assert_eq!(visible_folders(&dir.path().join("100.A")).unwrap(), ["backup"]);
+    }
+
+    #[test]
+    fn one_read_gives_the_visible_folders_and_the_files() {
+        let dir = TempDir::new("scan-read");
+        for d in ["b", "a"] {
+            dir.mkdir(d);
+        }
+        std::fs::write(dir.path().join("x.txt"), "x").unwrap();
+        assert!(read_folder(dir.path(), true, &|| true).unwrap().is_none());
+        let (folders, files) = read_folder(dir.path(), true, &|| false).unwrap().unwrap();
+        assert_eq!(folders, ["a", "b"]);
+        assert_eq!(files.iter().map(|f| f.file_name().to_string_lossy().into_owned()).collect::<Vec<_>>(), ["x.txt"]);
+        let (alone, none) = read_folder(dir.path(), false, &|| false).unwrap().unwrap();
+        assert_eq!((alone, none.len()), (folders, 0));
     }
 }

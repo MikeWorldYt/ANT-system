@@ -1,7 +1,7 @@
 use std::fs;
 
 use super::*;
-use crate::infra::scan::list_subdirs;
+use crate::infra::scan::visible_folders;
 use crate::test_support::{rel, storage, yaml, TempDir};
 use crate::services::tree::tree_store::get_node;
 
@@ -103,7 +103,7 @@ fn worknodes_are_renamed_to_the_format_and_get_their_info_json() {
     );
     tidy(dir.path()).unwrap();
     let parent = dir.path().join("100.ACADEMIC");
-    let names = list_subdirs(&parent).unwrap();
+    let names = visible_folders(&parent).unwrap();
     assert!(names.contains(&"PJ.111_Presentation".to_string()));
     assert!(names.contains(&"PR.010_My-project".to_string()));
     assert!(names.contains(&"PJ.150_My-project".to_string()));

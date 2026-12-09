@@ -436,6 +436,15 @@ fn a_cancelled_stream_sends_nothing_and_has_no_moves() {
 }
 
 #[test]
+fn a_cancel_during_the_folder_read_stops_before_the_sort() {
+    let (dir, data) = fixture();
+    let asked = std::cell::Cell::new(0);
+    let mut sent = 0;
+    assert!(stream_children(dir.path(), &data, &[], || { asked.set(asked.get() + 1); true }, |c| Ok(sent += c.len())).unwrap().is_none());
+    assert_eq!((asked.get(), sent), (1, 0), "the read asks once and stops; the chunks never ask");
+}
+
+#[test]
 fn a_folder_offers_a_chevron_only_when_it_holds_a_listed_subfolder() {
     let dir = storage(
         "has-folders",

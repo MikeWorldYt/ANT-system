@@ -11,7 +11,7 @@ use crate::domain::names::{editable_part, is_legacy_support, support_kind};
 use crate::domain::tree_types::child_entries;
 use crate::infra::fs_safe::{dir_entries, io_err, join_rel, validate_component, Journal, StorageLock};
 use crate::infra::naming::free_name;
-use crate::infra::scan::list_subdirs;
+use crate::infra::scan::visible_folders;
 use crate::services::index::review_folders::{collect, is_review, kept_review};
 use crate::services::mutations::{child_rel, finish, load_synced_at, locate, persist, scope, split, subtrees, sync_branch_drift, Mutation};
 use crate::services::tree::depth;
@@ -38,7 +38,7 @@ pub fn extra_reviews(root: &Path) -> R<Vec<ExtraReview>> {
         if !dir.is_dir() {
             continue;
         }
-        let names = list_subdirs(&dir)?;
+        let names = visible_folders(&dir)?;
         let Some(keep) = kept_review(&names, editable_part(owner.last().map_or("", String::as_str))) else { continue };
         for name in names.iter().filter(|name| **name != keep && is_legacy_review(&data, &owner, name)) {
             found.push(ExtraReview { rel_parts: child_rel(&owner, name), name: name.clone(), keep: keep.clone() });

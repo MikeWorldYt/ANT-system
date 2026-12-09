@@ -9,7 +9,7 @@ use crate::domain::error::{FmError, R};
 use crate::domain::names::{editable_part, is_legacy_support, next_available_id};
 use crate::domain::tree_types::type_base;
 use crate::infra::fs_safe::{join_rel, validate_component, Journal, StorageLock};
-use crate::infra::scan::list_subdirs;
+use crate::infra::scan::visible_folders;
 use crate::services::mutations::{child_rel, ensure_free, finish, load_synced_at, locate, parent_of, persist, scope, split, subtrees, Mutation};
 use crate::services::tree::tree_store::{get_node, get_node_mut, rename_key};
 
@@ -28,7 +28,7 @@ pub fn apply_support_upgrade(root: &Path, rel: &[String]) -> R<Mutation> {
         return Err(FmError::GhostNotAllowed { op: "upgrade".to_string() });
     }
     let parent_abs = join_rel(root, parent);
-    let mut taken = list_subdirs(&parent_abs)?;
+    let mut taken = visible_folders(&parent_abs)?;
     let yaml_names: Vec<String> = get_node(&data, parent).map(|n| n.keys().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
     taken.extend(yaml_names.iter().cloned());
     let editable = editable_part(old_name);

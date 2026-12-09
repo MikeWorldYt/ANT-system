@@ -7,7 +7,7 @@ use serde_yaml::{Mapping, Value};
 use crate::domain::config::REVIEW_PREFIX;
 use crate::domain::names::{editable_part, is_legacy_support, support_kind};
 
-use crate::infra::scan::{list_subdirs, resolves_to_dir};
+use crate::infra::scan::{visible_folders, resolves_to_dir};
 use crate::domain::tree_types::{child_entries, type_base};
 use crate::domain::error::R;
 use crate::infra::fs_safe::{io_err, join_rel, StorageLock};
@@ -69,7 +69,7 @@ pub(crate) fn kept_review(names: &[String], editable: &str) -> Option<String> {
 
 // A review folder left under the node's old name after an outside rename is the node's review, so it takes the node's name and keeps its prefix style.
 fn review_name(data: &mut Mapping, owner: &[String], dir: &Path, editable: &str) -> R<(String, bool)> {
-    let names = list_subdirs(dir)?;
+    let names = visible_folders(dir)?;
     if let Some(kept) = kept_review(&names, editable) {
         return Ok((kept, false));
     }

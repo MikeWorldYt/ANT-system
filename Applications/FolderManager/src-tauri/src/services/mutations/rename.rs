@@ -5,7 +5,7 @@ use serde_yaml::{Mapping, Value};
 
 use super::{child_rel, editable_target, ensure_free, finish, load_synced_at, persist, scope, split, subtrees, Mutation};
 use crate::domain::names::{compose_name, editable_part, is_legacy_support, name_parts, sanitize_train_case, sanitize_upper};
-use crate::infra::scan::list_subdirs;
+use crate::infra::scan::visible_folders;
 use crate::domain::tree_types::type_base;
 use crate::domain::config::{MEDIA_NODES, SUPPORT_NODES};
 use crate::domain::error::{FmError, R};
@@ -71,7 +71,7 @@ pub(super) fn cascade_linked(
     if old_ed == new_ed {
         return Vec::new();
     }
-    let existing = match list_subdirs(node_abs) {
+    let existing = match visible_folders(node_abs) {
         Ok(names) => names,
         Err(e) => return vec![format!("Linked folders not renamed: {e}")],
     };
