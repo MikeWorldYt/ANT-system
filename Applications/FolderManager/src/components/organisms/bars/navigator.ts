@@ -32,19 +32,29 @@ export function createNavigator(shownFolder: () => TreeNode | null | undefined):
   let restoring = 0;
 
   // History is per folder: moving among the children of one folder updates its entry instead of adding one.
+  const here = (): Place => {
+    const open = shownFolder();
+    return { ...currentPlace(), shown: open === undefined ? undefined : open && keyOf(open.relParts) };
+  };
+  // Entering the selected folder keeps the selection, so the folder on screen tells the two entries apart.
+  const folderAt = (p: Place): string | null => (p.key === null || p.shown === undefined ? folderOf(p) : `${p.virtual ?? ""}|${p.shown ?? ""}`);
+
   function record(): void {
-    const place = currentPlace();
+    const place = here();
     const current = history[at];
-    if (restoring > 0 || (place.key === null && place.virtual === null) || (current && samePlace(current, place))) return;
+    if (restoring > 0 || (place.key === null && place.virtual === null) || (current && samePlace(current, place) && current.shown === place.shown)) return;
     history.splice(at + 1);
-    const folder = folderOf(place);
-    if (current && folder !== null && folder === folderOf(current)) history[at] = place;
+    const folder = folderAt(place);
+    if (current && folder !== null && folder === folderAt(current)) history[at] = place;
     else history.push(place);
     at = history.length - 1;
   }
 
   async function restore(place: Place | undefined): Promise<void> {
     restoring++;
+    // The folder views read the folder from the selection unless told; only a folder that holds or is the selection can be shown.
+    const parent = place?.key?.split("/").slice(0, -1).join("/") || null;
+    if (place?.shown !== undefined && place.key !== null && (place.shown === place.key || place.shown === parent)) state.showing = place.shown;
     try {
       await (place ? goToPlace(place) : Promise.resolve(select(null)));
     } finally {
@@ -70,7 +80,7 @@ export function createNavigator(shownFolder: () => TreeNode | null | undefined):
       await restore(history[at]).catch((e: unknown) => reportError("error", e));
     }
     // A place may come back changed (a favorite removed meanwhile), so the entry takes what was reached.
-    if (history[at]) history[at] = currentPlace();
+    if (history[at]) history[at] = here();
     render();
   }
 
@@ -130,9 +140,10 @@ export function createNavigator(shownFolder: () => TreeNode | null | undefined):
   new ResizeObserver(() => placeOther()).observe(element);
 
   function otherCrumbs(): (Node | string)[] {
-    const parked = currentSplit()?.other;
+    const split = currentSplit();
+    const parked = split?.other;
     const parts = parked?.selectedKey?.split("/") ?? [];
-    const shown = findNode(parts)?.file ? parts.slice(0, -1) : parts;
+    const shown = split?.shown !== undefined ? (split.shown?.split("/") ?? []) : findNode(parts)?.file ? parts.slice(0, -1) : parts;
     const labels = parked?.virtual ? [parked.virtual.toUpperCase(), ...(parked.via === null ? [] : shown.slice(parked.via.split("/").length - 1))] : shown;
     const sep = () => el("span", { class: "crumb-sep", "aria-hidden": "true" }, guiIcon("separator"));
     return [el("span", { class: "crumb crumb-root" }, rootName(state.tree?.root)), ...labels.flatMap((label, i) => [sep(), el("span", { class: i === labels.length - 1 ? "crumb current" : "crumb" }, label)])];

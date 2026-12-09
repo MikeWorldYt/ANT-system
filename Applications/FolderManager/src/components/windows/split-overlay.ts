@@ -116,8 +116,8 @@ export function createSplitOverlay(panes: HTMLElement, left: HTMLElement, right:
           h.list.querySelector<HTMLElement>("button")?.focus();
         }
       } else {
-        const { key, virtual } = paneLocation(h.onRight);
-        const label = labelOf({ virtual, via: null, key }, h.onRight === split.right ? state.shownNow : undefined);
+        const { key, virtual, shown } = paneLocation(h.onRight);
+        const label = labelOf({ virtual, via: null, key }, shown);
         h.name.textContent = label;
         h.chip.title = label;
       }

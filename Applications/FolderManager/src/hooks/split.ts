@@ -3,7 +3,7 @@ import { el } from "../components/dom";
 import { reportError } from "../components/organisms/bars/status-line";
 import { listChildren } from "../services/ipc/api";
 import type { Place } from "../services/store/place";
-import { findNode, isVirtualShown, notify, state, type VirtualId } from "../services/store/state";
+import { findNode, isVirtualShown, keyOf, notify, state, type VirtualId } from "../services/store/state";
 import { virtualKeys } from "../services/store/virtual";
 import type { ViewSwitcher } from "./view-switch";
 import type { TabNavigator, Trail } from "./tabs";
@@ -19,6 +19,10 @@ export interface Split {
   ratio: number;
   // The parked pane has no place yet and shows the picker; the focused pane is never the empty one.
   empty: boolean;
+  // The parked pane's folder on screen, read while its state is in the store.
+  shown?: string | null;
+  // A folder its view must show on its next paint, as a new pane's view would read the folder from the selection.
+  showing?: string | null;
 }
 
 export interface SavedSplit {
@@ -29,6 +33,7 @@ export interface SavedSplit {
   right: boolean;
   ratio: number;
   empty?: boolean;
+  shown?: string | null;
 }
 
 interface Pane {
@@ -54,6 +59,11 @@ const KEY_STEP = 5;
 const divider = el("div", { class: "pane-divider", role: "separator", "aria-orientation": "vertical", "aria-label": "Resize split", tabindex: "0" });
 
 const focusedPane = () => (split?.right ? right : left);
+// Only valid for the pane whose state is in the store, as a folder view reads the selection from there.
+const paneShown = (pane: Pane | null): string | null | undefined => {
+  const open = pane?.views.current().openFolder?.();
+  return open === undefined ? undefined : open && keyOf(open.relParts);
+};
 const otherPane = () => (split?.right ? left : right);
 
 function setRatio(value: number): void {
@@ -121,9 +131,9 @@ export const currentSplit = () => split;
 export const paneOn = (onRight: boolean): Pane | null => (onRight ? (split ? right : null) : left);
 
 // Where a pane stands: the store holds the focused one, the split keeps the other parked.
-export function paneLocation(onRight: boolean): { key: string | null; virtual: VirtualId | null } {
-  const here = !split || split.right === onRight ? state : split.other;
-  return { key: here.selectedKey, virtual: here.virtual };
+export function paneLocation(onRight: boolean): { key: string | null; virtual: VirtualId | null; shown: string | null | undefined } {
+  if (!split || split.right === onRight) return { key: state.selectedKey, virtual: state.virtual, shown: state.shownNow };
+  return { key: split.other.selectedKey, virtual: split.other.virtual, shown: split.shown };
 }
 export const isRenderingOther = () => renderingOther;
 
@@ -151,15 +161,16 @@ async function loadRestored(next: Split | null): Promise<void> {
 // A search and the board do not outlive the session as half of a tab.
 const lasting = (id: VirtualId | null | undefined): VirtualId | null => (id && id !== "search" && id !== "board" && isVirtualShown(id) ? id : null);
 
-export const savedSplit = (s: Split | null): SavedSplit | null => s && { key: s.other.selectedKey, virtual: s.other.virtual, via: s.other.via, view: s.view, right: s.right, ratio: s.ratio, empty: s.empty };
+export const savedSplit = (s: Split | null): SavedSplit | null => s && { key: s.other.selectedKey, virtual: s.other.virtual, via: s.other.via, view: s.view, right: s.right, ratio: s.ratio, empty: s.empty, shown: s.shown };
 
-export function parkedSplit({ key: savedKey, virtual: savedVirtual, via, view, right: onRight, ratio, empty }: SavedSplit): Split {
+export function parkedSplit({ key: savedKey, virtual: savedVirtual, via, view, right: onRight, ratio, empty, shown: savedShown }: SavedSplit): Split {
   const virtual = lasting(savedVirtual);
   // An entry hidden since takes its place with it.
   const key = savedVirtual && virtual === null ? null : savedKey;
   const parts = key?.split("/") ?? [];
   const expanded = new Set(parts.map((_, i) => parts.slice(0, i + 1).join("/")));
-  return { other: { selectedKey: key, selectedKeys: key === null ? [] : [key], expanded, virtual, virtualKeys: [], via: virtual === null ? null : (via ?? null), pasteKey: null, editing: null }, trail: { history: [], at: -1 }, view, right: onRight, ratio, empty: empty ?? false };
+  const shown = key === savedKey ? savedShown : undefined;
+  return { other: { selectedKey: key, selectedKeys: key === null ? [] : [key], expanded, virtual, virtualKeys: [], via: virtual === null ? null : (via ?? null), pasteKey: null, editing: null }, trail: { history: [], at: -1 }, view, right: onRight, ratio, empty: empty ?? false, shown, showing: shown };
 }
 
 // The parked pane may stand deeper than anything the focused pane loaded.
@@ -197,7 +208,8 @@ function createSplit(empty: boolean): void {
   if (split || !focusedPane()) return;
   const view = halfView(focusedPane()?.views.current().id ?? "");
   const other = empty ? parkedSplit({ key: null, view, right: false, ratio: 50 }).other : { ...read(), expanded: new Set(state.expanded), editing: null };
-  split = { other, trail: { history: [], at: -1 }, view, right: false, ratio: 50, empty };
+  const shown = empty ? undefined : paneShown(focusedPane());
+  split = { other, trail: { history: [], at: -1 }, view, right: false, ratio: 50, empty, shown, showing: shown };
   otherPane()?.views.switchTo(view);
   showPanes();
   notify();
@@ -208,9 +220,11 @@ export const openSplit = (): void => createSplit(true);
 export const openSplitOnCurrent = (): void => createSplit(false);
 
 // Puts a place in the empty half; the tab it came from is the caller's to remove.
-export function fillOther(place: Place, expanded: Set<string>, trail: Trail, view?: string): void {
+export function fillOther(place: Place, expanded: Set<string>, trail: Trail, view?: string, shown?: string | null): void {
   if (!split?.empty) return;
   const { key } = place;
+  split.shown = shown;
+  split.showing = shown;
   split.other = { selectedKey: key, selectedKeys: key === null ? [] : [key], expanded: new Set(expanded), virtual: place.virtual, virtualKeys: [], via: place.via, pasteKey: null, editing: null };
   split.trail = trail;
   split.view = halfView(view ?? split.view);
@@ -224,11 +238,15 @@ export function fillOther(place: Place, expanded: Set<string>, trail: Trail, vie
 export function focusPane(toRight: boolean): void {
   if (!split || !navigator || split.right === toRight || split.empty) return;
   const here = read();
+  const shown = paneShown(focusedPane());
   const trail = navigator.trail();
   const view = focusedPane()?.views.current().id ?? split.view;
   Object.assign(state, split.other);
+  if (split.showing !== undefined) state.showing = split.showing;
+  split.showing = undefined;
   navigator.setTrail(split.trail);
   split.other = { ...here, editing: null };
+  split.shown = shown;
   split.trail = trail;
   split.view = view;
   split.right = toRight;
@@ -258,11 +276,16 @@ export function closeHalf(onRight: boolean): void {
 export function renderOther(): void {
   if (!split || split.empty) return;
   const here = read();
+  const showing = state.showing;
   renderingOther = true;
   Object.assign(state, split.other);
+  if (split.showing !== undefined) state.showing = split.showing;
   try {
     otherPane()?.views.current().render();
   } finally {
+    split.shown = paneShown(otherPane());
+    split.showing = undefined;
+    state.showing = showing;
     split.other = read();
     Object.assign(state, here);
     renderingOther = false;
