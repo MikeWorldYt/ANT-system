@@ -1,5 +1,5 @@
 // User operations: call the backend, patch or replace the tree, report errors in the status line.
-import { noteDeleted, noteFileMoves, noteFolderMoves } from "./undo";
+import { noteDeleted, noteFileMoves, noteFolderMoves, noteNativeMoves } from "./undo";
 import * as api from "../services/ipc/api";
 import { showWarningsAgain } from "../services/store/prefs";
 import { choiceDialog, warningConfirmDialog } from "../components/organisms/dialogs/info-dialog/info-dialog";
@@ -25,7 +25,7 @@ import { saveReviewFilter } from "../services/store/review-list";
 import { outputOf } from "../services/store/node-info";
 import { goToPlace, toggleBoard } from "./virtual-nav";
 import { isDelivery, pickInside, todayStamp, type Delivery } from "./outputs";
-import { inSystem, isFmError } from "../services/ipc/types";
+import { inSystem, isFmError, systemName } from "../services/ipc/types";
 import { noFilesMessage, takesFiles } from "../services/store/system-folders";
 import { plural } from "../services/plural";
 import { localStamp } from "../services/stamp";
@@ -616,6 +616,31 @@ const pasteIntoNative = (target: string[]) =>
 
 // A native folder is not the storage, so refreshing it reads only the disk.
 export const refreshNative = (folder: string[]) => run(() => relistNative(folder));
+
+// Items of the storage or a native folder go into a native one; what another app drops arrives as paths and is copied.
+export async function placeInNative(target: string[], sources: string[][], paths: string[], copy: boolean): Promise<void> {
+  const nodes = sources.map((parts) => findNode(parts));
+  const tracked = copy ? [] : nodes.filter((n): n is TreeNode => n !== null && !n.file && n.inYaml);
+  // Outside the storage a folder keeps no status, tags or owner, and Ctrl+Z cannot bring those back.
+  if (tracked.length > 0 && !(await warningConfirmDialog("Move out of the storage?", [`${tracked.map((n) => `"${n.name}"`).join(", ")} will leave the storage for ${systemName(target)}, and its details in the storage are removed. Ctrl+Z cannot undo this.`], "Move", "danger"))) return;
+  const count = plural(sources.length + paths.length, "item");
+  const copied = copy || paths.length > 0;
+  await run(async () => {
+    const { placed, failures } = await api.placeInNative(target, sources, paths, copy);
+    if (!copied) {
+      noteNativeMoves(placed.flatMap((p) => {
+        const n = nodes[p.source];
+        return n && tracked.includes(n) ? [] : [{ now: [...target, p.name], path: p.path, parent: (sources[p.source] ?? []).slice(0, -1) }];
+      }));
+    }
+    const left = copied ? [] : sources.map((parts) => parts.slice(0, -1));
+    await relist([...new Map([target, ...left].map((parts) => [keyOf(parts), parts])).values()], true);
+    doneNotice = failures.length > 0 ? { level: "warning", text: failures.join(". ") } : { level: "info", text: `${copied ? "Copied" : "Moved"} ${plural(placed.length, "item")} to ${target.length > 1 ? target[target.length - 1] : systemName(target)}.` };
+  }, `${copied ? "Copying" : "Moving"} ${count} to ${systemName(target)}…`);
+  if (tracked.length === 0) return;
+  await refresh();
+  await forgetMoved(tracked.map((n) => n.relParts));
+}
 
 // The new folder is named by the user right away, so the edit starts once the operation lets go of the busy flag.
 export async function newNativeFolder(parent: string[]): Promise<void> {

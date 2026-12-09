@@ -6,7 +6,8 @@ import { applyMutation, mergeMutations, refresh } from "./ops";
 import { select, setBusy, state } from "../services/store/state";
 import { plural } from "../services/plural";
 import { readPref, savePref } from "../services/store/prefs";
-import type { Mutation, PlacedFile } from "../services/ipc/types";
+import { relist } from "./relist";
+import { inSystem, type Mutation, type PlacedFile } from "../services/ipc/types";
 
 interface FolderMove {
   now: string[];
@@ -19,7 +20,14 @@ interface FileMove {
   parent: string[];
 }
 
-type Action = { kind: "delete"; count: number } | { kind: "folders"; moves: FolderMove[] } | { kind: "files"; moves: FileMove[] } | { kind: "sort" };
+// A move into a native folder; the path brings it back into the storage, which knows no native paths.
+interface NativeMove {
+  now: string[];
+  path: string;
+  parent: string[];
+}
+
+type Action = { kind: "delete"; count: number } | { kind: "folders"; moves: FolderMove[] } | { kind: "files"; moves: FileMove[] } | { kind: "native"; moves: NativeMove[] } | { kind: "sort" };
 
 const MAX_ENTRIES = 20;
 const PREF = "fm.undo";
@@ -53,7 +61,7 @@ function load(root: string): Entry[] {
 }
 
 // Closing the app sends held deletions to the Recycle Bin and a later sort may run elsewhere, so only moves are kept.
-const save = (): void => savePref(`${PREF}:${loadedRoot ?? ""}`, JSON.stringify(history.filter((e) => e.kind === "folders" || e.kind === "files")));
+const save = (): void => savePref(`${PREF}:${loadedRoot ?? ""}`, JSON.stringify(history.filter((e) => e.kind === "folders" || e.kind === "files" || e.kind === "native")));
 
 function push(action: Action): void {
   sync();
@@ -66,6 +74,10 @@ export const noteSorted = (): void => push({ kind: "sort" });
 
 export function noteFolderMoves(moves: FolderMove[]): void {
   if (moves.length > 0) push({ kind: "folders", moves });
+}
+
+export function noteNativeMoves(moves: NativeMove[]): void {
+  if (moves.length > 0) push({ kind: "native", moves });
 }
 
 // Placement may number a name that was taken ("a (2).txt"), so each source is matched to the placed name it became.
@@ -110,6 +122,7 @@ export async function undoLast(): Promise<void> {
   setBusy(true);
   try {
     if (entry.kind === "folders") await undoFolderMoves(entry.moves);
+    else if (entry.kind === "native") await undoNativeMoves(entry.moves);
     else await undoFileMoves(entry.moves);
   } catch (e) {
     reportError("error", e, "Undo");
@@ -150,6 +163,32 @@ async function undoFolderMoves(moves: FolderMove[]): Promise<void> {
   if (done.some((m) => m.warnings.length > 0)) return;
   const first = moves[0];
   setStatus("info", moves.length === 1 && first ? `Moved "${first.name}" back to "${first.parent.at(-1) ?? ""}".` : `Moved ${plural(moves.length, "folder")} back.`);
+}
+
+async function undoNativeMoves(moves: NativeMove[]): Promise<void> {
+  const done: Mutation[] = [];
+  const failures: string[] = [];
+  let back = 0;
+  for (const move of moves) {
+    try {
+      if (inSystem(move.parent)) {
+        const { placed, failures: failed } = await api.placeInNative(move.parent, [move.now], [], false);
+        back += placed.length;
+        failures.push(...failed);
+      } else {
+        const { mutation, placed } = await api.dropFiles(move.parent, [move.path]);
+        done.push(mutation);
+        back += placed.length;
+      }
+    } catch (e) {
+      failures.push(api.describeError(e));
+    }
+  }
+  if (done.length > 0) await applyMutation(mergeMutations(done), null, false);
+  await relist([...moves.map((m) => m.now.slice(0, -1)), ...moves.map((m) => m.parent)].filter((p) => p.length > 0), true);
+  if (failures.length > 0) return setStatus("error", `Undo: ${failures.join(". ")}`);
+  if (done.some((m) => m.warnings.length > 0)) return;
+  setStatus("info", `Moved ${plural(back, "item")} back.`);
 }
 
 async function undoFileMoves(moves: FileMove[]): Promise<void> {

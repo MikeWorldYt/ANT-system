@@ -289,6 +289,9 @@ ${item.title}`;
       // The background is a drop target for the folder shown; a virtual list is no folder.
       if (listing) delete root.dataset.key;
       else root.dataset.key = folder ?? "";
+      const native = listing ? virtualRoot(listing.id) : null;
+      if (native) root.dataset.native = native;
+      else delete root.dataset.native;
       if (state.selectedKey !== null || state.virtual !== null) state.marked = null;
       if (sameManage(built)) return;
       const hadFocus = root.contains(document.activeElement);

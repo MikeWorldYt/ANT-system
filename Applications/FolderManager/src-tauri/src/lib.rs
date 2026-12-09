@@ -192,6 +192,7 @@ pub fn run() {
             commands::paste_into_downloads,
             commands::delete_downloads,
             commands::drop_into_downloads,
+            commands::place_in_native,
             commands::pin_dictionary_file,
             commands::rename_dictionary_entry,
             commands::check_batch_target,

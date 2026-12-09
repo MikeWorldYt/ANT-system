@@ -137,6 +137,8 @@ export function createColumnsView(): ViewMode {
     column.classList.toggle("review-list", listing?.id === "review" || (parentNode !== null && isReviewRoot(parentNode)));
     // The empty area of a column is a drop target for the folder it lists; "" is the storage root. A virtual list is no folder.
     if (!listing) column.dataset.key = parentNode ? keyOf(parentNode.relParts) : "";
+    const native = listing ? virtualRoot(listing.id) : null;
+    if (native) column.dataset.native = native;
     // Every level the database indexes has its edge marked, so where its scope ends shows.
     column.classList.toggle("db-edge", !listing && (parentNode?.relParts.length ?? 0) < state.depthLimit);
     column.addEventListener("contextmenu", (ev) => folderContextMenu(ev, parentNode, root));

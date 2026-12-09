@@ -168,6 +168,11 @@ export const renameDictionaryEntry = (folder: string[], entry: string, to: strin
 // Refuses a destination the run could not use, before anything is saved.
 export const checkBatchTarget = (folder: string[], target: string[], create: boolean) => call<void>("check_batch_target", { folder, target, create });
 export const dropIntoDownloads = (relParts: string[], paths: string[]) => call<string[]>("drop_into_downloads", { ...native(relParts), paths });
+export interface NativeOutcome {
+  placed: { source: number; name: string; path: string }[];
+  failures: string[];
+}
+export const placeInNative = (target: string[], sources: string[][], paths: string[], copy: boolean) => call<NativeOutcome>("place_in_native", { ...native(target), sources, paths, copy });
 export const deleteDownloads = async (targets: string[][]): Promise<void> => {
   for (const group of byRoot(targets)) await call<void>("delete_downloads", { root: group[0]?.[0], targets: group.map((t) => t.slice(1)) });
 };

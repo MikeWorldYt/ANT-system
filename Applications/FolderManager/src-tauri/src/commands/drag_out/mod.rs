@@ -19,10 +19,10 @@ use crate::platform::drag_out::{drag_folders, ALLOWED_EFFECTS, FILE_EFFECTS};
 use crate::services::tree::tree_node::is_reserved;
 use crate::services::tree::tree_store::{self, get_node};
 
-#[tauri::command]
-pub async fn start_drag_out(app: AppHandle, targets: Vec<Vec<String>>) -> R<u32> {
-    let (native, stored): (Vec<_>, Vec<_>) = targets.into_iter().partition(|t| split_root(t).is_some());
-    let mut paths = if stored.is_empty() {
+// The disk paths of what is leaving the storage or a native folder, each checked, in the order given, and the drop effects they allow.
+pub(super) async fn leaving(app: &AppHandle, targets: Vec<Vec<String>>) -> R<(Vec<PathBuf>, u32)> {
+    let (native, stored): (Vec<_>, Vec<_>) = targets.iter().cloned().partition(|t| split_root(t).is_some());
+    let stored_paths = if stored.is_empty() {
         Vec::new()
     } else {
         run_locked(app.clone(), move |root| {
@@ -31,10 +31,16 @@ pub async fn start_drag_out(app: AppHandle, targets: Vec<Vec<String>>) -> R<u32>
         })
         .await?
     };
-    let effects = if paths.iter().all(|p| p.is_file()) { FILE_EFFECTS } else { ALLOWED_EFFECTS };
-    for target in &native {
-        paths.push(native_plan(target, |root| base_of(&app, root))?);
-    }
+    let effects = if stored_paths.iter().all(|p| p.is_file()) { FILE_EFFECTS } else { ALLOWED_EFFECTS };
+    let native_paths = native.iter().map(|target| native_plan(target, |root| base_of(app, root))).collect::<R<Vec<PathBuf>>>()?;
+    let (mut stored_paths, mut native_paths) = (stored_paths.into_iter(), native_paths.into_iter());
+    let paths = targets.iter().filter_map(|t| if split_root(t).is_some() { native_paths.next() } else { stored_paths.next() }).collect();
+    Ok((paths, effects))
+}
+
+#[tauri::command]
+pub async fn start_drag_out(app: AppHandle, targets: Vec<Vec<String>>) -> R<u32> {
+    let (paths, effects) = leaving(&app, targets).await?;
     let logged = paths.clone();
     let (tx, rx) = mpsc::channel();
     app.run_on_main_thread(move || {
