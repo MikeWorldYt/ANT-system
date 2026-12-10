@@ -43,5 +43,9 @@ html.transfer-window, html.transfer-window body, html.transfer-window #app { bac
 .transfer-actions { display: flex; flex: none; gap: 6px; }
 .transfer-btn { min-height: 28px; padding: 0 12px; border: 1px solid rgba(47, 140, 255, 0.6); border-radius: var(--radius-sm); background: rgba(47, 140, 255, 0.18); color: inherit; font-size: 12px; cursor: pointer; }
 .transfer-btn.danger { border-color: rgba(255, 90, 90, 0.6); background: rgba(255, 90, 90, 0.15); }
+.transfer-btn:hover { background: rgba(47, 140, 255, 0.32); }
+.transfer-btn.danger:hover { background: rgba(255, 90, 90, 0.3); }
+.transfer-btn:active { background: rgba(47, 140, 255, 0.45); }
+.transfer-btn.danger:active { background: rgba(255, 90, 90, 0.45); }
 .transfer-btn:focus-visible, .transfer-icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .transfer-panel.finished .transfer-title { color: var(--accent); }
