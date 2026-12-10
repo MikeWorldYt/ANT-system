@@ -173,9 +173,9 @@ pub(super) fn call(server: &Server, name: &str, arguments: &Value) -> Result<R<V
             args::<NoArgs>(name, arguments)?;
             (|| {
                 let current = server.storage().and_then(|s| s.root()).ok();
-                let rows: Vec<Value> = known_list()?
+                let rows: Vec<Value> = known::with_current(known_list()?, current.as_deref())
                     .into_iter()
-                    .map(|p| json!({ "path": p, "name": rename::folder_name(&p), "exists": crate::infra::scan::find_root(&p).is_some(), "current": current.as_deref() == Some(p.as_path()) }))
+                    .map(|(p, on)| json!({ "path": p, "name": rename::folder_name(&p), "exists": crate::infra::scan::find_root(&p).is_some(), "current": on }))
                     .collect();
                 Ok(json!({ "storages": rows }))
             })()

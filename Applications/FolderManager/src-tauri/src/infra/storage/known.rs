@@ -8,8 +8,22 @@ use crate::infra::fs_safe::write_atomic_io;
 
 const FILE: &str = "storages.json";
 
-fn same(a: &Path, b: &Path) -> bool {
-    a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy())
+fn norm(p: &Path) -> String {
+    let text = p.to_string_lossy().replace('/', "\\");
+    let text = text.trim_end_matches('\\');
+    if cfg!(windows) { text.to_lowercase() } else { text.to_string() }
+}
+
+pub fn same(a: &Path, b: &Path) -> bool {
+    norm(a) == norm(b)
+}
+
+// The open Storage always shows, even when the list never recorded it.
+pub fn with_current(mut list: Vec<PathBuf>, current: Option<&Path>) -> Vec<(PathBuf, bool)> {
+    if let Some(c) = current.filter(|c| !list.iter().any(|p| same(p, c))) {
+        list.insert(0, c.to_path_buf());
+    }
+    list.into_iter().map(|p| { let on = current.is_some_and(|c| same(&p, c)); (p, on) }).collect()
 }
 
 pub fn file(data_dir: &Path) -> PathBuf {
@@ -77,6 +91,17 @@ mod tests {
         assert_eq!(read(&f), vec![PathBuf::from("c:\\a")]);
         fs::write(&f, "not json").unwrap();
         assert!(read(&f).is_empty());
+    }
+
+    #[test]
+    fn the_open_storage_is_merged_once_and_marked_current() {
+        let list = vec![PathBuf::from("C:\\A"), PathBuf::from("A:\\01_Files\\")];
+        let merged = with_current(list.clone(), Some(Path::new("a:/01_files")));
+        assert_eq!(merged, vec![(PathBuf::from("C:\\A"), false), (PathBuf::from("A:\\01_Files\\"), true)]);
+        let added = with_current(list.clone(), Some(Path::new("D:\\New")));
+        assert_eq!(added[0], (PathBuf::from("D:\\New"), true));
+        assert_eq!(added.len(), 3);
+        assert!(with_current(list, None).iter().all(|(_, on)| !on));
     }
 
     #[test]
