@@ -279,7 +279,8 @@ export function createGraphView(): ViewMode {
 
   const kidsShown = (n: TreeNode): TreeNode[] => {
     if (!state.expanded.has(keyOf(n.relParts))) return [];
-    return n.nodeType?.base === "NODE" ? nodesOf(n.children) : (n.children ?? []).filter((c) => !c.file && !isSupport(c));
+    // Outside the node structure a folder stands as its own branch only once opened; until then it is a row in the box with the files.
+    return n.nodeType?.base === "NODE" ? nodesOf(n.children) : (n.children ?? []).filter((c) => !c.file && !isSupport(c) && state.expanded.has(keyOf(c.relParts)));
   };
 
   // Outside the node structure every folder unfolds as cards, and its files share one box beside them.
@@ -290,8 +291,9 @@ export function createGraphView(): ViewMode {
       const own = (n.children ?? []).filter((c) => c.file);
       return !loading(n) && (own.length > 0 || folders === 0) ? [fileList({ ...n, children: own })] : [];
     }
-    const files = (n.children ?? []).filter((c) => c.file);
-    return files.length > 0 || folders === 0 ? [fileList({ ...n, children: files })] : [];
+    // Folders still closed share the box with the loose files; opening one moves it out to a branch.
+    const rows = (n.children ?? []).filter((c) => c.file || (!isSupport(c) && !state.expanded.has(keyOf(c.relParts))));
+    return rows.length > 0 || folders === 0 ? [fileList({ ...n, children: rows }, true)] : [];
   }
 
   // An open folder whose contents are still on their way keeps a box in their place, under the same key, so nothing blinks out and back.
@@ -301,7 +303,8 @@ export function createGraphView(): ViewMode {
   // Files a batch just delivered, lit as if selected while the replay shows them.
   let arrived = new Set<string>();
 
-  function fileList(n: TreeNode): HTMLElement {
+  // `unfold`: a click on a folder row also opens it, as a click on its card does.
+  function fileList(n: TreeNode, unfold = false): HTMLElement {
     const entries = sortedFiles(n);
     const key = keyOf(n.relParts);
     const view = boxView(key);
@@ -311,7 +314,10 @@ export function createGraphView(): ViewMode {
       // Ctrl adds or removes one file, Shift takes the run from the last pick, as in the other views.
       row.addEventListener("click", (ev) => {
         if (ev.ctrlKey || ev.shiftKey) clickSelect(c.relParts, entries.map((e) => keyOf(e.relParts)), { ctrl: ev.ctrlKey, shift: ev.shiftKey });
-        else select(c.relParts);
+        else {
+          select(c.relParts);
+          if (unfold && !c.file) fold(c);
+        }
       });
       row.addEventListener("dblclick", () => (!c.file && inSystem(c.relParts) ? void enterSystem(c.relParts) : void openFolder(c)));
       row.addEventListener("contextmenu", (ev) => nodeContextMenu(ev, c, root));
