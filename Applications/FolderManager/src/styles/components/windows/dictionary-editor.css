@@ -19,6 +19,7 @@
 .dict-issues { flex: none; max-height: 30%; margin: 0; padding: 0; list-style: none; overflow: auto; border-top: 1px solid var(--border); }
 .dict-issues:empty { display: none; }
 .dict-issue { display: block; width: 100%; padding: 4px 12px; border: 0; background: transparent; color: var(--text); font-size: var(--fs-label); text-align: left; cursor: pointer; }
-.dict-issue:hover, .dict-issue:focus-visible { background: var(--input-bg); outline: none; }
+.dict-issue:hover, .dict-issue:focus-visible { background: var(--input-bg); }
+.dict-issue:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .dict-issue.error { box-shadow: inset 3px 0 var(--delete-hover); }
 .dict-issue.warning { box-shadow: inset 3px 0 var(--st-review); }
