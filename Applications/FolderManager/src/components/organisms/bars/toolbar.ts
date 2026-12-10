@@ -52,7 +52,7 @@ export function createToolbar(views: ViewPicker): { navLead: HTMLElement[]; trai
   attachMenu(add, "Add", addItems);
 
   // ─────────♦ SORT AND VIEW ────────────────────────────────────────────────────
-  const sortLabel = el("span", {});
+  const sortLabel = el("span", { class: "sort-label" });
   const sortDir = guiIcon("up");
   sortDir.classList.add("sort-dir");
   const sortBtn = el("button", { type: "button", class: "view-picker sort-btn" }, sortLabel, sortDir);
@@ -118,6 +118,7 @@ export function createToolbar(views: ViewPicker): { navLead: HTMLElement[]; trai
       const mode = views.modes.find((m) => m.id === views.active())?.label ?? "";
       viewLabel.textContent = mode;
       viewBtn.setAttribute("aria-label", `View: ${mode}`);
+      viewBtn.title = `View: ${mode}`;
       viewBtn.replaceChildren(viewLabel, guiIcon(VIEW_ICONS[views.active()] ?? "layout"));
       modeButtons.forEach(([id, b]) => {
         b.setAttribute("aria-pressed", String(id === views.active()));
