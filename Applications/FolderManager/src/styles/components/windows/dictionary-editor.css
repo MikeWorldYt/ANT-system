@@ -12,7 +12,7 @@
 .dict-elapsed { font-variant-numeric: tabular-nums; }
 @keyframes dict-bar-run { from { background-position: -40% 0, 0 0; } to { background-position: 140% 0, 0 0; } }
 @media (prefers-reduced-motion: reduce) { .dict-bar { animation: none; background: var(--accent); opacity: 0.5; } }
-.dict-body { flex: 1; min-height: 0; display: flex; font: 10pt/1.6 Consolas, "Cascadia Mono", monospace; }
+.dict-body { flex: 1; min-height: 0; display: flex; font: var(--fs-body)/1.6 Consolas, "Cascadia Mono", monospace; }
 .dict-gutter { flex: none; min-width: 3.5em; padding: 8px 6px; overflow: hidden; text-align: right; color: var(--muted); border-right: 1px solid var(--border); user-select: none; }
 .dict-line { padding-right: 4px; border-radius: var(--radius-xs); }
 .dict-line.error { color: var(--text); background: var(--diff-del-bg); box-shadow: inset 3px 0 var(--delete-hover); }

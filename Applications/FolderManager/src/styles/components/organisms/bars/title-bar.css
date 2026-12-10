@@ -5,7 +5,7 @@
 .title-text { flex: 1; min-width: 0; font-size: var(--fs-label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .title-bar.inactive :is(.title-text, .caption-btn) { color: var(--muted); }
 .caption-buttons { flex: none; display: flex; align-self: stretch; }
-.caption-btn { width: 46px; padding: 0; border: 0; background: transparent; color: var(--text); font: 10px "Segoe MDL2 Assets"; cursor: default; }
+.caption-btn { width: 46px; padding: 0; border: 0; background: transparent; color: var(--text); font: var(--icon-xs) "Segoe MDL2 Assets"; cursor: default; }
 .caption-btn:hover { background: var(--state-hover); }
 .caption-btn:active { background: var(--state-press); }
 .caption-btn:focus-visible { outline-offset: -2px; }

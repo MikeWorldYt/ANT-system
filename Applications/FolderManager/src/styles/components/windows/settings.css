@@ -32,7 +32,7 @@ dialog.settings-window::backdrop { background: rgb(0 0 0 / 0.6); }
 .sw-combo-remove .gui-icon { width: 12px; height: 12px; }
 .sw-keys:hover, .sw-combo-remove:hover { color: var(--text); background: var(--highlight); }
 .sw-keys:focus-visible, .sw-combo-remove:focus-visible { outline: 2px solid var(--button); outline-offset: 0; }
-.sw-keys kbd { padding: 1px 6px; font: 9pt "Cascadia Mono", Consolas, monospace; color: var(--text); background: var(--field-bg); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: var(--radius-xs); }
+.sw-keys kbd { padding: 1px 6px; font: var(--fs-label) "Cascadia Mono", Consolas, monospace; color: var(--text); background: var(--field-bg); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: var(--radius-xs); }
 .sw-name { box-sizing: border-box; max-width: 220px; padding: 6px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--field-bg); border-radius: var(--radius-sm); }
 .sw-empty { padding: 40px 0; color: var(--muted); text-align: center; }
 .sw-rail { flex: 0 1 300px; min-width: 240px; }

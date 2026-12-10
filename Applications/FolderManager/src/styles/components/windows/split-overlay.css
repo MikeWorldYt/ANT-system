@@ -7,7 +7,7 @@
 /* The chip owns the pane's bottom-right corner, so the vertical scrollbar track stops above it. */
 .panes.split .tree-host::-webkit-scrollbar-track:vertical, .panes.split .tree-host > *::-webkit-scrollbar-track:vertical { margin-bottom: 28px; }
 .pane-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pane-chip-close { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 18px; height: 18px; padding: 0; border: 0; border-radius: var(--radius-xs); background: transparent; color: inherit; font: inherit; font-size: 15px; cursor: pointer; }
+.pane-chip-close { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 18px; height: 18px; padding: 0; border: 0; border-radius: var(--radius-xs); background: transparent; color: inherit; font: inherit; font-size: var(--fs-title); cursor: pointer; }
 .pane-chip-close:hover { background: var(--field-bg); color: var(--text); }
 .pane-chip-close:focus-visible, .pane-picker-item:focus-visible { outline: 2px solid var(--button); outline-offset: -2px; }
 .pane-picker { position: absolute; display: flex; box-sizing: border-box; padding: 16px 16px 40px; overflow: auto; border-radius: var(--radius-md); background: var(--tree-bg); pointer-events: auto; }
