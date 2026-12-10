@@ -2,7 +2,7 @@
 .icon-btn {
   display: inline-flex; align-items: center; justify-content: center; padding: 0;
   width: 36px; height: 36px; border: 0; border-radius: var(--radius-sm);
-  background: var(--input-bg); color: var(--accent); font-size: 14pt; cursor: pointer;
+  background: var(--input-bg); color: var(--accent); font-size: var(--icon-lg); cursor: pointer;
 }
 .icon-btn:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--state-hover); }
 .icon-btn:active:not(:disabled):not([aria-disabled="true"]) { background: var(--state-press); }
