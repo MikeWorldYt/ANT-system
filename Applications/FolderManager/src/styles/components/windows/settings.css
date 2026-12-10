@@ -28,7 +28,7 @@ dialog.settings-window::backdrop { background: rgb(0 0 0 / 0.6); }
 .sw-body h3 { margin: 22px 0 2px; font-size: var(--fs-label); font-weight: 600; color: var(--title); }
 .sw-combo { display: flex; align-items: center; }
 .sw-keys { display: flex; align-items: center; gap: 4px; padding: 4px 6px; font: inherit; color: var(--muted); background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
-.sw-combo-remove { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; color: var(--muted); background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
+.sw-combo-remove { display: grid; place-items: center; width: var(--ctl-xs); height: var(--ctl-xs); padding: 0; color: var(--muted); background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
 .sw-combo-remove .gui-icon { width: 12px; height: 12px; }
 .sw-keys:hover, .sw-combo-remove:hover { color: var(--text); background: var(--highlight); }
 .sw-keys:focus-visible, .sw-combo-remove:focus-visible { outline: 2px solid var(--button); outline-offset: 0; }

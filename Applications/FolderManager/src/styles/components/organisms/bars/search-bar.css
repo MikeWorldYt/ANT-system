@@ -1,6 +1,6 @@
 /* Search box of the navigation bar and its results list. */
 .search-box { position: relative; width: var(--panel-w); flex: none; transition: width 0.15s ease; }
-.search-box.collapsed { width: 32px; }
+.search-box.collapsed { width: var(--ctl-md); }
 .search-box.collapsed .search-field { gap: 0; padding: 2px 7px; cursor: pointer; }
 .search-box.collapsed .search-field:hover { background: var(--field-bg); }
 .search-box.collapsed .search-box.files-mode .search-field { border-color: var(--accent); }

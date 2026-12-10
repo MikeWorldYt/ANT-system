@@ -12,7 +12,7 @@
   position: fixed; top: 0; left: 0; z-index: 1000; display: inline-flex; gap: 2px; padding: 4px;
   background: var(--input-bg); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--elev-2);
 }
-.view-segment .icon-btn { width: 28px; height: 28px; background: transparent; }
+.view-segment .icon-btn { width: var(--ctl-sm); height: var(--ctl-sm); background: transparent; }
 .view-choices { display: flex; gap: 4px; }
 .view-segment .view-choice, .view-choices .view-choice { width: 58px; height: auto; flex-direction: column; gap: 3px; padding: 6px 2px; background: transparent; }
 .view-segment .view-choice[aria-pressed="true"], .view-choices .view-choice[aria-pressed="true"] { background: var(--highlight); color: var(--text); }

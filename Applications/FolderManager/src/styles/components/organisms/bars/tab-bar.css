@@ -49,6 +49,6 @@
 .tab-half { flex: 1; min-width: 0; }
 .tab-half-label { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .tab-half-label.on { color: var(--accent); }
-.tab-close { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 24px; height: 24px; margin-right: 2px; padding: 0; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
+.tab-close { display: inline-flex; align-items: center; justify-content: center; flex: none; width: var(--ctl-xs); height: var(--ctl-xs); margin-right: 2px; padding: 0; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
 .tab-close:hover { color: var(--text); background: var(--field-bg); }
 .tab-name:focus-visible, .tab-close:focus-visible { outline: 2px solid var(--button); outline-offset: -2px; }

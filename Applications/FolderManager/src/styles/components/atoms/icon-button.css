@@ -1,7 +1,7 @@
 /* Icon-only buttons; disabled ones stay focusable and only look greyed. */
 .icon-btn {
   display: inline-flex; align-items: center; justify-content: center; padding: 0;
-  width: 36px; height: 36px; border: 0; border-radius: var(--radius-sm);
+  width: var(--ctl-lg); height: var(--ctl-lg); border: 0; border-radius: var(--radius-sm);
   background: var(--input-bg); color: var(--accent); font-size: var(--icon-lg); cursor: pointer;
 }
 .icon-btn:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--state-hover); }

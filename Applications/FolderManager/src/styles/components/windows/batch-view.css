@@ -4,7 +4,7 @@
 .batch-bar-lead { display: flex; align-items: center; }
 .batch-bar-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; font-size: var(--fs-label); font-weight: 600; letter-spacing: 0.08em; color: inherit; }
 .batch-bar-end { display: flex; justify-content: flex-end; }
-.batch-bar .icon-btn { width: 28px; height: 28px; background: transparent; color: inherit; }
+.batch-bar .icon-btn { width: var(--ctl-sm); height: var(--ctl-sm); background: transparent; color: inherit; }
 .batch-bar .icon-btn:hover:not(:disabled):not([aria-disabled="true"]) { background: color-mix(in srgb, var(--on-accent) 18%, transparent); color: inherit; }
 .batch-bar .icon-btn:focus-visible, .batch-bar input:focus-visible { outline: 2px solid var(--on-accent); outline-offset: 1px; }
 .batch-scroll { flex: 1; min-height: 0; overflow: auto; }
