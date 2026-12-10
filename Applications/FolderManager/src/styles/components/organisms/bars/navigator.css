@@ -9,8 +9,8 @@
 }
 .breadcrumb.editing { position: relative; padding: 0; }
 .breadcrumb.editing .search-chip:first-child { margin-left: 8px; }
-.breadcrumb-other { color: var(--muted); font: inherit; text-align: left; cursor: pointer; opacity: 0.75; }
-.breadcrumb-other:hover, .breadcrumb-other:focus-visible { opacity: 1; }
+.breadcrumb-other { color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
+.breadcrumb-other:hover, .breadcrumb-other:focus-visible { color: var(--text); }
 .path-input { flex: 1; min-width: 0; padding: 5px 12px; border: 0; background: transparent; color: var(--text); font: inherit; outline: none; }
 .breadcrumb:has(.path-input:focus) { border-color: var(--button); box-shadow: 0 0 0 1px var(--button); }
 .path-input[aria-invalid="true"] { color: var(--delete-hover); }

@@ -19,7 +19,8 @@ dialog.settings-window::backdrop { background: rgb(0 0 0 / 0.6); }
 .sw-nav:hover { color: var(--text); background: var(--field-bg); }
 .sw-nav[aria-current="page"] { color: var(--text); background: var(--highlight); }
 .sw-nav .gui-icon { width: 16px; height: 16px; flex: none; }
-.sw-nav.dim { opacity: 0.35; }
+.sw-nav.dim { font-style: italic; }
+.sw-nav.dim .gui-icon { opacity: 0.6; }
 .sw-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .sw-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 24px 12px; border-bottom: 1px solid var(--border); }
 .sw-head h2 { margin: 0; font-size: var(--fs-headline); color: var(--title); }
