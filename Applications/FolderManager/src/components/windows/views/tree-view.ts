@@ -130,7 +130,7 @@ export function createTreeView(): ViewMode {
   // An opened folder with nothing in it gets a line under its row, so the row does not look unfinished.
   function emptyLegend(n: TreeNode, depth: number): HTMLElement[] {
     if (n.children?.length !== 0 || !state.expanded.has(keyOf(n.relParts))) return [];
-    const legend = el("div", { class: "tree-legend" }, "Empty");
+    const legend = el("div", { class: "tree-legend" }, "This folder is empty");
     legend.style.setProperty("--depth", String(depth + 1));
     return [legend];
   }

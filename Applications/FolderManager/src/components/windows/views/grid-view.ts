@@ -16,12 +16,13 @@ import { isListing, partialRows } from "../../../services/store/listing";
 import { isMainCategory } from "../../../services/store/node-info";
 import { openVirtual } from "../../../hooks/virtual-nav";
 import { isTail } from "../../../services/store/sort";
-import { entryType, openEntry, placeEntries, rootEntries, virtualEntries, type VirtualEntry } from "../../molecules/virtual-entry";
+import { emptyLine, entryType, openEntry, placeEntries, rootEntries, virtualEntries, type VirtualEntry } from "../../molecules/virtual-entry";
 import { markNodeItem, onItemClick, openOnDouble } from "../../molecules/node-item";
 import type { TreeNode } from "../../../services/ipc/types";
 import { openFolder } from "../../../hooks/path-actions";
 import { openTab, tabEntering, takeFreshTab } from "../../../hooks/tabs";
 import { isTemplatesHome, newTemplateItem } from "../../molecules/new-template-item";
+import { emptyFolder, emptyState, settleRole } from "../../molecules/empty-state";
 import type { ViewMode } from "./view-mode";
 import { requestFolderSizes } from "../../../hooks/folder-sizes";
 import { focusItem, isLanding, refocusSelection } from "../../../hooks/focus-return";
@@ -216,6 +217,8 @@ ${item.title}`;
   function onKey(ev: KeyboardEvent): void {
     // Modified arrows belong to the global shortcuts (Ctrl+Right, Alt+Down, Alt+Up).
     if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
+    // The empty-state button keeps its own Enter and Space.
+    if (ev.target instanceof Element && ev.target.closest(".empty-state")) return;
     const n = selectedNode();
     if (menuKey(ev, root, n, ".grid-item.selected")) return;
     // Entries sit between the folders, so the arrows walk the tiles in the order they are drawn.
@@ -295,17 +298,17 @@ ${item.title}`;
       const tabbable = entryTabbable ? undefined : (nodes.find((n) => keyOf(n.relParts) === state.selectedKey) ?? nodes[0]);
       const open = folderNode();
       const empty = nodes.length === 0 && open !== null && open.children !== null;
-      // A folder still being read shows the rows that arrived, closed by a quiet line instead of "Empty"; a quick one shows nothing until done.
+      // A folder still being read shows the rows that arrived, closed by a quiet line instead of its empty state; a quick one shows nothing until done.
       const loadingKey = listing ? virtualRoot(state.virtual) : folder;
       const busy = loadingKey !== null && isListing(loadingKey);
       const painted = loadingKey !== null && partialRows(loadingKey) !== undefined;
-      const legend = busy ? (painted ? "Loading…" : null) : listing && nodes.length === 0 ? listing.empty : empty ? "Empty" : null;
+      const legend = busy ? (painted ? emptyState("grid-legend", "Loading…") : null) : listing && nodes.length === 0 ? emptyState("grid-legend", emptyLine(listing)) : empty && open !== null ? emptyFolder("grid-legend", open) : null;
       root.setAttribute("aria-busy", String(busy));
       const columnKey = folder ?? virtualRoot(state.virtual) ?? (state.virtual === "search" ? SEARCH_SORT_KEY : "");
       if (columns) root.style.setProperty("--detail-cols", detailTemplate(columnKey));
       const header = [...(isManagedFolder(folder ?? "") ? [manageHeader("manage-bar")] : []), ...(columns ? [detailsHeader(columnKey)] : [])];
       const creator = !listing && isTemplatesHome(open) ? [newTemplateItem(open, "grid-item", "option")] : [];
-      const legendLine = legend && creator.length === 0 ? [el("p", { class: "grid-legend" }, legend)] : [];
+      const legendLine = legend && creator.length === 0 ? [legend] : [];
       // Rebuilding empties the list for a moment, which would drop the scroll back to the top.
       const keepScroll = moved ? 0 : root.scrollTop;
       shownFolder = place;
@@ -338,6 +341,7 @@ ${item.title}`;
         root.replaceChildren(...header, ...creator, ...placed, ...legendLine);
         root.scrollTop = keepScroll;
       }
+      settleRole(root);
       // Each newly opened place slides in, folders and files alike; a repaint during the slide resumes it.
       const fresh = state.tree !== null && takeFreshTab();
       if (state.tree !== null && (fresh || moved) && tabEntering()) {

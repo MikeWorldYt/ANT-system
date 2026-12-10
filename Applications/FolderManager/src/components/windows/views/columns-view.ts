@@ -18,7 +18,7 @@ import { reviewFilter, reviewGroup } from "../../../services/store/review-list";
 import { virtualNodes } from "../../../services/store/virtual";
 import { isListing, partialRows } from "../../../services/store/listing";
 import { openVirtual } from "../../../hooks/virtual-nav";
-import { entryBeside, headEntry, leadEntries, openEntry, placeEntries, virtualEntries } from "../../molecules/virtual-entry";
+import { emptyLine, entryBeside, headEntry, leadEntries, openEntry, placeEntries, virtualEntries, type VirtualEntry } from "../../molecules/virtual-entry";
 import { markNodeItem, onItemClick, openOnDouble } from "../../molecules/node-item";
 import type { TreeNode } from "../../../services/ipc/types";
 import { openFolder } from "../../../hooks/path-actions";
@@ -26,6 +26,7 @@ import { focusItem } from "../../../hooks/focus-return";
 import type { ViewMode } from "./view-mode";
 import { createGridWindow, type GridWindow, type Layout } from "./grid-window";
 import { isTemplatesHome, newTemplateItem } from "../../molecules/new-template-item";
+import { emptyFolder, emptyState, settleRole } from "../../molecules/empty-state";
 import { beginEntry, enterFromRight, entering } from "../../../services/motion";
 import { tabEntering, takeFreshTab } from "../../../hooks/tabs";
 
@@ -46,11 +47,14 @@ interface Painting {
   tab: number;
 }
 
-// Why an empty column is empty: a filter hides the review list, or the folder has no content.
-function emptyLegend(parent: TreeNode | null): string | null {
+const FILTERED = "Every review folder is hidden by a filter";
+
+// Why an empty column is empty: a filter hides the review list, the list has nothing yet, or the folder has no content.
+function emptyLegend(listing: VirtualEntry | null, parent: TreeNode | null): HTMLElement | null {
+  if (listing) return emptyState("column-legend", listing.id === "review" && reviewFilter().hidden.length > 0 ? FILTERED : emptyLine(listing));
   if (parent === null) return null;
-  if (isReviewRoot(parent)) return hiddenCategories(parent).length > 0 ? "No active filters" : null;
-  return "Empty";
+  if (isReviewRoot(parent)) return hiddenCategories(parent).length > 0 ? emptyState("column-legend", FILTERED) : null;
+  return emptyFolder("column-legend", parent);
 }
 
 export function createColumnsView(): ViewMode {
@@ -156,7 +160,7 @@ export function createColumnsView(): ViewMode {
     const reading = readingKey !== null && isListing(readingKey);
     const painted = readingKey !== null && partialRows(readingKey) !== undefined;
     if (reading) column.setAttribute("aria-busy", "true");
-    const legend = reading ? (painted ? "Loading…" : null) : nodes.length === 0 ? (listing?.id === "review" && reviewFilter().hidden.length > 0 ? "No active filters" : (listing?.empty ?? emptyLegend(parentNode))) : null;
+    const legend = reading ? (painted ? emptyState("column-legend", "Loading…") : null) : nodes.length === 0 ? emptyLegend(listing, parentNode) : null;
     const siblings = nodes.map((n) => keyOf(n.relParts));
     const creator = !listing && isTemplatesHome(parentNode) ? newTemplateItem(parentNode, "col-item", "option") : null;
     const windowed = index > 0 && !creator && nodes.length >= WINDOW_ROWS;
@@ -179,7 +183,7 @@ export function createColumnsView(): ViewMode {
       return groupStart || tailStart ? [{ key: null, build: () => el("div", { class: "col-sep", role: "separator" }) }, item] : [item];
     });
     const head = [...(listing ? [] : [columnSortToggle(column.dataset.key ?? "")]), ...(managed ? [manageHeader("col-item")] : []), ...(creator ? [creator] : [])];
-    const tail = legend && !creator ? [el("p", { class: "column-legend" }, legend)] : [];
+    const tail = legend && !creator ? [legend] : [];
     if (windowed) {
       // Focusable from code, so the keys still work while the roving row is scrolled out and unbuilt.
       column.tabIndex = -1;
@@ -189,6 +193,7 @@ export function createColumnsView(): ViewMode {
     }
     const rows = lines.map((l) => l.build());
     column.append(...head, ...(index === 0 ? placeEntries(virtualEntries("col-item", "option", { tabbable: state.selectedKey === null, marker: "chevron" }), rows, sepCut(rows)) : rows), ...tail);
+    settleRole(column);
     return column;
   }
 
@@ -229,6 +234,8 @@ export function createColumnsView(): ViewMode {
     if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
     // A focused hide box keeps its own Space.
     if (ev.target instanceof HTMLInputElement) return;
+    // The empty-state button keeps its own Enter and Space.
+    if (ev.target instanceof Element && ev.target.closest(".empty-state")) return;
     const n = selectedNode();
     if (menuKey(ev, root, n, ".col-item.selected")) return;
     const cols = buildColumns(openKey, held);

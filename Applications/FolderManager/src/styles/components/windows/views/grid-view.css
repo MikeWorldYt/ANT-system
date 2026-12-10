@@ -1,5 +1,5 @@
 /* Grid view tiles, their art and the marks laid over it. */
-.grid-legend { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: var(--fs-label); text-align: center; }
+.grid-legend { grid-column: 1 / -1; margin: 0; }
 .grid-art .thumb { width: 56px; height: 56px; object-fit: cover; border-radius: var(--radius-sm); }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); align-content: start; gap: 8px; height: 100%; overflow-y: auto; padding: 12px; }
 .grid-item { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 4px; border-radius: var(--radius-sm); cursor: default; user-select: none; }

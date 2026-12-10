@@ -26,6 +26,7 @@
 .board-facts dt { color: var(--muted); }
 .board-facts dd { margin: 0; overflow-wrap: anywhere; }
 .board-explorer { align-self: flex-start; }
+.board-none { flex: none; padding: 12px 12px 0; }
 .board-empty { padding: 8px 2px; color: var(--muted); font-size: var(--fs-label); text-align: center; }
 .board-slot { height: 3px; flex: none; background: var(--accent); border-radius: var(--radius-xs); }
 .board-col-sort.active { color: var(--accent); }

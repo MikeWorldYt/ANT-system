@@ -4,6 +4,7 @@ import { guiIcon, type GuiIcon } from "../atoms/gui-icons";
 import { fromToggle, nodeToggle } from "../atoms/node-toggle";
 import { openVirtual } from "../../hooks/virtual-nav";
 import { isVirtualShown, state, virtualRoot, type VirtualId } from "../../services/store/state";
+import { currentSearch } from "../../services/store/advanced-search";
 
 export interface VirtualEntry {
   id: VirtualId;
@@ -52,6 +53,13 @@ export const entryBeside = (from: VirtualEntry | undefined, step: 1 | -1): Virtu
 export const shownEntry = (): VirtualEntry | null => VIRTUAL_ENTRIES.find((e) => e.id === (state.marked ?? state.virtual) && e.id !== "board" && e.id !== "search") ?? null;
 
 export const openEntry = (): VirtualEntry | null => VIRTUAL_ENTRIES.find((e) => e.id === state.virtual) ?? null;
+
+// A search with no rows has three causes, so it says which: nothing typed, still running, or no hit.
+export function emptyLine(entry: VirtualEntry): string {
+  if (entry.id !== "search") return entry.empty;
+  const { term, running } = currentSearch();
+  return !term ? "Type a term to search" : running ? "Searching…" : `No results for “${term}”`;
+}
 
 interface EntryOptions {
   tabbable?: boolean;
