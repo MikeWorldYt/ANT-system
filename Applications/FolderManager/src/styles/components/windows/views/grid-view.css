@@ -55,15 +55,15 @@
 .details-head .detail-cell { position: relative; overflow: visible; }
 .detail-grip { position: absolute; top: -4px; bottom: -4px; right: -8px; width: 8px; cursor: col-resize; touch-action: none; z-index: 1; }
 .detail-grip::after { content: ""; position: absolute; left: 50%; top: 2px; bottom: 2px; width: 1px; background: var(--border); }
-.detail-grip:hover::after { width: 2px; background: var(--tab-outline); }
+.detail-grip:is(:hover, :focus-visible)::after { width: 2px; background: var(--tab-outline); }
 .details-head .dragging { opacity: 0.6; background: var(--state-hover); }
 .details-head .drop-before { box-shadow: inset 2px 0 0 var(--button); }
 .details-head .drop-after { box-shadow: inset -2px 0 0 var(--button); }
 .grid > .details-head, .batch-scroll > .details-head { position: sticky; top: -12px; z-index: 1; display: flex; gap: 8px; padding: 4px 8px; background: var(--tree-bg); border-bottom: 1px solid var(--border); }
 .grid .details-head .detail-cell, .batch-scroll .details-head .detail-cell { color: var(--muted); font-weight: 600; }
-.detail-sort { padding: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
-.detail-sort.detail-size { text-align: right; }
-.detail-sort:hover, .detail-sort[aria-pressed="true"] { color: var(--text); }
+.detail-sort { display: block; width: 100%; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.detail-size .detail-sort { text-align: right; }
+.detail-sort:hover, :is([aria-sort="ascending"], [aria-sort="descending"]) > .detail-sort { color: var(--text); }
 .detail-sort:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .grid-item .tile-hint { margin-top: -4px; color: var(--muted); font-size: var(--fs-caption); text-align: center; }
 .batch-scroll > .details-head { padding-left: 34px; }
