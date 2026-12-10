@@ -170,13 +170,15 @@ fn apply(root: &Path, a: &ApplyArgs) -> R<ApplyOutcome> {
 // The same build as the editor's button; with no editor to review it in, the answer is written as the editor would save it.
 fn build(root: &Path, folder: &[String]) -> R<String> {
     let work = dictionary_ai::work_dir(folder, in_downloads(folder).is_some());
-    match in_downloads(folder) {
-        Some(sub) => dictionary_ai::build(&downloads::path_of(&downloads::system_base()?, sub)?, &work, "Downloads", &automations::downloads::read_text()?),
+    let never = || false;
+    let built = match in_downloads(folder) {
+        Some(sub) => dictionary_ai::build(&downloads::path_of(&downloads::system_base()?, sub)?, &work, "Downloads", &automations::downloads::read_text()?, &never),
         None => {
             let current = automations::dictionary::read_text(root, folder)?;
-            dictionary_ai::build(&dictionary_ai::review_dir(root, folder)?, &work, folder.last().map_or("the storage", String::as_str), &current)
+            dictionary_ai::build(&dictionary_ai::review_dir(root, folder)?, &work, folder.last().map_or("the storage", String::as_str), &current, &never)
         }
-    }
+    };
+    built?.ok_or_else(|| crate::domain::error::internal("The dictionary build was cancelled"))
 }
 
 fn save(root: &Path, folder: &[String], text: &str) -> R<()> {

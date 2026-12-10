@@ -284,7 +284,9 @@ export const removeSupportNode = (relParts: string[], name: string) => call<Muta
 export const readDictionary = (folder: string[]) => call<string>("read_dictionary", { folder });
 export const checkDictionary = (text: string) => call<DictionaryIssue[]>("check_dictionary", { text });
 export const saveDictionary = (folder: string[], text: string) => call<DictionaryIssue[]>("save_dictionary", { folder, text });
-export const buildDictionaryAi = (folder: string[], text: string) => call<string>("build_dictionary_ai", { folder, text });
+// Resolves null when the build was cancelled.
+export const buildDictionaryAi = (folder: string[], text: string) => call<string | null>("build_dictionary_ai", { folder, text });
+export const cancelDictionaryBuild = (folder: string[]) => call<boolean>("cancel_dictionary_build", { folder });
 export const applyAutomations = (folder: string[], rows: PlannedFile[]) => call<ApplyOutcome>("apply_automations", { folder, rows });
 export const renameFile = (relParts: string[], newName: string) => call<Mutation>("rename_file", { relParts, newName });
 export const deleteFile = (relParts: string[]) => call<Mutation>("delete_file", { relParts });

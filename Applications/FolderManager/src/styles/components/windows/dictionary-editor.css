@@ -6,6 +6,12 @@
 .dict-build[aria-busy="true"] { color: var(--accent); cursor: progress; }
 .dict-build[aria-busy="true"] .gui-icon { animation: automation-build-busy 1.2s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .dict-build[aria-busy="true"] .gui-icon { animation: none; } }
+.dict-progress { flex: none; display: flex; align-items: center; gap: 8px; padding: 4px 12px; border-bottom: 1px solid var(--border); font-size: var(--fs-label); color: var(--muted); }
+.dict-progress[hidden] { display: none; }
+.dict-bar { flex: 1; height: 4px; border-radius: var(--radius-xs); background: linear-gradient(90deg, transparent, var(--accent), transparent) 0 0 / 40% 100% no-repeat, var(--border); animation: dict-bar-run 1.4s linear infinite; }
+.dict-elapsed { font-variant-numeric: tabular-nums; }
+@keyframes dict-bar-run { from { background-position: -40% 0, 0 0; } to { background-position: 140% 0, 0 0; } }
+@media (prefers-reduced-motion: reduce) { .dict-bar { animation: none; background: var(--accent); opacity: 0.5; } }
 .dict-body { flex: 1; min-height: 0; display: flex; font: 10pt/1.6 Consolas, "Cascadia Mono", monospace; }
 .dict-gutter { flex: none; min-width: 3.5em; padding: 8px 6px; overflow: hidden; text-align: right; color: var(--muted); border-right: 1px solid var(--border); user-select: none; }
 .dict-line { padding-right: 4px; border-radius: var(--radius-xs); }

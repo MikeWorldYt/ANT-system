@@ -2,7 +2,7 @@
 use std::fs;
 use std::io::{Read, Write};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -53,25 +53,25 @@ fn remove(file: &Path) {
 }
 
 // Run in `cwd`, the temp folder holding the scan, so the client reads no project of the user's and its Read stays beside the scan.
-pub(super) fn ask(runner: Runner, cli: &Path, cwd: &Path, prompt: String) -> R<String> {
+pub(super) fn ask(runner: Runner, cli: &Path, cwd: &Path, prompt: String, cancelled: &dyn Fn() -> bool) -> R<Option<String>> {
     let (answer, prompt_file) = (cwd.join(ANSWER_FILE), cwd.join(PROMPT_FILE));
     remove(&answer);
     if runner.prompt_in_file() {
         write_atomic(&prompt_file, prompt.as_bytes())?;
     }
-    let result = run(runner, cli, cwd, &answer, prompt);
+    let result = run(runner, cli, cwd, &answer, prompt, cancelled);
     if runner.prompt_in_file() {
         remove(&prompt_file);
     }
     let text = match result {
-        Ok(stdout) if runner.answer_in_file() => match fs::read_to_string(&answer) {
-            Ok(last) if !last.trim().is_empty() => Ok(last),
-            Ok(_) => Ok(stdout),
+        Ok(Some(stdout)) if runner.answer_in_file() => match fs::read_to_string(&answer) {
+            Ok(last) if !last.trim().is_empty() => Ok(Some(last)),
+            Ok(_) => Ok(Some(stdout)),
             Err(e) => {
                 if e.kind() != std::io::ErrorKind::NotFound {
                     eprintln!("Could not read the {} answer file: {e}", runner.name());
                 }
-                Ok(stdout)
+                Ok(Some(stdout))
             }
         },
         other => other,
@@ -80,8 +80,27 @@ pub(super) fn ask(runner: Runner, cli: &Path, cwd: &Path, prompt: String) -> R<S
     text
 }
 
-fn run(runner: Runner, cli: &Path, cwd: &Path, answer: &Path, prompt: String) -> R<String> {
+// On Windows the CLI is a `.cmd` shim, so killing only its process would leave the real client running.
+fn stop(child: &mut Child, name: &str) {
+    #[cfg(windows)]
+    {
+        let mut kill = Command::new("taskkill");
+        kill.args(["/PID", &child.id().to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null());
+        std::os::windows::process::CommandExt::creation_flags(&mut kill, crate::platform::windows::powershell::CREATE_NO_WINDOW);
+        if let Err(e) = kill.status() {
+            eprintln!("Could not stop the {name} process tree: {e}");
+        }
+    }
+    if let Err(e) = child.kill().and_then(|_| child.wait()) {
+        eprintln!("Could not stop the {name} CLI: {e}");
+    }
+}
+
+fn run(runner: Runner, cli: &Path, cwd: &Path, answer: &Path, prompt: String, cancelled: &dyn Fn() -> bool) -> R<Option<String>> {
     let name = runner.name();
+    if cancelled() {
+        return Ok(None);
+    }
     let mut cmd = Command::new(cli);
     cmd.args(runner.args(answer)).envs(runner.env().iter().copied()).current_dir(cwd).stdout(Stdio::piped()).stderr(Stdio::piped());
     cmd.stdin(if runner.prompt_in_file() { Stdio::null() } else { Stdio::piped() });
@@ -99,10 +118,12 @@ fn run(runner: Runner, cli: &Path, cwd: &Path, answer: &Path, prompt: String) ->
         if let Some(status) = child.try_wait().map_err(|e| internal(format!("Could not wait for the {name} CLI: {e}")))? {
             break status;
         }
+        if cancelled() {
+            stop(&mut child, name);
+            return Ok(None);
+        }
         if Instant::now() >= deadline {
-            if let Err(e) = child.kill().and_then(|_| child.wait()) {
-                eprintln!("Could not stop the {name} CLI: {e}");
-            }
+            stop(&mut child, name);
             return Err(internal(format!("{name} did not answer within {} minutes, so the dictionary was left as it was", TIMEOUT.as_secs() / 60)));
         }
         thread::sleep(POLL);
@@ -114,7 +135,7 @@ fn run(runner: Runner, cli: &Path, cwd: &Path, answer: &Path, prompt: String) ->
     }
     let (stdout, stderr) = (out.join().unwrap_or_default(), err.join().unwrap_or_default());
     if status.success() {
-        return Ok(stdout);
+        return Ok(Some(stdout));
     }
     let detail = if stderr.trim().is_empty() { stdout.trim() } else { stderr.trim() };
     Err(internal(runner.failure(if detail.is_empty() { "it stopped without a message" } else { detail })))

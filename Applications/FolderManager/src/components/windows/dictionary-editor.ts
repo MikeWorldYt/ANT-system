@@ -1,12 +1,15 @@
 // The dictionary editor window: a node's dictionary.md with line numbers, saved as the user types and checked line by line.
 import "../../styles/index.css";
 import { el } from "../dom";
+import { textButton } from "../atoms/button";
 import { iconButton } from "../atoms/icon-button";
 import { installCommentKeys } from "./dictionary-comments";
-import { buildDictionaryAi, checkDictionary, describeError, readDictionary, saveDictionary } from "../../services/ipc/api";
+import { buildDictionaryAi, cancelDictionaryBuild, checkDictionary, describeError, readDictionary, saveDictionary } from "../../services/ipc/api";
 import { inDownloads, type DictionaryIssue } from "../../services/ipc/types";
 
 const SAVE_DELAY = 400;
+
+const clock = (ms: number): string => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
 
 function statusText(issues: DictionaryIssue[]): string {
   const first = issues[0];
@@ -26,15 +29,21 @@ export async function mountDictionaryEditor(folder: string[]): Promise<void> {
   const list = el("ul", { class: "dict-issues", "aria-label": "Problems" });
   const build = iconButton("Build dictionary with AI", "sparkles", () => void runBuild());
   build.classList.add("dict-build");
+  // The AI reports no steps, so the bar is indeterminate and the elapsed time is what shows it still works.
+  const elapsed = el("span", { class: "dict-elapsed", role: "timer" }, "0:00");
+  const cancel = textButton("Cancel", "dict-cancel");
+  const progress = el("div", { class: "dict-progress" }, el("span", { class: "dict-bar", role: "progressbar", "aria-label": "Building the dictionary with AI" }), elapsed, cancel);
+  progress.hidden = true;
   const title = el("h1", { class: "dict-title" }, inDownloads(folder) ? "%TEMP%/ANT/automations/downloads/dictionary.md" : `/${folder.join("/")}/.ant/dictionary.md`);
   app.replaceChildren(
-    el("main", { class: "dict-editor" }, el("header", { class: "dict-head" }, title, build), el("div", { class: "dict-body" }, gutter, el("div", { class: "dict-pane" }, block, text)), list, el("footer", { class: "status-line" }, status)),
+    el("main", { class: "dict-editor" }, el("header", { class: "dict-head" }, title, build), progress, el("div", { class: "dict-body" }, gutter, el("div", { class: "dict-pane" }, block, text)), list, el("footer", { class: "status-line" }, status)),
   );
 
   let issues: DictionaryIssue[] = [];
   const setStatus = (level: "info" | "warning" | "error", message: string): void => {
     status.dataset.level = level;
     status.textContent = message;
+    status.title = message;
   };
 
   // Moves the caret to a line, so a problem in the list is one click from its place.
@@ -110,34 +119,56 @@ export async function mountDictionaryEditor(folder: string[]): Promise<void> {
     gutter.scrollTop = text.scrollTop;
     frame();
   });
-  // The AI client takes minutes, so the text stays locked until it answers; the answer goes in as typing does, saved and undone with Ctrl+Z.
+  // The AI client takes minutes, so the text stays read-only (still selectable) until it answers or is cancelled; the answer goes in as typing does, saved and undone with Ctrl+Z.
+  let building = false;
   const runBuild = async (): Promise<void> => {
+    if (building) return;
+    building = true;
     if (timer !== undefined) {
       window.clearTimeout(timer);
       save();
     }
     await saving;
-    text.disabled = build.disabled = true;
+    text.readOnly = build.disabled = true;
     build.setAttribute("aria-busy", "true");
-    setStatus("info", "Building the dictionary with AI, this can take a few minutes…");
+    const started = Date.now();
+    elapsed.textContent = clock(0);
+    const ticker = window.setInterval(() => (elapsed.textContent = clock(Date.now() - started)), 1000);
+    cancel.disabled = false;
+    progress.hidden = false;
+    cancel.focus();
+    setStatus("info", "Building the dictionary with AI, this can take a few minutes. You can cancel at any time.");
     try {
       const built = await buildDictionaryAi(folder, text.value);
-      text.disabled = false;
-      text.focus();
-      text.select();
-      if (!document.execCommand("insertText", false, built)) {
-        text.value = built;
-        text.dispatchEvent(new Event("input"));
+      text.readOnly = false;
+      if (built === null) {
+        setStatus("info", "Build cancelled, the dictionary was left as it was.");
+      } else {
+        text.focus();
+        text.select();
+        if (!document.execCommand("insertText", false, built)) {
+          text.value = built;
+          text.dispatchEvent(new Event("input"));
+        }
+        text.setSelectionRange(0, 0);
+        text.scrollTop = 0;
       }
-      text.setSelectionRange(0, 0);
-      text.scrollTop = 0;
     } catch (e) {
       setStatus("error", `Not built: ${describeError(e)}`);
     } finally {
-      text.disabled = build.disabled = false;
+      window.clearInterval(ticker);
+      progress.hidden = true;
+      text.readOnly = build.disabled = false;
       build.removeAttribute("aria-busy");
+      building = false;
+      if (progress.contains(document.activeElement) || document.activeElement === document.body) build.focus();
     }
   };
+  cancel.addEventListener("click", () => {
+    cancel.disabled = true;
+    setStatus("info", "Cancelling the build…");
+    cancelDictionaryBuild(folder).catch((e: unknown) => setStatus("error", `Could not cancel: ${describeError(e)}`));
+  });
 
   // A save still waiting when the window closes runs at once, so the last keystrokes reach the file.
   window.addEventListener("beforeunload", () => { if (timer !== undefined) save(); });
