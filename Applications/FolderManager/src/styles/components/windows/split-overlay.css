@@ -18,7 +18,7 @@
 .pane-picker-item:hover { background: var(--state-hover); }
 .pane-picker-item[aria-selected="true"], .pane-picker-item:focus-visible { background: var(--highlight); }
 .pane-picker-icon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: var(--ctl-sm); height: var(--ctl-sm); border-radius: var(--radius-sm); background: var(--field-bg); color: var(--muted); }
-.pane-picker-icon .gui-icon { width: 16px; height: 16px; }
+.pane-picker-icon .gui-icon { width: var(--icon-md); height: var(--icon-md); }
 .pane-picker-text { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .pane-picker-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pane-picker-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-caption); }

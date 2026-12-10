@@ -16,7 +16,7 @@ dialog.confirm.ai-connect { width: min(440px, calc(100vw - 32px)); max-width: no
 .ai-connect-btn.is-missing .ai-connect-icon { opacity: 0.6; }
 .ai-connect-btn[aria-busy="true"] { cursor: progress; opacity: 0.7; }
 .ai-connect-icon { display: inline-flex; }
-.ai-connect-icon svg { width: 18px; height: 18px; }
+.ai-connect-icon svg { width: var(--icon-lg); height: var(--icon-lg); }
 .ai-hint { margin-left: 8px; font-size: var(--fs-label); font-weight: 400; }
 .ai-client-note { margin: 0; font-size: var(--fs-label); color: var(--accent); }
 .ai-client-restart { display: flex; align-items: center; gap: 8px; margin-top: 8px; }

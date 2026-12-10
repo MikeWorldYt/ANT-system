@@ -18,7 +18,7 @@ dialog.settings-window::backdrop { background: rgb(0 0 0 / 0.6); }
 }
 .sw-nav:hover { color: var(--text); background: var(--field-bg); }
 .sw-nav[aria-current="page"] { color: var(--text); background: var(--highlight); }
-.sw-nav .gui-icon { width: 16px; height: 16px; flex: none; }
+.sw-nav .gui-icon { width: var(--icon-md); height: var(--icon-md); flex: none; }
 .sw-nav.dim { font-style: italic; }
 .sw-nav.dim .gui-icon { opacity: 0.6; }
 .sw-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
@@ -29,7 +29,7 @@ dialog.settings-window::backdrop { background: rgb(0 0 0 / 0.6); }
 .sw-combo { display: flex; align-items: center; }
 .sw-keys { display: flex; align-items: center; gap: 4px; padding: 4px 6px; font: inherit; color: var(--muted); background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
 .sw-combo-remove { display: grid; place-items: center; width: var(--ctl-xs); height: var(--ctl-xs); padding: 0; color: var(--muted); background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
-.sw-combo-remove .gui-icon { width: 12px; height: 12px; }
+.sw-combo-remove .gui-icon { width: var(--icon-sm); height: var(--icon-sm); }
 .sw-keys:hover, .sw-combo-remove:hover { color: var(--text); background: var(--highlight); }
 .sw-keys:focus-visible, .sw-combo-remove:focus-visible { outline: 2px solid var(--button); outline-offset: 0; }
 .sw-keys kbd { padding: 1px 6px; font: var(--fs-label) "Cascadia Mono", Consolas, monospace; color: var(--text); background: var(--field-bg); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: var(--radius-xs); }
@@ -40,7 +40,7 @@ dialog.settings-window::backdrop { background: rgb(0 0 0 / 0.6); }
 .sw-rail li { position: relative; display: flex; align-items: center; gap: 10px; padding: 4px 6px; border-radius: var(--radius-sm); cursor: grab; user-select: none; }
 .sw-rail li:hover { background: var(--field-bg); }
 .sw-rail li:focus-visible { outline: 2px solid var(--button); outline-offset: 0; }
-.sw-rail li > .gui-icon { flex: none; width: 18px; height: 18px; }
+.sw-rail li > .gui-icon { flex: none; width: var(--icon-lg); height: var(--icon-lg); }
 .sw-rail-label { flex: 1; min-width: 0; }
 .sw-rail-list.is-sorting, .sw-rail-list.is-sorting * { cursor: grabbing; }
 .sw-rail li.is-lifted { opacity: 0.5; background: var(--field-bg); }

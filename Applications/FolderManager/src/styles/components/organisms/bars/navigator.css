@@ -35,6 +35,6 @@
 .path-suggest .search-hit .virtual-icon { display: inline-flex; }
 .suggest-group { padding: 4px 12px 2px; color: var(--muted); font-size: var(--fs-label); text-transform: uppercase; }
 .path-suggest .search-hit { box-sizing: border-box; min-height: 22px; padding: 2px 12px; gap: 8px; }
-.path-suggest .search-hit img, .path-suggest .search-hit .gui-icon { width: 16px; height: 16px; flex: none; }
+.path-suggest .search-hit img, .path-suggest .search-hit .gui-icon { width: var(--icon-md); height: var(--icon-md); flex: none; }
 .path-suggest .hit-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .path-suggest .search-divider { margin: 3px 0; }

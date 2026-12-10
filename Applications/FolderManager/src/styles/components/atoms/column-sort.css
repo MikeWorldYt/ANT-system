@@ -5,4 +5,4 @@
 }
 .col-sort:hover { color: var(--text); }
 .col-sort:focus-visible { outline-offset: -2px; }
-.col-sort .gui-icon { width: 10px; height: 10px; }
+.col-sort .gui-icon { width: var(--icon-xs); height: var(--icon-xs); }

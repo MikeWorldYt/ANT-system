@@ -50,7 +50,7 @@
 @media (prefers-reduced-motion: reduce) { .automation-build[aria-busy="true"] .gui-icon { animation: none; } }
 .automation-batch { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; padding: 6px; border: 1px solid var(--border); border-radius: var(--radius-md); }
 .automation-batch .side-action.automation-run-small { padding: 3px 6px; font-size: var(--fs-caption); }
-.automation-batch .automation-run-small .side-action-icon .gui-icon { width: 12px; height: 12px; }
+.automation-batch .automation-run-small .side-action-icon .gui-icon { width: var(--icon-sm); height: var(--icon-sm); }
 .automation-batch label:last-of-type { margin-bottom: 4px; }
 .side-preview audio { display: block; width: 100%; }
 .pdf-pages { display: grid; gap: 6px; }

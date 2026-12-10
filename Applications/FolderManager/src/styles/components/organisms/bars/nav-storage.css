@@ -4,7 +4,7 @@
 .nav-store:hover, .nav-store[aria-expanded="true"] { background: var(--state-hover); }
 .nav-store:focus-visible { outline: 2px solid var(--button); outline-offset: -2px; }
 .nav-store-icon { flex: none; display: flex; color: var(--accent); }
-.nav-store-icon .gui-icon { width: 16px; height: 16px; }
+.nav-store-icon .gui-icon { width: var(--icon-md); height: var(--icon-md); }
 .nav-store-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-store-menu { max-width: 320px; border-radius: var(--radius-sm); }
 .nav-store-menu .ctx-item { padding-right: 36px; overflow-wrap: anywhere; }

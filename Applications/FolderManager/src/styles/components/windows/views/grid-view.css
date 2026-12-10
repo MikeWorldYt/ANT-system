@@ -26,13 +26,13 @@
 .grid-item .name-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: normal; overflow-wrap: anywhere; text-align: center; }
 .grid.list { display: flex; flex-direction: column; gap: 0; }
 .grid.list .grid-item { flex-direction: row; gap: 8px; padding: 2px 8px; }
-.grid.list .grid-art .icon, .grid.list .grid-art .thumb, .grid.list .grid-item .virtual-icon .gui-icon { width: 18px; height: 18px; }
-.grid.list .grid-art .loader { width: 18px; height: 18px; }
-.grid.list .grid-art .loader svg { width: 16px; height: 16px; }
+.grid.list .grid-art .icon, .grid.list .grid-art .thumb, .grid.list .grid-item .virtual-icon .gui-icon { width: var(--icon-lg); height: var(--icon-lg); }
+.grid.list .grid-art .loader { width: var(--icon-lg); height: var(--icon-lg); }
+.grid.list .grid-art .loader svg { width: var(--icon-md); height: var(--icon-md); }
 .grid.list .grid-art :is(.status-mark, .fav-mark, .imp-mark) { position: static; }
 /* A ring of the page color separates the marks from the folder art they overlap. */
 .grid:not(.list, .cards) .grid-art :is(.status-mark, .fav-mark, .imp-mark) { border-radius: 50%; background: var(--bg-solid); box-shadow: 0 0 0 2px var(--bg-solid); }
-.grid:not(.list, .cards) .grid-art .status-mark .gui-icon { width: 18px; height: 18px; }
+.grid:not(.list, .cards) .grid-art .status-mark .gui-icon { width: var(--icon-lg); height: var(--icon-lg); }
 .grid:not(.list, .cards) .grid-art .fav-mark .gui-icon { width: 14px; height: 14px; }
 /* Important gets a filled warm disc so it never reads as the green Done check. */
 .grid:not(.list, .cards) .grid-art .imp-mark { background: var(--delete-hover); color: var(--bg-solid); }

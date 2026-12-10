@@ -43,5 +43,5 @@ dialog.pick-inside form { position: relative; }
 .pick-list.view-columns { display: flex; padding: 0; overflow-x: auto; }
 .pick-column { flex: none; width: 200px; padding: 4px; overflow-y: auto; border-right: 1px solid var(--border); }
 .pick-list.view-columns .pick-row { grid-template-columns: minmax(0, 1fr) 10px; }
-.pick-list.view-columns .pick-row > .gui-icon { width: 10px; height: 10px; color: var(--muted); }
+.pick-list.view-columns .pick-row > .gui-icon { width: var(--icon-xs); height: var(--icon-xs); color: var(--muted); }
 .pick-row.on-path { background: var(--highlight); }

@@ -6,7 +6,7 @@
 .welcome-points li { display: flex; gap: 10px; align-items: flex-start; }
 .welcome-points strong { display: block; font-weight: 600; }
 .welcome-icon { display: inline-flex; flex: none; color: var(--accent); }
-.welcome-icon .gui-icon { width: 16px; height: 16px; }
+.welcome-icon .gui-icon { width: var(--icon-md); height: var(--icon-md); }
 .welcome-text { color: var(--muted); }
 .welcome-tour, .welcome-skip { width: 100%; min-height: 32px; }
 .btn.welcome-skip { background: transparent; font-weight: normal; }

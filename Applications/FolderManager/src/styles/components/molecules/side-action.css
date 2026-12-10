@@ -9,7 +9,7 @@
 .btn.side-action { font-weight: normal; }
 .btn.side-action:not(:hover) { background: transparent; }
 .side-action-icon { display: inline-flex; width: 16px; flex: none; color: var(--accent); }
-.side-action-icon .gui-icon { width: 16px; height: 16px; }
+.side-action-icon .gui-icon { width: var(--icon-md); height: var(--icon-md); }
 .side-action-label { flex: 1; min-width: 0; }
 .side-action.is-favorite .side-action-icon { color: var(--st-progress); }
 .side-action.is-important .side-action-icon { color: var(--accent); }
