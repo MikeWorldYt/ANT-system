@@ -1,5 +1,6 @@
 // Files a batch sent out of Downloads travel the graph as one packet per destination, along the graph's own lines, from the Downloads card to where they landed.
 import { el } from "../../dom";
+import { reducedMotion } from "../../../services/motion";
 
 // Pixels per millisecond, so a long trip takes longer than a short one at the same pace.
 const SPEED = 1.4;
@@ -64,6 +65,8 @@ export async function sendPacket(stage: HTMLElement, canvas: HTMLElement, route:
   const climb = route.back && route.back.length > 1 ? waypoints(canvas, route.back).reverse() : [];
   const descend = route.cards.length > 1 ? waypoints(canvas, route.cards) : [];
   if (climb.length === 0 && descend.length === 0) return;
+  // No trip to watch under reduced motion: the files just land.
+  if (reducedMotion()) return land(canvas, route);
   const points = climb.length > 0 ? [...climb, ...descend.slice(1)] : descend;
   const lengths = points.map((p, i) => (i === 0 ? 0 : Math.hypot(p.x - points[i - 1]!.x, p.y - points[i - 1]!.y)));
   const total = lengths.reduce((s, d) => s + d, 0) || 1;
@@ -86,8 +89,13 @@ export async function sendPacket(stage: HTMLElement, canvas: HTMLElement, route:
   await moves.finished.then(() => undefined, () => undefined);
   watching = false;
   packet.remove();
+  land(canvas, route);
+}
+
+function land(canvas: HTMLElement, route: Route): void {
   const last = route.cards[route.cards.length - 1]!;
   const landing = canvas.querySelector<HTMLElement>(`.graph-node-box[data-key="${CSS.escape(last.dataset.key ?? "")}"]`) ?? last;
+  if (reducedMotion()) return;
   landing.classList.add("graph-landed");
   landing.addEventListener("animationend", () => landing.classList.remove("graph-landed"), { once: true });
 }
