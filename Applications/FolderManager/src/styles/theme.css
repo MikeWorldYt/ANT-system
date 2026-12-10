@@ -40,6 +40,15 @@
   --fs-body: 10pt;
   --fs-title: 15px;
   --fs-headline: 18px;
+  --fs-display: 24px;
+  --ctl-xs: 24px;
+  --ctl-sm: 28px;
+  --ctl-md: 32px;
+  --ctl-lg: 36px;
+  --icon-xs: 10px;
+  --icon-sm: 12px;
+  --icon-md: 16px;
+  --icon-lg: 18px;
   --elev-1: 0 1px 3px rgb(0 0 0 / 0.35);
   --elev-2: 0 4px 14px rgb(0 0 0 / 0.5);
   --elev-3: 0 6px 24px rgb(0 0 0 / 0.45);
