@@ -27,6 +27,7 @@
   --top-fill: color-mix(in srgb, var(--tab-solid) calc(100% - (100% - var(--panel-a)) / 4), transparent);
   --highlight: color-mix(in srgb, var(--button) 25%, var(--bg-solid));
   --disabled-text: #555555;
+  --tab-outline: var(--disabled-text);
   --muted: #999999;
   --panel-w: 220px;
   --radius-xs: 4px;

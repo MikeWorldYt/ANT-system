@@ -1,5 +1,5 @@
 /* Strip of open tabs above the navigation bar. */
-.tab-bar { --tab-outline: var(--disabled-text); position: relative; overflow-x: clip; display: flex; align-items: flex-end; gap: 6px; margin-bottom: -12px; padding: 8px 12px 12px; background: var(--tab-back); }
+.tab-bar { position: relative; overflow-x: clip; display: flex; align-items: flex-end; gap: 6px; margin-bottom: -12px; padding: 8px 12px 12px; background: var(--tab-back); }
 /* See-through, the strip fills only around the active tab, so that tab and the navigation bar stack the same layers and still meet seamlessly. */
 .see-through .tab-bar { isolation: isolate; overflow: clip; padding-top: 0; border-top: 8px solid var(--top-fill); background: none; }
 .tab-bar .icon-btn { width: 26px; height: 26px; margin-bottom: 2px; background: transparent; }

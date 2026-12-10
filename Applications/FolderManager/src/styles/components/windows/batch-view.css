@@ -68,7 +68,7 @@
 .replay-hint { position: absolute; left: 0; right: 0; bottom: 12px; margin: 0; text-align: center; font-weight: 600; color: var(--title); text-shadow: 0 1px 3px #000; pointer-events: none; }
 .replay-pile { position: relative; isolation: isolate; }
 .replay-pile-under { position: absolute; inset: 0; pointer-events: none; }
-.replay-count { position: absolute; top: 4px; right: 8px; z-index: 2; min-width: 18px; height: 18px; padding: 0 4px; border-radius: var(--radius-md); background: var(--button); color: var(--button-text, #fff); font-size: var(--fs-caption); font-weight: 600; line-height: 18px; text-align: center; }
+.replay-count { position: absolute; top: 4px; right: 8px; z-index: 2; min-width: 18px; height: 18px; padding: 0 4px; border-radius: var(--radius-md); background: var(--button); color: var(--on-accent); font-size: var(--fs-caption); font-weight: 600; line-height: 18px; text-align: center; }
 .batch-tile-name.renaming { position: relative; align-self: stretch; min-height: 1.4em; }
 .batch-name-input { position: absolute; top: 0; left: -4px; right: -4px; z-index: 5; box-sizing: border-box; resize: none; overflow: hidden; font: inherit; font-size: var(--fs-label); line-height: 1.35; text-align: center; overflow-wrap: anywhere; white-space: pre-wrap; }
 .batch-grid.grid.list .batch-name-input, .batch-grid.grid.cards .batch-name-input { text-align: left; }

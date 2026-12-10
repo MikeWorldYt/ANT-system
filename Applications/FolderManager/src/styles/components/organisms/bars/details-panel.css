@@ -19,7 +19,7 @@
 .details[data-editing] .details-name .name-fixed { display: none; }
 .details-name .details-input { flex: 1; min-width: 0; width: auto; }
 .owner-autocomplete { position: relative; min-width: 0; }
-.owner-choices { position: absolute; z-index: 5; top: calc(100% + 2px); left: 0; right: 0; max-height: 132px; overflow-y: auto; background: var(--input-bg); border: 1px solid var(--border); border-radius: var(--radius-xs); box-shadow: var(--shadow-pop); }
+.owner-choices { position: absolute; z-index: 5; top: calc(100% + 2px); left: 0; right: 0; max-height: 132px; overflow-y: auto; background: var(--input-bg); border: 1px solid var(--border); border-radius: var(--radius-xs); box-shadow: var(--elev-2); }
 .owner-choice { display: block; width: 100%; padding: 4px 6px; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .owner-choice:hover, .owner-choice:focus-visible { background: var(--highlight); outline: none; }
 .tag-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
