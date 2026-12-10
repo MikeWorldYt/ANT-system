@@ -67,7 +67,15 @@ function supportSection(relParts: string[], first: SupportRow[], onChange: () =>
           want[i] = false;
           onChange();
         });
-        return el("tr", {}, name, el("td", { class: "prop-sn-col" }, add), el("td", { class: "prop-sn-col" }, quit));
+        // The whole cell is the target, not just the 13px radio (WCAG 2.5.8).
+        const cell = (input: HTMLInputElement) => {
+          const td = el("td", { class: "prop-sn-col" }, input);
+          td.addEventListener("click", (e) => {
+            if (e.target === td && !input.disabled) input.click();
+          });
+          return td;
+        };
+        return el("tr", {}, name, cell(add), cell(quit));
       }),
     );
   };

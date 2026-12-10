@@ -17,11 +17,13 @@
 .crumb { color: var(--text); }
 .crumb-root { color: var(--title); }
 .crumb-sep { color: var(--muted); }
-.crumb-btn { border: 0; background: transparent; padding: 0 2px; font: inherit; cursor: pointer; border-radius: var(--radius-xs); }
+.crumb-btn { position: relative; border: 0; background: transparent; padding: 0 2px; font: inherit; cursor: pointer; border-radius: var(--radius-xs); }
 .crumb-btn:hover { background: var(--state-hover); }
 .crumb-btn.current { font-weight: 600; }
+/* Invisible hit area: the visible crumb stays compact while the target reaches 24px (WCAG 2.5.8). */
+.crumb-btn::after, .crumb-menu::after { content: ""; position: absolute; inset: -4px -2px; }
 .crumb-sep.db-edge { color: #e8b931; }
-.crumb-menu { background: none; border: 0; padding: 0 2px; cursor: pointer; border-radius: var(--radius-sm, 4px); }
+.crumb-menu { position: relative; background: none; border: 0; padding: 0 2px; cursor: pointer; border-radius: var(--radius-sm, 4px); }
 .crumb-menu:hover, .crumb-menu:focus-visible, .crumb-menu[aria-expanded="true"] { background: var(--tab-outline); }
 .crumb-menu:hover, .crumb-menu[aria-expanded="true"] { outline: none; }
 .crumb-menu .gui-icon { transition: transform 0.12s; }
