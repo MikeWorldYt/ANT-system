@@ -17,7 +17,7 @@ import { isMainCategory } from "../../../services/store/node-info";
 import { openVirtual } from "../../../hooks/virtual-nav";
 import { isTail } from "../../../services/store/sort";
 import { emptyLine, entryType, openEntry, placeEntries, rootEntries, virtualEntries, type VirtualEntry } from "../../molecules/virtual-entry";
-import { markNodeItem, onItemClick, openOnDouble } from "../../molecules/node-item";
+import { keepRows, markNodeItem, onItemClick, openOnDouble } from "../../molecules/node-item";
 import type { TreeNode } from "../../../services/ipc/types";
 import { openFolder } from "../../../hooks/path-actions";
 import { openTab, tabEntering, takeFreshTab } from "../../../hooks/tabs";
@@ -336,7 +336,7 @@ ${item.title}`;
         };
         if (columns) root.setAttribute("aria-rowcount", String(nodes.length + 1));
         gridWindow.paint({ total: nodes.length, build, head: header, tail: legendLine }, keepScroll);
-      } else {
+      } else if (!keepRows(root, !moved && sliding === null && !gridWindow.isOn(), [nodes, place, open, state.editing, state.hidingLinks, busy, painted, empty, columnKey, JSON.stringify(sortOf(columnKey)), root.style.getPropertyValue("--detail-cols")], tabbable ? keyOf(tabbable.relParts) : null)) {
         gridWindow.off();
         root.removeAttribute("aria-rowcount");
         const entryOptions = { tabbable: entryTabbable, mark: markEntry };

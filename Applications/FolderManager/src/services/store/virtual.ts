@@ -3,7 +3,7 @@ import { listChildren, listFavorites, listReview, listWorknodes } from "../ipc/a
 import { listLevel } from "./listing";
 import { currentSearch } from "./advanced-search";
 import { arrangeReview } from "./review-list";
-import { sortedForColumns } from "./sort";
+import { sortedForColumns, steady } from "./sort";
 import { boardCategory, findNode, isVirtualShown, keyOf, SEARCH_SORT_KEY, sortOf, state, virtualRoot, type VirtualId } from "./state";
 import type { TreeNode } from "../ipc/types";
 
@@ -59,9 +59,13 @@ export async function loadVirtual(): Promise<void> {
   if (state.virtual === id) state.virtualKeys = keys;
 }
 
+// The rows are looked up again on every paint; keeping the last array while it holds the same rows lets the sort reuse its order.
+const found = new WeakMap<string[], TreeNode[]>();
+
 // An entry's folders in the order its list shows them.
 function arrangeList(id: VirtualId, keys: string[]): TreeNode[] {
-  const nodes = keys.flatMap((key) => findNode(key.split("/")) ?? []);
+  const nodes = steady(found.get(keys), keys.flatMap((key) => findNode(key.split("/")) ?? []));
+  found.set(keys, nodes);
   if (id === "review") return arrangeReview(nodes);
   if (id === "search") return sortedForColumns(nodes, sortOf(SEARCH_SORT_KEY), state.settings.pinFavorites);
   const root = virtualRoot(id);

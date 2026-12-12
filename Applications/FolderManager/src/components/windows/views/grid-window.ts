@@ -2,7 +2,7 @@
 import { el } from "../../dom";
 
 // Below this every item is built, as always; from it on only the visible rows are.
-export const WINDOW_FROM = 300;
+export const WINDOW_FROM = 100;
 // Rows kept built above and below the view, so a short scroll shows rows that are already there.
 const BUFFER_ROWS = 6;
 // Built before the layout is known, enough to fill any view and measure the rows.

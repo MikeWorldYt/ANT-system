@@ -1,6 +1,6 @@
 // Single in-memory store for the tree snapshot, selection and expansion.
 import { listLevel } from "./listing";
-import { favoritesFirst, foldersFirst, SORT_BYS, type ColumnSort, type SortBy } from "./sort";
+import { favoritesFirst, foldersFirst, memoList, SORT_BYS, type ColumnSort, type SortBy } from "./sort";
 import { readPref, savePref } from "./prefs";
 import { isHexColor, type HexColor } from "./hex-color";
 import { DOWNLOADS_ROOT, SYSTEM_ROOTS, inSystem, systemRootOf } from "../ipc/types";
@@ -267,10 +267,10 @@ export function actedNodes(): TreeNode[] {
 // A folder's selected contents travel with it, so only the outermost picks count.
 export const outermost = (paths: string[][]): string[][] => paths.filter((p) => !paths.some((o) => o.length < p.length && o.every((part, i) => part === p[i])));
 
-export const listed = (nodes: TreeNode[]): TreeNode[] => {
+export const listed = memoList((nodes: TreeNode[]): TreeNode[] => {
   const shown = state.hidingLinks ? nodes : nodes.filter((n) => !n.hidden);
   return state.settings.hideDone ? shown.filter((n) => n.status !== "done" || inSelectedPath(n)) : shown;
-};
+}, () => `${state.hidingLinks}|${state.settings.hideDone && state.selectedKey}`);
 
 export function toggleHidingLinks(): void {
   state.hidingLinks = !state.hidingLinks;

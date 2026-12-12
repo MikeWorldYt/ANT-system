@@ -3,8 +3,12 @@ const sizes = new Map<string, number>();
 // Keys whose cached total was read since the last change; an older total still shows until the new one arrives.
 const fresh = new Set<string>();
 const asked = new Set<string>();
+// Bumped by every stored total, so a list sorted by size knows to sort again.
+let version = 0;
 
 export const folderSizeOf = (key: string): number | null => sizes.get(key) ?? null;
+
+export const sizesVersion = (): number => version;
 
 // Folders worth asking for: not yet read and not already being walked.
 export function needSizes(keys: string[]): string[] {
@@ -15,6 +19,7 @@ export function needSizes(keys: string[]): string[] {
 
 export function storeSize(key: string, bytes: number): void {
   sizes.set(key, bytes);
+  version++;
   // A total from a walk started before the last change shows but does not count as read.
   if (asked.delete(key)) fresh.add(key);
 }
