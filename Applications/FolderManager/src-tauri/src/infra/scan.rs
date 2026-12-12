@@ -1,4 +1,6 @@
 // Finds the storage root and lists the visible subfolders of a folder.
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::domain::config::{is_hidden_dir, BACKUP_FOLDER, DATA_DIR, DB_FILENAME, FOOTPRINT_FILENAME, INFO_FILENAME, SETTINGS_FOLDER};
@@ -47,8 +49,108 @@ pub fn resolves_to_dir(root: &Path, rel: &[String]) -> bool {
     resolve(root, rel).is_ok_and(|path| is_real_dir(&path))
 }
 
+// Any of these inside a folder means it holds a git project.
+const GIT_MARKERS: [&str; 3] = [".git", ".github", ".gitignore"];
+
+// The exists() checks a listing replaces matched these whatever their case on Windows.
+pub fn is_git_marker(name: &str) -> bool {
+    GIT_MARKERS.iter().any(|m| if cfg!(windows) { name.eq_ignore_ascii_case(m) } else { name == *m })
+}
+
+pub fn git_by_path(dir: &Path) -> bool {
+    GIT_MARKERS.iter().any(|m| dir.join(m).exists())
+}
+
+// One folder's visible subfolders, sorted, and whether it holds a git marker; None when it could not be read.
+struct Listing {
+    folders: Vec<String>,
+    git: Option<bool>,
+}
+
+thread_local! {
+    static LISTINGS: RefCell<Option<HashMap<PathBuf, Listing>>> = const { RefCell::new(None) };
+}
+
+// While held, every pass of one snapshot reuses the first listing of each folder instead of reading it again.
+pub struct ListingScope {
+    owner: bool,
+}
+
+impl ListingScope {
+    pub fn open() -> Self {
+        let owner = LISTINGS.with(|l| {
+            let mut cache = l.borrow_mut();
+            let fresh = cache.is_none();
+            if fresh {
+                *cache = Some(HashMap::new());
+            }
+            fresh
+        });
+        Self { owner }
+    }
+}
+
+impl Drop for ListingScope {
+    fn drop(&mut self) {
+        if self.owner {
+            LISTINGS.with(|l| *l.borrow_mut() = None);
+        }
+    }
+}
+
+// A folder made or removed on disk while a scope is open would leave its parent's listing stale.
+pub fn forget_listings() {
+    LISTINGS.with(|l| {
+        if let Some(cache) = l.borrow_mut().as_mut() {
+            cache.clear();
+        }
+    });
+}
+
+// What the open scope already listed for `dir`, without reading the disk.
+pub fn listed<T>(dir: &Path, f: impl FnOnce(&[String], Option<bool>) -> T) -> Option<T> {
+    LISTINGS.with(|l| l.borrow().as_ref()?.get(dir).map(|listing| f(&listing.folders, listing.git)))
+}
+
 pub fn visible_folders(dir: &Path) -> R<Vec<String>> {
-    Ok(read_folder(dir, false, &|| false)?.map(|(names, _)| names).unwrap_or_default())
+    if let Some(folders) = listed(dir, |folders, _| folders.to_vec()) {
+        return Ok(folders);
+    }
+    let listing = read_listing(dir)?;
+    let folders = listing.folders.clone();
+    LISTINGS.with(|l| {
+        if let Some(cache) = l.borrow_mut().as_mut() {
+            cache.insert(dir.to_path_buf(), listing);
+        }
+    });
+    Ok(folders)
+}
+
+// read_folder without files, noting git markers on the way so the tree needs no lookups of its own.
+fn read_listing(dir: &Path) -> R<Listing> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => return Ok(Listing { folders: Vec::new(), git: None }),
+        Err(e) => return Err(io_err("list folder", dir, &e)),
+    };
+    let mut listing = Listing { folders: Vec::new(), git: Some(false) };
+    for entry in entries {
+        let entry = entry.map_err(|e| io_err("list folder", dir, &e))?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if is_git_marker(&name) {
+            listing.git = Some(true);
+        }
+        if is_visible_folder(dir, &name, &entry) {
+            listing.folders.push(name);
+        }
+    }
+    listing.folders.sort();
+    Ok(listing)
+}
+
+// The root's backup folder is the app's, so its views never list it.
+fn is_visible_folder(dir: &Path, name: &str, entry: &std::fs::DirEntry) -> bool {
+    !is_hidden_dir(name) && is_real_dir_entry(entry) && !(name.eq_ignore_ascii_case(BACKUP_FOLDER) && is_storage_root(dir))
 }
 
 // A huge folder takes a while to read, so a listing the window gave up on stops between these many entries.
@@ -74,8 +176,7 @@ pub fn read_folder(dir: &Path, with_files: bool, cancelled: &dyn Fn() -> bool) -
             continue;
         }
         let name = entry.file_name().to_string_lossy().into_owned();
-        // The root's backup folder is the app's, so its views never list it.
-        if !is_hidden_dir(&name) && is_real_dir_entry(&entry) && !(name.eq_ignore_ascii_case(BACKUP_FOLDER) && is_storage_root(dir)) {
+        if is_visible_folder(dir, &name, &entry) {
             names.push(name);
         }
     }
@@ -130,5 +231,30 @@ mod tests {
         assert_eq!(files.iter().map(|f| f.file_name().to_string_lossy().into_owned()).collect::<Vec<_>>(), ["x.txt"]);
         let (alone, none) = read_folder(dir.path(), false, &|| false).unwrap().unwrap();
         assert_eq!((alone, none.len()), (folders, 0));
+    }
+
+    #[test]
+    fn a_scope_reuses_each_listing_until_it_is_forgotten_or_closed() {
+        let dir = TempDir::new("scan-scope");
+        dir.mkdir("a/.github");
+        let scope = ListingScope::open();
+        assert_eq!(visible_folders(dir.path()).unwrap(), ["a"]);
+        assert_eq!(visible_folders(&dir.path().join("a")).unwrap(), [".github"]);
+        assert_eq!(listed(&dir.path().join("a"), |_, git| git), Some(Some(true)));
+        dir.mkdir("b");
+        assert_eq!(visible_folders(dir.path()).unwrap(), ["a"]);
+        forget_listings();
+        assert_eq!(visible_folders(dir.path()).unwrap(), ["a", "b"]);
+        drop(scope);
+        dir.mkdir("c");
+        assert_eq!(visible_folders(dir.path()).unwrap(), ["a", "b", "c"]);
+        assert!(listed(dir.path(), |_, _| ()).is_none());
+    }
+
+    #[test]
+    fn only_the_git_names_mark_a_project() {
+        assert!(is_git_marker(".git") && is_git_marker(".github") && is_git_marker(".gitignore"));
+        assert!(!is_git_marker("git") && !is_git_marker(".gitattributes") && !is_git_marker(".git.bak"));
+        assert_eq!(is_git_marker(".GIT"), cfg!(windows));
     }
 }

@@ -12,7 +12,7 @@ use crate::domain::model::Copies;
 use crate::domain::error::{FmError, R};
 use crate::infra::fs_safe::resolve;
 use crate::services::index::{reindex_data, review_index, Emit};
-use crate::services::snapshot::{snapshot, snapshot_data};
+use crate::services::snapshot::{snapshot_data, snapshot_unindexed};
 use crate::services::tree::root_check::{self, RootCheck};
 use crate::services::tree::level;
 use crate::services::listing::{self, Ticket};
@@ -32,11 +32,17 @@ pub(super) fn refresh_flow(root: &Path, emit: Emit, rebuild: impl FnOnce(&Path, 
 
 #[tauri::command]
 pub async fn load_tree(app: AppHandle) -> R<TreeSnapshot> {
-    run_locked(app, |root| {
+    let session = app.clone();
+    let tree = run_locked(app.clone(), move |root| {
         media::ensure(root)?;
-        snapshot(root, Copies::Tail)
+        let tree = snapshot_unindexed(root, Copies::Tail)?;
+        session.state::<Storage>().defer_index(root, tree.nodes.clone());
+        Ok(tree)
     })
-    .await
+    .await?;
+    // Written off the storage lock while the window paints; a search or an edit that comes first settles it itself.
+    std::thread::spawn(move || app.state::<Storage>().settle_index_or_log());
+    Ok(tree)
 }
 
 #[tauri::command]

@@ -7,7 +7,10 @@ use serde::Serialize;
 use crate::domain::config::{DEPTH_CEILING, MAX_DEPTH};
 use crate::domain::error::{FmError, R};
 use crate::infra::storage::db::Store;
+use crate::services::debug_log;
+use crate::services::index::search_index;
 use crate::services::tree::depth;
+use crate::services::tree::tree_node::TreeNode;
 use crate::services::updater;
 
 pub struct Storage {
@@ -15,12 +18,36 @@ pub struct Storage {
     pub root: RwLock<Option<PathBuf>>,
     pub lock: Mutex<()>,
     pub(crate) reader: Mutex<Option<(PathBuf, Store)>>,
+    // The first load's tree, whose search index is written after the window paints.
+    index_due: Mutex<Option<(PathBuf, Vec<TreeNode>)>>,
 }
 
 impl Storage {
     pub fn resolve(start: PathBuf) -> Self {
         let root = crate::infra::scan::find_root(&start);
-        Self { start: RwLock::new(start), root: RwLock::new(root), lock: Mutex::new(()), reader: Mutex::new(None) }
+        Self { start: RwLock::new(start), root: RwLock::new(root), lock: Mutex::new(()), reader: Mutex::new(None), index_due: Mutex::new(None) }
+    }
+
+    pub(crate) fn defer_index(&self, root: &Path, nodes: Vec<TreeNode>) {
+        *self.index_due.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((root.to_path_buf(), nodes));
+    }
+
+    // The mutex is held while the index is written, so a search or an edit that comes meanwhile waits for it instead of reading the old one.
+    pub(crate) fn settle_index(&self) -> R<()> {
+        let mut due = self.index_due.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        match due.take() {
+            Some((root, nodes)) => search_index::rebuild_from_nodes(&root, &nodes),
+            None => Ok(()),
+        }
+    }
+
+    // Nothing waits on the answer here, so a failed write goes to the debug log; the next manual refresh rebuilds the index.
+    pub(crate) fn settle_index_or_log(&self) {
+        if let Err(e) = self.settle_index() {
+            if let Err(log) = debug_log::line("error", &format!("Could not write the search index: {e}")) {
+                eprintln!("{log}");
+            }
+        }
     }
 
     pub fn root(&self) -> R<PathBuf> {
@@ -49,6 +76,7 @@ impl Storage {
     // Runs a read on the kept connection, opened on first use and again after the root changes.
     // A missing db answers empty and stays missing: only the load after the health check may create it.
     pub fn with_reader<T: Default>(&self, f: impl FnOnce(&Store) -> R<T>) -> R<T> {
+        self.settle_index()?;
         let root = self.root()?;
         let mut slot = self.reader.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if !slot.as_ref().is_some_and(|(open_root, _)| *open_root == root) {
@@ -66,8 +94,11 @@ impl Storage {
         *self.reader.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
     }
 
+    // Edits patch the search index in place, so a deferred full write must land before them.
     pub fn guard(&self) -> MutexGuard<'_, ()> {
-        self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        let guard = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        self.settle_index_or_log();
+        guard
     }
 }
 
