@@ -9,7 +9,7 @@ use crate::infra::scan::visible_folders;
 use crate::domain::tree_types::type_base;
 use crate::domain::config::{MEDIA_NODES, SUPPORT_NODES};
 use crate::domain::error::{FmError, R};
-use crate::infra::fs_safe::{join_rel, same_name, validate_component, Journal, StorageLock};
+use crate::infra::fs_safe::{join_rel, recheck_links, same_name, validate_component, Journal, StorageLock};
 use crate::services::tree::tree_store::{self, get_node, get_node_mut, rename_key};
 
 pub fn rename_node(root: &Path, rel: &[String], new_editable: &str) -> R<Mutation> {
@@ -43,6 +43,8 @@ pub fn rename_node(root: &Path, rel: &[String], new_editable: &str) -> R<Mutatio
     ensure_free(&parent_abs, get_node(&data, parent), &new_name, &[old_name.as_str()])?;
 
     let new_abs = parent_abs.join(&new_name);
+    recheck_links(root, &target.abs)?;
+    recheck_links(root, &new_abs)?;
     let mut journal = Journal::new();
     journal.rename(&target.abs, &new_abs)?;
     rename_key(&mut data, parent, old_name, &new_name);

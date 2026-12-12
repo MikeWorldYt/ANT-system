@@ -6,7 +6,7 @@ use crate::domain::names::has_valid_id;
 use crate::domain::tree_types::type_base;
 use crate::domain::config::is_hidden_dir;
 use crate::domain::error::{FmError, R};
-use crate::infra::fs_safe::{Journal, StorageLock};
+use crate::infra::fs_safe::{recheck_links, Journal, StorageLock};
 use crate::services::mutations::{child_rel, ensure_free, finish, load_synced_at, locate, parent_of, persist, scope, split, subtrees, Mutation};
 use crate::services::tree::depth;
 use crate::services::tree::tree_store::{self, delete_key, get_node, get_node_mut, infer_type};
@@ -48,6 +48,8 @@ pub fn move_to_review(root: &Path, source: &[String], destination: &[String]) ->
     let select = if new_rel.len() > limit { destination.to_vec() } else { new_rel.clone() };
 
     let before = subtrees(&data, &[source.to_vec()]);
+    recheck_links(root, &from.abs)?;
+    recheck_links(root, &to.abs.join(name))?;
     let mut journal = Journal::new();
     journal.rename(&from.abs, &to.abs.join(name))?;
     delete_key(&mut data, parent_of(source), name);

@@ -9,7 +9,7 @@ use crate::domain::config::is_hidden_dir;
 use crate::domain::error::{FmError, R};
 use crate::domain::names::is_worknode_name;
 use crate::domain::tree_types::type_base;
-use crate::infra::fs_safe::{io_err, rename_no_replace, resolve, validate_component, StorageLock};
+use crate::infra::fs_safe::{io_err, recheck_links, rename_no_replace, resolve, validate_component, StorageLock};
 use crate::services::tree::tree_node::lists_files;
 use crate::services::tree::tree_store::get_type;
 
@@ -42,6 +42,7 @@ pub fn rename_file(root: &Path, rel: &[String], new_name: &str) -> R<Mutation> {
         return Err(FmError::InvalidName { name: new_name.to_string(), reason: "reserved name".to_string() });
     }
     let to = from.with_file_name(new_name);
+    recheck_links(root, &from)?;
     rename_no_replace("rename file", &from, &to)?;
     let parent = parent_of(rel).to_vec();
     let (data, synced) = load_synced_at(root, &parent)?;
@@ -86,6 +87,7 @@ pub fn delete_file(root: &Path, rel: &[String], recycle: impl FnOnce(&Path) -> R
     let abs = file_path(root, rel)?;
     let parent = parent_of(rel).to_vec();
     let (data, synced) = load_synced_at(root, &parent)?;
+    recheck_links(root, &abs)?;
     move_to_bin(&abs, recycle)?;
     Ok(finish(root, &data, false, None, Vec::new(), scope(&synced, vec![parent])))
 }

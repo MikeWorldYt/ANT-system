@@ -7,7 +7,7 @@ use serde::Serialize;
 use super::{finish, load_synced_at, locate, parent_of, persist, scope, split, subtrees, Mutation, Target};
 use crate::domain::config::is_meta_dir;
 use crate::domain::error::{FmError, R};
-use crate::infra::fs_safe::{dir_entries, io_err, redirects, Journal, StorageLock};
+use crate::infra::fs_safe::{dir_entries, io_err, recheck_links, redirects, Journal, StorageLock};
 use crate::services::tree::tree_node::is_reserved;
 use crate::services::tree::tree_store::{self, delete_key, is_locked_type};
 
@@ -58,6 +58,7 @@ pub fn delete_node(
     if files + dirs > 0 && !confirm_non_empty {
         return Err(FmError::NeedsConfirmation { files, dirs });
     }
+    recheck_links(root, &target.abs)?;
     move_to_bin(&target.abs, recycle)?;
     delete_key(&mut data, parent, name);
     persist(root, &data, Journal::new(), "delete", &scope(&synced, vec![rel.to_vec()]))?;
