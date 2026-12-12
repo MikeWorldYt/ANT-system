@@ -61,7 +61,7 @@ pub async fn check_root(app: AppHandle) -> R<RootCheck> {
 
 #[tauri::command]
 pub async fn list_children(app: AppHandle, rel_parts: Vec<String>) -> R<Vec<TreeNode>> {
-    run_unlocked(app, move |_, root| level::children(root, &rel_parts)).await
+    run_unlocked(app, move |storage, root| level::children(storage, root, &rel_parts)).await
 }
 
 #[derive(serde::Serialize, Clone)]
@@ -81,7 +81,10 @@ pub async fn stream_children(app: AppHandle, request: u32, rel_parts: Vec<String
         let cancelled = || ticket.cancelled();
         let moves = match crate::services::downloads::split_root(&rel_parts) {
             Some((root, rest)) => crate::services::downloads::stream(&super::downloads::base_of(&app, root)?, root, rest, cancelled, send)?.then(Vec::new),
-            None => level::stream_children(&app.state::<Storage>().root()?, &rel_parts, cancelled, send)?,
+            None => {
+                let storage = app.state::<Storage>();
+                level::stream_children(&storage, &storage.root()?, &rel_parts, cancelled, send)?
+            }
         };
         match moves {
             Some(moves) => on_event.send(ListingEvent::Done { moves }).map_err(lost),

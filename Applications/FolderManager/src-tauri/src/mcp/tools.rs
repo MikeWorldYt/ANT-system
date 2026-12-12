@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use super::protocol::{RpcError, INVALID_PARAMS};
 use super::view::{Brief, Detail};
 use super::{admin, automate, files, schema, ui, write, Server};
-use crate::app::storage_session::StorageInfo;
+use crate::app::storage_session::{Storage, StorageInfo};
 use crate::domain::error::{FmError, R};
 use crate::domain::search::{parse_query, suggest_key};
 use crate::services::index::disk_search;
@@ -87,8 +87,8 @@ pub(super) fn call(server: &Server, params: &Value) -> Result<Value, RpcError> {
     let outcome = match name {
         "get_storage" => args::<NoArgs>(name, &arguments).map(|_| server.read(|_, root| StorageInfo::of(root)))?,
         "get_tree" => args::<TreeArgs>(name, &arguments).map(|a| server.read(|_, root| tree(root, a.depth)))?,
-        "list_children" => args::<PathArgs>(name, &arguments).map(|a| server.read(|_, root| children(root, &a.rel_parts)))?,
-        "get_node" => args::<PathArgs>(name, &arguments).map(|a| server.read(|_, root| node(root, a.rel_parts)))?,
+        "list_children" => args::<PathArgs>(name, &arguments).map(|a| server.read(|storage, root| children(storage, root, &a.rel_parts)))?,
+        "get_node" => args::<PathArgs>(name, &arguments).map(|a| server.read(|storage, root| node(storage, root, a.rel_parts)))?,
         "search_folders" => args::<SearchArgs>(name, &arguments).map(|a| {
             server.read(|storage, root| {
                 let query = parse_query(&a.query);
@@ -145,16 +145,16 @@ fn tree(root: &Path, depth: Option<usize>) -> R<Tree> {
     Ok(Tree { root: tree.root, depth, max_depth, nodes: tree.nodes.iter().map(|n| Brief::of(n, depth)).collect() })
 }
 
-fn children(root: &Path, rel_parts: &[String]) -> R<Value> {
-    let (_, kids) = level(root, rel_parts)?;
+fn children(storage: &Storage, root: &Path, rel_parts: &[String]) -> R<Value> {
+    let (_, kids) = level(storage, root, rel_parts)?;
     Ok(json!({ "nodes": kids.iter().map(|k| Brief::of(k, 1)).collect::<Vec<_>>() }))
 }
 
-pub(super) fn node(root: &Path, mut rel_parts: Vec<String>) -> R<Detail> {
+pub(super) fn node(storage: &Storage, root: &Path, mut rel_parts: Vec<String>) -> R<Detail> {
     let Some(name) = rel_parts.pop() else {
         return Err(FmError::InvalidPath { rel_parts, reason: "a node needs at least one folder name".to_string() });
     };
-    let (_, kids) = level(root, &rel_parts)?;
+    let (_, kids) = level(storage, root, &rel_parts)?;
     rel_parts.push(name);
     match kids.into_iter().find(|k| k.rel_parts == rel_parts) {
         Some(found) => Ok(Detail::of(found)),

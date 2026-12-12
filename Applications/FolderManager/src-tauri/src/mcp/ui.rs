@@ -8,6 +8,7 @@ use super::protocol::{RpcError, INVALID_PARAMS};
 use super::tools::{args, entry, node, reads, writes};
 use super::ui_schema::{self as schema, VIEWS};
 use super::Server;
+use crate::app::storage_session::Storage;
 use crate::domain::error::{FmError, R};
 use crate::services::bridge::{client, endpoint, UiCall};
 use crate::services::watch::local_data_dir;
@@ -84,8 +85,9 @@ pub(super) fn bridge_file() -> Result<PathBuf, String> {
 
 impl Server {
     fn ui(&self, call: UiCall) -> R<Value> {
-        let root = self.storage()?.root()?;
-        check(&root, &call)?;
+        let storage = self.storage()?;
+        let root = storage.root()?;
+        check(storage, &root, &call)?;
         let file = self.bridge.as_ref().map_err(|message| FmError::Internal { message: message.clone() })?;
         client::send(file, &root, call).map_err(|message| FmError::Internal { message })
     }
@@ -97,14 +99,14 @@ impl Server {
 }
 
 // Checked here as the other tools check their paths, so the window never gets one outside the storage or missing from it.
-fn check(root: &Path, call: &UiCall) -> R<()> {
+fn check(storage: &Storage, root: &Path, call: &UiCall) -> R<()> {
     let (parts, folder) = match call {
         UiCall::Reveal { rel_parts } => (Some(rel_parts), false),
         UiCall::OpenTab { rel_parts } | UiCall::Split { rel_parts } => (rel_parts.as_ref(), true),
         UiCall::GetState | UiCall::SetView { .. } | UiCall::Confirm { .. } | UiCall::TransferStart { .. } | UiCall::TransferTick { .. } | UiCall::TransferEnd => (None, false),
     };
     let Some(parts) = parts else { return Ok(()) };
-    let found = node(root, parts.clone())?;
+    let found = node(storage, root, parts.clone())?;
     if folder && found.node.file {
         return Err(FmError::InvalidPath { rel_parts: parts.clone(), reason: "a file opens in no tab or split; reveal it instead".to_string() });
     }

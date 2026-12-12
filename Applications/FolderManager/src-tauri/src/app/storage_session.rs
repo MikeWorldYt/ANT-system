@@ -1,4 +1,4 @@
-// The storage the app has open: its root, the start path it was found from, the in-process lock and the read connection that serves searches.
+// The storage the app has open: its root, the start path it was found from, the in-process lock and the read connections that serve searches and listings.
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, RwLock};
 
@@ -17,7 +17,10 @@ pub struct Storage {
     pub start: RwLock<PathBuf>,
     pub root: RwLock<Option<PathBuf>>,
     pub lock: Mutex<()>,
-    pub(crate) reader: Mutex<Option<(PathBuf, Store)>>,
+    // Idle connections of one root; each read takes its own, so a search never waits for another search or a listing.
+    pub(crate) readers: Mutex<Option<(PathBuf, Vec<Store>)>>,
+    // Shared by every read and taken whole by close_reader, so it returns only once no read handle is open.
+    reading: RwLock<()>,
     // The first load's tree, whose search index is written after the window paints.
     index_due: Mutex<Option<(PathBuf, Vec<TreeNode>)>>,
 }
@@ -25,7 +28,7 @@ pub struct Storage {
 impl Storage {
     pub fn resolve(start: PathBuf) -> Self {
         let root = crate::infra::scan::find_root(&start);
-        Self { start: RwLock::new(start), root: RwLock::new(root), lock: Mutex::new(()), reader: Mutex::new(None), index_due: Mutex::new(None) }
+        Self { start: RwLock::new(start), root: RwLock::new(root), lock: Mutex::new(()), readers: Mutex::new(None), reading: RwLock::new(()), index_due: Mutex::new(None) }
     }
 
     pub(crate) fn defer_index(&self, root: &Path, nodes: Vec<TreeNode>) {
@@ -73,25 +76,45 @@ impl Storage {
         write(&self.root, Some(root));
     }
 
-    // Runs a read on the kept connection, opened on first use and again after the root changes.
-    // A missing db answers empty and stays missing: only the load after the health check may create it.
+    // Searches read the index fields, so a deferred index write lands before them.
     pub fn with_reader<T: Default>(&self, f: impl FnOnce(&Store) -> R<T>) -> R<T> {
         self.settle_index()?;
-        let root = self.root()?;
-        let mut slot = self.reader.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if !slot.as_ref().is_some_and(|(open_root, _)| *open_root == root) {
-            let Some(store) = Store::open_existing(&root)? else { return Ok(T::default()) };
-            *slot = Some((root.clone(), store));
-        }
-        match slot.as_ref() {
-            Some((_, store)) => f(store),
-            None => Err(FmError::StorageNotFound { start: self.start().display().to_string() }),
+        self.read_store(&self.root()?, f)
+    }
+
+    // Runs a read on a kept connection, so the open's PRAGMAs and schema checks run once per connection, not once per read.
+    // A missing db answers empty and stays missing: only the load after the health check may create it.
+    pub fn read_store<T: Default>(&self, root: &Path, f: impl FnOnce(&Store) -> R<T>) -> R<T> {
+        let _reading = self.reading.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let Some(store) = self.take_idle(root).map_or_else(|| Store::open_existing(root), |store| Ok(Some(store)))? else { return Ok(T::default()) };
+        let answer = f(&store);
+        self.keep_idle(root, store);
+        answer
+    }
+
+    fn take_idle(&self, root: &Path) -> Option<Store> {
+        let mut slot = self.readers.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        match slot.as_mut() {
+            Some((open_root, idle)) if *open_root == *root => idle.pop(),
+            _ => {
+                *slot = Some((root.to_path_buf(), Vec::new()));
+                None
+            }
         }
     }
 
-    // An open handle would block a rename or a restore of the files it reads, so those close it first.
+    // A connection to a root the storage has left since it was taken is dropped, not kept.
+    fn keep_idle(&self, root: &Path, store: Store) {
+        let mut slot = self.readers.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((_, idle)) = slot.as_mut().filter(|(open_root, _)| *open_root == *root) {
+            idle.push(store);
+        }
+    }
+
+    // An open handle would block a rename or a restore of the files it reads, so those close them first, after the reads in flight end.
     pub fn close_reader(&self) {
-        *self.reader.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+        let _no_reads = self.reading.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+        *self.readers.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
     }
 
     // Edits patch the search index in place, so a deferred full write must land before them.
@@ -136,6 +159,9 @@ impl StorageInfo {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
     use super::*;
     use crate::infra::storage::db::db_path;
     use crate::test_support::{remove_db, work};
@@ -154,6 +180,44 @@ mod tests {
         let dir = work("reader-db");
         let storage = Storage::resolve(dir.path().to_path_buf());
         assert_eq!(storage.with_reader(Store::favorites).unwrap(), Vec::<Vec<String>>::new());
-        assert!(storage.reader.lock().unwrap().is_some());
+        assert!(storage.readers.lock().unwrap().is_some());
+    }
+
+    fn idle(storage: &Storage) -> Option<usize> {
+        storage.readers.lock().unwrap().as_ref().map(|(_, idle)| idle.len())
+    }
+
+    #[test]
+    fn reads_one_after_another_reuse_one_connection() {
+        let dir = work("reader-reuse");
+        let storage = Storage::resolve(dir.path().to_path_buf());
+        for _ in 0..3 {
+            storage.read_store(dir.path(), |store| store.read_level(&[])).unwrap();
+        }
+        assert_eq!(idle(&storage), Some(1));
+        storage.close_reader();
+        assert_eq!(idle(&storage), None);
+    }
+
+    #[test]
+    fn a_read_does_not_wait_for_another_in_flight() {
+        let dir = work("reader-parallel");
+        let storage = &Storage::resolve(dir.path().to_path_buf());
+        let (entered, on_entered) = mpsc::channel();
+        let (finished, on_finished) = mpsc::channel();
+        std::thread::scope(|s| {
+            let slow = s.spawn(move || {
+                storage.with_reader(|store| {
+                    entered.send(()).unwrap();
+                    let overlapped = on_finished.recv_timeout(Duration::from_secs(5)).is_ok();
+                    store.favorites().map(|_| overlapped)
+                })
+            });
+            on_entered.recv().unwrap();
+            storage.with_reader(Store::favorites).unwrap();
+            finished.send(()).unwrap();
+            assert!(slow.join().unwrap().unwrap(), "the second read waited for the first");
+        });
+        assert_eq!(idle(storage), Some(2));
     }
 }
