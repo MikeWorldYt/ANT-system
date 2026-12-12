@@ -10,9 +10,9 @@ use crate::domain::error::{FmError, R};
 // NTFS limits a name to 255 UTF-16 code units, not bytes.
 pub(crate) const MAX_NAME_UNITS: usize = 255;
 const RESERVED_DEVICES: &[&str] = &[
-    "CON", "PRN", "AUX", "NUL",
-    "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-    "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+    "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "COM¹", "COM²", "COM³",
+    "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9", "LPT¹", "LPT²", "LPT³",
 ];
 
 pub fn validate_component(name: &str) -> R<()> {
@@ -166,6 +166,15 @@ mod tests {
     }
 
     #[test]
+    fn rejects_console_and_superscript_device_names() {
+        for device in ["CONIN$", "CONOUT$", "COM¹", "COM²", "COM³", "LPT¹", "LPT²", "LPT³"] {
+            for name in [device.to_string(), device.to_lowercase(), format!("{device}.txt"), format!("{}.tar.gz", device.to_lowercase())] {
+                assert!(validate_component(&name).is_err(), "{name}");
+            }
+        }
+    }
+
+    #[test]
     fn rejects_empty_and_dot_segments() {
         assert!(validate_component("").is_err());
         assert!(validate_component(".").is_err());
@@ -236,7 +245,7 @@ mod tests {
         }
 
         #[test]
-        fn device_names_are_refused_in_any_case_and_with_any_extension(device in prop::sample::select(RESERVED_DEVICES.to_vec()), upper in prop::collection::vec(any::<bool>(), 4), ext in "([.][A-Za-z0-9]{1,4}){0,2}") {
+        fn device_names_are_refused_in_any_case_and_with_any_extension(device in prop::sample::select(RESERVED_DEVICES.to_vec()), upper in prop::collection::vec(any::<bool>(), 7), ext in "([.][A-Za-z0-9]{1,4}){0,2}") {
             let cased: String = device.chars().zip(&upper).map(|(c, up)| if *up { c.to_ascii_uppercase() } else { c.to_ascii_lowercase() }).collect();
             let name = format!("{cased}{ext}");
             prop_assert!(validate_component(&name).is_err(), "{:?}", name);
