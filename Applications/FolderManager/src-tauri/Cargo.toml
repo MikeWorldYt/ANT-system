@@ -33,3 +33,9 @@ windows-core = "0.62.2"
 
 [patch.crates-io]
 wry = { path = "patches/wry" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+opt-level = 3
