@@ -28,6 +28,7 @@ struct Node {
 
 struct Stored {
     id: i64,
+    rel: Vec<String>,
     row: Row,
 }
 
@@ -36,8 +37,15 @@ struct Want {
     parent_id: i64,
     depth: i64,
     path: String,
+    rel: Vec<String>,
     name: String,
     row: Row,
+}
+
+// What a write changed: the rows it wrote by path, the empty path standing for the root's own entries, or whole subtrees.
+pub enum Written {
+    Rows(Vec<Vec<String>>),
+    Subtrees(Vec<Vec<String>>),
 }
 
 impl Store {
@@ -45,26 +53,25 @@ impl Store {
         self.read_tree().map_err(|e| db_err("read ant.db", &self.path, &e))
     }
 
-    // Writes only the rows that differ from what the db holds.
-    pub fn replace(&mut self, data: &Mapping) -> R<()> {
-        let path = self.path.clone();
-        let fail = |e: rusqlite::Error| db_err("write ant.db", &path, &e);
-        let tx = self.conn.transaction().map_err(fail)?;
-        write_tree(&tx, data).map_err(fail)?;
-        tx.commit().map_err(fail)
-    }
-
     // Writes only the subtrees at `rels` and drops their stored rows that `data` no longer holds; no paths, or the root, mean the whole tree.
-    pub fn replace_paths(&mut self, data: &Mapping, rels: &[Vec<String>]) -> R<()> {
+    pub fn replace_paths(&mut self, data: &Mapping, rels: &[Vec<String>]) -> R<Written> {
         let path = self.path.clone();
         let fail = |e: rusqlite::Error| db_err("write ant.db", &path, &e);
         let tx = self.conn.transaction().map_err(fail)?;
-        if rels.is_empty() || rels.iter().any(Vec::is_empty) {
-            write_tree(&tx, data).map_err(fail)?;
+        let written = if rels.is_empty() || rels.iter().any(Vec::is_empty) {
+            Written::Rows(write_tree(&tx, data).map_err(fail)?)
         } else {
             write_paths(&tx, data, rels).map_err(fail)?;
-        }
-        tx.commit().map_err(fail)
+            Written::Subtrees(rels.to_vec())
+        };
+        tx.commit().map_err(fail)?;
+        Ok(written)
+    }
+
+    // A node's own entries without its folders, or None when the db does not hold it.
+    pub fn read_entry(&self, rel: &[String]) -> R<Option<Mapping>> {
+        let chain = self.chain(rel).map_err(|e| db_err("read ant.db", &self.path, &e))?;
+        Ok(chain.last().filter(|_| chain.len() == rel.len()).map(|node| entry_of(&node.row)))
     }
 
     // The path down to `rel` plus everything under it, so a level opens without reading the other branches.
@@ -194,24 +201,30 @@ fn merge_extra(node: &mut Mapping, extra: Option<&str>) {
     }
 }
 
-fn write_tree(tx: &Transaction, data: &Mapping) -> rusqlite::Result<()> {
-    write_root_extra(tx, data)?;
+// Names the written rows in the order their new ids were given, then the dropped ones.
+fn write_tree(tx: &Transaction, data: &Mapping) -> rusqlite::Result<Vec<Vec<String>>> {
+    let mut written = Vec::new();
+    if write_root_extra(tx, data)? {
+        written.push(Vec::new());
+    }
     let (stored, max_id) = stored_by_path(tx)?;
     let mut wanted = Vec::new();
     let mut next_id = max_id;
-    collect(data, 0, "", 0, &stored, &mut next_id, &mut wanted);
+    collect(data, 0, &[], 0, &stored, &mut next_id, &mut wanted);
 
     let keep: HashSet<&str> = wanted.iter().map(|w| w.path.as_str()).collect();
+    let mut gone = Vec::new();
     let mut delete = tx.prepare("DELETE FROM nodes WHERE id = ?1")?;
     for (path, old) in &stored {
         if !keep.contains(path.as_str()) {
             delete.execute([old.id])?;
+            gone.push(old.rel.clone());
         }
     }
     let mut update = tx.prepare("UPDATE nodes SET type = ?1, status = ?2, extra = ?3, uid = ?4, flags = ?5 WHERE id = ?6")?;
     for w in &wanted {
         match stored.get(&w.path) {
-            Some(old) if old.row == w.row => {}
+            Some(old) if old.row == w.row => continue,
             Some(old) => {
                 update.execute(params![w.row.kind, w.row.status, w.row.extra, w.row.uid, w.row.flags, old.id])?;
             }
@@ -219,8 +232,10 @@ fn write_tree(tx: &Transaction, data: &Mapping) -> rusqlite::Result<()> {
                 insert_row(tx, w)?;
             }
         }
+        written.push(w.rel.clone());
     }
-    Ok(())
+    written.extend(gone);
+    Ok(written)
 }
 
 fn write_paths(tx: &Transaction, data: &Mapping, rels: &[Vec<String>]) -> rusqlite::Result<()> {
@@ -243,7 +258,7 @@ fn write_path(tx: &Transaction, data: &Mapping, rel: &[String], next_id: &mut i6
             None => match cursor {
                 Some(entry) => {
                     *next_id += 1;
-                    insert_row(tx, &Want { id: *next_id, parent_id, depth: depth as i64, path: String::new(), name: part.clone(), row: row_of(entry) })?;
+                    insert_row(tx, &Want { id: *next_id, parent_id, depth: depth as i64, path: String::new(), rel: Vec::new(), name: part.clone(), row: row_of(entry) })?;
                     *next_id
                 }
                 None => return Ok(()),
@@ -272,7 +287,7 @@ fn write_node(tx: &Transaction, parent_id: i64, depth: i64, name: &str, entry: &
         }
         None => {
             *next_id += 1;
-            insert_row(tx, &Want { id: *next_id, parent_id, depth, path: String::new(), name: name.to_string(), row })?;
+            insert_row(tx, &Want { id: *next_id, parent_id, depth, path: String::new(), rel: Vec::new(), name: name.to_string(), row })?;
             *next_id
         }
     };
@@ -325,12 +340,12 @@ fn delete_subtree(tx: &Transaction, id: i64) -> rusqlite::Result<()> {
     Ok(())
 }
 
-fn write_root_extra(tx: &Transaction, data: &Mapping) -> rusqlite::Result<()> {
+fn write_root_extra(tx: &Transaction, data: &Mapping) -> rusqlite::Result<bool> {
     let root_extra: Mapping = data.iter().filter(|(k, v)| !is_child(k, v)).map(|(k, v)| (k.clone(), v.clone())).collect();
     let desired = (!root_extra.is_empty()).then(|| to_text(&root_extra));
     let current: Option<String> = tx.query_row("SELECT value FROM meta WHERE key = ?1", [ROOT_EXTRA], |r| r.get(0)).optional()?;
     if current == desired {
-        return Ok(());
+        return Ok(false);
     }
     match desired {
         None => {
@@ -340,7 +355,7 @@ fn write_root_extra(tx: &Transaction, data: &Mapping) -> rusqlite::Result<()> {
             tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)", params![ROOT_EXTRA, text])?;
         }
     }
-    Ok(())
+    Ok(true)
 }
 
 // Every stored node keyed by its path, plus the highest id, so new rows never reuse one.
@@ -353,31 +368,36 @@ fn stored_by_path(conn: &Connection) -> rusqlite::Result<(HashMap<String, Stored
     let max_id = rows.iter().map(|(id, ..)| *id).max().unwrap_or(0);
     let stored = rows
         .into_iter()
-        .map(|(id, _, _, row)| (path_of(id, &names), Stored { id, row }))
+        .map(|(id, _, _, row)| {
+            let rel = rel_of(id, &names);
+            (rel.join("/"), Stored { id, rel, row })
+        })
         .collect();
     Ok((stored, max_id))
 }
 
 // Walks up the parent links; bounded by the row count so a corrupt loop cannot hang the app.
-fn path_of(id: i64, names: &HashMap<i64, (i64, String)>) -> String {
+fn rel_of(id: i64, names: &HashMap<i64, (i64, String)>) -> Vec<String> {
     let mut parts = Vec::new();
     let mut current = id;
     for _ in 0..names.len() {
         let Some((parent, name)) = names.get(&current) else { break };
-        parts.push(name.as_str());
+        parts.push(name.clone());
         current = *parent;
     }
     parts.reverse();
-    parts.join("/")
+    parts
 }
 
-fn collect(node: &Mapping, parent_id: i64, parent: &str, depth: i64, stored: &HashMap<String, Stored>, next_id: &mut i64, out: &mut Vec<Want>) {
+fn collect(node: &Mapping, parent_id: i64, parent: &[String], depth: i64, stored: &HashMap<String, Stored>, next_id: &mut i64, out: &mut Vec<Want>) {
     for (key, value) in node {
         let (Some(name), Value::Mapping(child)) = (key.as_str(), value) else { continue };
         if !is_child(key, value) {
             continue;
         }
-        let path = if parent.is_empty() { name.to_string() } else { format!("{parent}/{name}") };
+        let mut rel = parent.to_vec();
+        rel.push(name.to_string());
+        let path = rel.join("/");
         let id = match stored.get(&path) {
             Some(old) => old.id,
             None => {
@@ -385,8 +405,8 @@ fn collect(node: &Mapping, parent_id: i64, parent: &str, depth: i64, stored: &Ha
                 *next_id
             }
         };
-        out.push(Want { id, parent_id, depth, path: path.clone(), name: name.to_string(), row: row_of(child) });
-        collect(child, id, &path, depth + 1, stored, next_id, out);
+        out.push(Want { id, parent_id, depth, path, rel: rel.clone(), name: name.to_string(), row: row_of(child) });
+        collect(child, id, &rel, depth + 1, stored, next_id, out);
     }
 }
 
@@ -401,7 +421,7 @@ fn row_of(child: &Mapping) -> Row {
 }
 
 // Same rule as `child_entries`: a mapping under a non-meta string key is a child node.
-fn is_child(key: &Value, value: &Value) -> bool {
+pub(super) fn is_child(key: &Value, value: &Value) -> bool {
     key.as_str().is_some_and(|k| !META_KEYS.contains(&k)) && value.is_mapping()
 }
 

@@ -1,4 +1,5 @@
 // Tree access on ant.db: load, save, sync with the folders on disk and edit entries by path.
+pub(crate) mod marked;
 #[cfg(test)]
 mod tests;
 
@@ -8,7 +9,7 @@ use serde_yaml::{Mapping, Value};
 
 use crate::domain::tree_types::{flags_in, type_base, META_KEYS};
 use crate::domain::config::{DATA_FLAG, HIDDEN_FLAG, LOCKED_TYPES, PORTFOLIO_FOLDER, REVIEW_FOLDER, WKB_IDENTIFIERS};
-use crate::infra::storage::db::{db_path, Store};
+use crate::infra::storage::db::{db_path, tree_cache, Store};
 use crate::domain::error::R;
 use crate::infra::fs_safe::{io_err, join_rel};
 use crate::infra::footprint_file;
@@ -16,11 +17,10 @@ use crate::domain::names::{is_system_root_name, support_kind, untracked_parts};
 use crate::infra::scan::{is_real_dir, list_tracked_subdirs};
 use crate::services::tree::depth;
 
+pub(crate) use marked::{load_marked, reload_changed};
+
 pub fn load(root: &Path) -> R<Mapping> {
-    match Store::open_existing(root)? {
-        Some(store) => store.read(),
-        None => Ok(Mapping::new()),
-    }
+    tree_cache::load(root).map(|(data, _)| data)
 }
 
 // Only the path down to `rel` and what lies under it; the rest of the tree stays unread.
@@ -40,12 +40,16 @@ pub fn load_paths(root: &Path, rels: &[Vec<String>]) -> R<Mapping> {
 }
 
 pub fn save(root: &Path, data: &Mapping) -> R<()> {
-    Store::open_or_create(root)?.replace(&sort_mapping(data))
+    save_paths(root, data, &[])
 }
 
 // Writes only the subtrees at `touched`, for a change known to stay inside them; the rest of the db is not compared.
 pub fn save_paths(root: &Path, data: &Mapping, touched: &[Vec<String>]) -> R<()> {
-    Store::open_or_create(root)?.replace_paths(&sort_mapping(data), touched)
+    let data = sort_mapping(data);
+    match tree_cache::save(root, &data, touched) {
+        Some(saved) => saved,
+        None => Store::open_or_create(root)?.replace_paths(&data, touched).map(drop),
+    }
 }
 
 // Folders added on disk since the last refresh get their tree entry before any check runs.

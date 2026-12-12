@@ -6,7 +6,7 @@ use serde::Serialize;
 
 use crate::domain::config::{DEPTH_CEILING, MAX_DEPTH};
 use crate::domain::error::{FmError, R};
-use crate::infra::storage::db::Store;
+use crate::infra::storage::db::{tree_cache, Store};
 use crate::services::debug_log;
 use crate::services::index::search_index;
 use crate::services::tree::depth;
@@ -28,6 +28,9 @@ pub struct Storage {
 impl Storage {
     pub fn resolve(start: PathBuf) -> Self {
         let root = crate::infra::scan::find_root(&start);
+        if let Some(root) = &root {
+            tree_cache::serve(root);
+        }
         Self { start: RwLock::new(start), root: RwLock::new(root), lock: Mutex::new(()), readers: Mutex::new(None), reading: RwLock::new(()), index_due: Mutex::new(None) }
     }
 
@@ -67,13 +70,24 @@ impl Storage {
 
     pub fn reset(&self, start: PathBuf) {
         self.close_reader();
-        write(&self.root, crate::infra::scan::find_root(&start));
+        self.serve(crate::infra::scan::find_root(&start));
         self.set_start(start);
     }
 
     pub fn set_root(&self, root: PathBuf) {
         self.close_reader();
-        write(&self.root, Some(root));
+        self.serve(Some(root));
+    }
+
+    // Loads of the open root keep their parsed tree between calls; the root left behind is read afresh again.
+    fn serve(&self, root: Option<PathBuf>) {
+        if let Some(old) = read(&self.root) {
+            tree_cache::leave(&old);
+        }
+        if let Some(new) = &root {
+            tree_cache::serve(new);
+        }
+        write(&self.root, root);
     }
 
     // Searches read the index fields, so a deferred index write lands before them.
@@ -115,6 +129,9 @@ impl Storage {
     pub fn close_reader(&self) {
         let _no_reads = self.reading.write().unwrap_or_else(|poisoned| poisoned.into_inner());
         *self.readers.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+        if let Some(root) = read(&self.root) {
+            tree_cache::close(&root);
+        }
     }
 
     // Edits patch the search index in place, so a deferred full write must land before them.
@@ -122,6 +139,15 @@ impl Storage {
         let guard = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         self.settle_index_or_log();
         guard
+    }
+}
+
+// The kept tree holds ant.db open, so it goes with the Storage that served it.
+impl Drop for Storage {
+    fn drop(&mut self) {
+        if let Some(root) = read(&self.root) {
+            tree_cache::leave(&root);
+        }
     }
 }
 
@@ -164,6 +190,7 @@ mod tests {
 
     use super::*;
     use crate::infra::storage::db::db_path;
+    use crate::services::tree::tree_store;
     use crate::test_support::{remove_db, work};
 
     #[test]
@@ -181,6 +208,17 @@ mod tests {
         let storage = Storage::resolve(dir.path().to_path_buf());
         assert_eq!(storage.with_reader(Store::favorites).unwrap(), Vec::<Vec<String>>::new());
         assert!(storage.readers.lock().unwrap().is_some());
+    }
+
+    #[test]
+    fn closing_the_readers_lets_go_of_the_kept_tree() {
+        let dir = work("reader-kept-tree");
+        let storage = Storage::resolve(dir.path().to_path_buf());
+        assert!(!tree_store::load(dir.path()).unwrap().is_empty());
+        storage.close_reader();
+        remove_db(dir.path());
+        assert!(tree_store::load(dir.path()).unwrap().is_empty());
+        assert!(!db_path(dir.path()).exists());
     }
 
     fn idle(storage: &Storage) -> Option<usize> {

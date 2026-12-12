@@ -34,17 +34,15 @@ pub(crate) fn snapshot_unindexed(root: &Path, mode: Copies) -> R<TreeSnapshot> {
 fn synced_tree(root: &Path, mode: Copies) -> R<(TreeSnapshot, Mapping)> {
     // The sync, footprint and build passes share one listing per folder instead of each reading it.
     let _listings = ListingScope::open();
-    let base = tree_store::load(root)?;
-    let mut data = base.clone();
+    let (mut data, mark) = tree_store::load_marked(root)?;
     let mut changed = settle(root, &mut data)?;
     let mut copies = Vec::new();
     let mut warnings = Vec::new();
     if changed || !footprint::scan(root, &data)?.is_clean() {
         // Reloading under the file lock keeps this save from overwriting another process's edit.
         let _lock = StorageLock::acquire(root)?;
-        let fresh = tree_store::load(root)?;
         // An untouched db means the unlocked pass already holds the synced tree, so the disk walk is not repeated.
-        if fresh != base {
+        if let Some(fresh) = tree_store::reload_changed(root, &mark)? {
             // Another process changed the storage meanwhile, so the folders are listed afresh too.
             forget_listings();
             data = fresh;

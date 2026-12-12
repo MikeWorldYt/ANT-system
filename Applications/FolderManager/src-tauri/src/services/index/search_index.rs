@@ -3,7 +3,7 @@ use std::path::Path;
 
 use serde_yaml::Mapping;
 
-use crate::infra::storage::db::{Doc, Store};
+use crate::infra::storage::db::{tree_cache, Doc};
 use crate::domain::error::R;
 use crate::domain::search::canonical_key;
 use crate::services::tree::depth;
@@ -19,7 +19,7 @@ pub fn rebuild(root: &Path, data: &Mapping) -> R<()> {
 pub fn rebuild_from_nodes(root: &Path, nodes: &[TreeNode]) -> R<()> {
     let mut docs = Vec::new();
     collect(nodes, depth::limit(root)?, &mut docs);
-    Store::open_or_create(root)?.replace_fields(&docs)
+    tree_cache::write_beside(root, |store| store.replace_fields(&docs))
 }
 
 // Drops every path with its subtree, then indexes the filled subtrees of the ones that still exist.
@@ -31,7 +31,7 @@ pub fn update_paths(root: &Path, subtrees: &[&TreeNode], paths: &[Vec<String>]) 
     }
     // The storage root is not a node, so it has no rows to drop; an empty prefix would match them all.
     let prefixes: Vec<String> = paths.iter().filter(|p| !p.is_empty()).map(|p| p.join("/")).collect();
-    Store::open_or_create(root)?.update_paths(&prefixes, &docs)
+    tree_cache::write_beside(root, |store| store.update_paths(&prefixes, &docs))
 }
 
 fn collect(nodes: &[TreeNode], limit: usize, docs: &mut Vec<Doc>) {
@@ -64,6 +64,7 @@ mod tests {
 
     use super::*;
     use crate::domain::search::parse_query;
+    use crate::infra::storage::db::Store;
     use crate::test_support::TempDir;
 
     fn storage() -> TempDir {

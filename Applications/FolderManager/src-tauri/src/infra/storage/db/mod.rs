@@ -3,6 +3,7 @@ mod lists;
 mod meta;
 mod query;
 mod tree;
+pub(crate) mod tree_cache;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -14,6 +15,7 @@ use crate::domain::error::{FmError, R};
 use crate::infra::fs_safe::io_err;
 
 pub(crate) use query::{Doc, Suggestion};
+pub(crate) use tree::Written;
 
 const SCHEMA_VERSION: i64 = 2;
 pub(super) const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
