@@ -68,6 +68,13 @@ impl Server {
         let storage = self.storage()?;
         json(f(storage, &storage.root()?)?)
     }
+
+    // Kept connections would hold ant.db open for as long as the agent's client keeps this process alive, and Windows then refuses the app a rename or restore.
+    fn release(&self) {
+        if let Ok(storage) = &self.storage {
+            storage.close_reader();
+        }
+    }
 }
 
 fn json<T: Serialize>(value: T) -> R<Value> {

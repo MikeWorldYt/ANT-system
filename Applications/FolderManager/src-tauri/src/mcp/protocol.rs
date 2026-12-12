@@ -65,7 +65,11 @@ fn answer(server: &Server, method: &str, params: &Value) -> Result<Value, RpcErr
         "initialize" => Ok(initialize(params)),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({ "tools": tools::list() })),
-        "tools/call" => tools::call(server, params),
+        "tools/call" => {
+            let reply = tools::call(server, params);
+            server.release();
+            reply
+        }
         "resources/list" => Ok(guide::list()),
         "resources/templates/list" => Ok(json!({ "resourceTemplates": [] })),
         "resources/read" => {

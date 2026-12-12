@@ -212,6 +212,17 @@ fn search_tools_use_the_index_the_disk_and_the_suggestions() {
     assert!(suggestions.as_array().unwrap().iter().any(|x| x["value"] == "100.WORK/04.Wkb"), "{suggestions}");
 }
 
+#[test]
+fn a_tool_call_leaves_no_connection_open_whether_it_answers_or_fails() {
+    let dir = work("mcp-release");
+    let s = server(dir.path());
+    let kept = || s.storage.as_ref().unwrap().readers.lock().unwrap().is_some();
+    ok(&call(&s, "search_folders", json!({ "query": "wkb" })));
+    assert!(!kept());
+    failed(&call(&s, "get_node", json!({ "relParts": ["100.WORK", "99.Missing"] })));
+    assert!(!kept());
+}
+
 const METHODS: [&str; 4] = ["initialize", "ping", "tools/list", "tools/call"];
 const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
