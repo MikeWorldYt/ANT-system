@@ -7,6 +7,7 @@ use crate::app::storage_session::Storage;
 use crate::domain::search::{parse_query, suggest_key};
 use crate::domain::error::R;
 use crate::services::index::disk_search::{self, FileHit};
+use crate::services::index::file_search;
 use crate::services::listing::{self, Ticket};
 use crate::infra::storage::db::{Store, Suggestion};
 
@@ -46,13 +47,13 @@ pub async fn search_disk(app: AppHandle, request: u32, query: String, on_hit: Ch
     .await?
 }
 
-// Same walk as search_disk, matching file names inside the folders.
+// Reads the files table the window's watcher keeps; until it is built, the same walk as search_disk matches the file names.
 #[tauri::command]
 pub async fn search_files(app: AppHandle, request: u32, query: String) -> R<Vec<FileHit>> {
     let ticket = Ticket::take(request);
     off_thread(move || {
-        let root = app.state::<Storage>().root()?;
-        disk_search::search_files_until(&root, &parse_query(&query), || ticket.cancelled())
+        let storage = app.state::<Storage>();
+        file_search::search(&storage, &storage.root()?, &parse_query(&query), || ticket.cancelled())
     })
     .await?
 }

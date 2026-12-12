@@ -9,6 +9,7 @@ use serde::Serialize;
 
 use super::{log, watch, ApplyReport};
 use crate::infra::storage::changes::{self, News};
+use crate::services::index::file_index;
 
 // A rename or location change only swaps the root in memory, so polling it is how the watcher notices.
 const FOLLOW: Duration = Duration::from_millis(500);
@@ -89,6 +90,8 @@ fn run(root: &Path, stop: &AtomicBool, on_changed: &dyn Fn(StorageChanged)) {
     // Changes made before the window opened are already in what it loaded.
     let mut seen = 0;
     news_since(root, &mut seen);
+    // Only the window searches files, so only its watcher keeps the files table.
+    let _files = file_index::watched(root);
     let mut on_applied = |report: &ApplyReport| {
         if let Some(event) = changed_event(report, news_since(root, &mut seen)) {
             on_changed(event);

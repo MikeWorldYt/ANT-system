@@ -1,4 +1,5 @@
 // SQLite store of the tree and its search fields under <root>/.ant; the only copy of the tree.
+mod files;
 mod lists;
 mod meta;
 mod query;
@@ -14,6 +15,7 @@ use crate::domain::config::{DATA_DIR, DB_FILENAME};
 use crate::domain::error::{FmError, R};
 use crate::infra::fs_safe::io_err;
 
+pub(crate) use files::{folder_key, folder_parts, FilesChange};
 pub(crate) use query::{Doc, Suggestion};
 pub(crate) use tree::Written;
 

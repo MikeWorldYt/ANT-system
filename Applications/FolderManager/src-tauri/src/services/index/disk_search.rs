@@ -13,7 +13,7 @@ use crate::infra::storage::info::read_info;
 use crate::services::tree::tree_store::{self, get_node};
 
 // Past this many matches the walk stops, so a broad search cannot grow the list without bound.
-const CAP: usize = 300;
+pub(super) const CAP: usize = 300;
 
 #[derive(Debug, serde::Serialize)]
 pub struct FileHit {
@@ -42,14 +42,13 @@ pub fn search_disk_each(root: &Path, query: &Query, cancelled: impl Fn() -> bool
     Ok(())
 }
 
-// A file search needs words, an extension or a file filter: scope and info filters alone only narrow which folders are read.
 pub fn search_files(root: &Path, query: &Query) -> R<Vec<FileHit>> {
     search_files_until(root, query, || false)
 }
 
 pub fn search_files_until(root: &Path, query: &Query, cancelled: impl Fn() -> bool) -> R<Vec<FileHit>> {
     let mut found = Vec::new();
-    if query.extra.folders_only() || (query.text.is_empty() && query.exts.is_empty() && !query.extra.picks_files()) {
+    if !wants_files(query) {
         return Ok(found);
     }
     let data = tree_store::load(root)?;
@@ -72,13 +71,17 @@ pub fn search_files_until(root: &Path, query: &Query, cancelled: impl Fn() -> bo
     }
 }
 
+// A file search needs words, an extension or a file filter: scope and info filters alone only narrow which folders are read.
+pub(super) fn wants_files(query: &Query) -> bool {
+    !query.extra.folders_only() && !(query.text.is_empty() && query.exts.is_empty() && !query.extra.picks_files())
+}
+
 // Visits every folder that is not hidden, parents first; `stop` returning true ends the walk.
 fn visit(dir: &Path, parts: &mut Vec<String>, data: &Mapping, query: &Query, stop: &mut dyn FnMut(&Path, &[String]) -> bool) -> R<bool> {
     for name in visible_folders(dir)? {
         let folder = dir.join(&name);
         parts.push(name);
-        // A hidden, excluded or out-of-scope folder is neither matched nor read.
-        if query.excludes(parts) || query.outside_scope(parts) || !query.extra.depth_ok(query.levels(parts)) || get_node(data, parts).is_some_and(|node| flags_in(node).iter().any(|f| f == HIDDEN_FLAG)) {
+        if skipped(data, parts, query) {
             parts.pop();
             continue;
         }
@@ -91,8 +94,13 @@ fn visit(dir: &Path, parts: &mut Vec<String>, data: &Mapping, query: &Query, sto
     Ok(false)
 }
 
+// A hidden, excluded or out-of-scope folder is neither matched nor read, and the walk never enters it.
+pub(super) fn skipped(data: &Mapping, parts: &[String], query: &Query) -> bool {
+    query.excludes(parts) || query.outside_scope(parts) || !query.extra.depth_ok(query.levels(parts)) || get_node(data, parts).is_some_and(|node| flags_in(node).iter().any(|f| f == HIDDEN_FLAG))
+}
+
 // Dot files are the system's own (.ant, thumbnails), so they never show up as results.
-fn list_files(dir: &Path) -> R<Vec<String>> {
+pub(super) fn list_files(dir: &Path) -> R<Vec<String>> {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => return Ok(Vec::new()),
@@ -119,7 +127,7 @@ fn matches(folder: &Path, parts: &[String], query: &Query) -> bool {
 }
 
 // Metadata is read last, only for names that already match, since it costs a call per file.
-fn file_matches(folder: &Path, name: &str, query: &Query) -> bool {
+pub(super) fn file_matches(folder: &Path, name: &str, query: &Query) -> bool {
     query.ext_matches(name)
         && name_matches(name, query)
         && (!query.extra.needs_meta() || std::fs::metadata(folder.join(name)).is_ok_and(|m| query.extra.meta_ok(&m, true)))
@@ -130,7 +138,7 @@ fn name_matches(name: &str, query: &Query) -> bool {
 }
 
 // The folder's place and info decide whether it, or the files inside it, can match.
-fn in_query(folder: &Path, parts: &[String], query: &Query) -> bool {
+pub(super) fn in_query(folder: &Path, parts: &[String], query: &Query) -> bool {
     let in_scope = match &query.scope {
         Some(scope) => scope_matches(parts, scope),
         None => true,

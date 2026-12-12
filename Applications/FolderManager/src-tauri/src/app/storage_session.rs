@@ -8,7 +8,7 @@ use crate::domain::config::{DEPTH_CEILING, MAX_DEPTH};
 use crate::domain::error::{FmError, R};
 use crate::infra::storage::db::{tree_cache, Store};
 use crate::services::debug_log;
-use crate::services::index::search_index;
+use crate::services::index::{file_index, search_index};
 use crate::services::tree::depth;
 use crate::services::tree::tree_node::TreeNode;
 use crate::services::updater;
@@ -131,6 +131,7 @@ impl Storage {
         *self.readers.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
         if let Some(root) = read(&self.root) {
             tree_cache::close(&root);
+            file_index::forget(&root);
         }
     }
 
