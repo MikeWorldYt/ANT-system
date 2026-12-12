@@ -52,7 +52,7 @@ fn remove(file: &Path) {
     }
 }
 
-// Run in `cwd`, the temp folder holding the scan, so the client reads no project of the user's and its Read stays beside the scan.
+// Run in `cwd`, the temp folder holding the scan, so the client reads no project of the user's.
 pub(super) fn ask(runner: Runner, cli: &Path, cwd: &Path, prompt: String, cancelled: &dyn Fn() -> bool) -> R<Option<String>> {
     let (answer, prompt_file) = (cwd.join(ANSWER_FILE), cwd.join(PROMPT_FILE));
     remove(&answer);
@@ -84,9 +84,8 @@ pub(super) fn ask(runner: Runner, cli: &Path, cwd: &Path, prompt: String, cancel
 fn stop(child: &mut Child, name: &str) {
     #[cfg(windows)]
     {
-        let mut kill = Command::new("taskkill");
+        let mut kill = crate::platform::windows::system::system_command("taskkill.exe");
         kill.args(["/PID", &child.id().to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null());
-        std::os::windows::process::CommandExt::creation_flags(&mut kill, crate::platform::windows::powershell::CREATE_NO_WINDOW);
         if let Err(e) = kill.status() {
             eprintln!("Could not stop the {name} process tree: {e}");
         }

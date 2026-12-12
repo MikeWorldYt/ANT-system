@@ -8,8 +8,8 @@ use crate::services::ai_clients::{headless_cli, internal, list, AiClient};
 // The prompt goes through stdin: a long text with quotes and line breaks cannot pass as an argument of a `.cmd` shim.
 const ASK: &str = "Follow the instructions given on standard input.";
 const FILE_ASK: &str = "Follow the instructions in the file prompt.md in the current folder and reply with only the dictionary markdown.";
-// No MCP servers and no shell or edits: the file names it reads are the user's data and must not be able to steer it into the storage.
-const CLAUDE_ARGS: [&str; 13] = ["-p", ASK, "--output-format", "text", "--strict-mcp-config", "--allowedTools", "WebFetch(domain:ant.mikeworld.dev)", "Read", "--disallowedTools", "Bash", "Edit", "Write", "NotebookEdit"];
+// No MCP servers, shell, edits or allowed Read (the scan is already in the prompt): the file names in it are the user's data and must not steer it into the storage or other files.
+const CLAUDE_ARGS: [&str; 12] = ["-p", ASK, "--output-format", "text", "--strict-mcp-config", "--allowedTools", "WebFetch(domain:ant.mikeworld.dev)", "--disallowedTools", "Bash", "Edit", "Write", "NotebookEdit"];
 const CODEX_ARGS: [&str; 7] = ["exec", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never", "--output-last-message"];
 const OPENCODE_PERMISSION: &str = r#"{"edit":"deny","bash":"deny"}"#;
 const NONE: &str = "Connect an AI client (Claude Code, Codex or OpenCode) in Connect with your AI Client to build dictionaries with AI.";
