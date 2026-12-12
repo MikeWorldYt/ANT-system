@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::domain::config::TRASH_DIR;
 use crate::domain::error::{FmError, R};
-use crate::infra::fs_safe::io_err;
+use crate::infra::fs_safe::{io_err, resolve};
 use crate::services::ops_log;
 
 pub const HOLD: Duration = Duration::from_secs(2 * 60 * 60);
@@ -69,8 +69,14 @@ fn drop_if_empty(root: &Path) {
 struct Entry {
     dir: PathBuf,
     item: PathBuf,
-    origin: PathBuf,
+    origin: String,
     held_ms: u128,
+}
+
+// origin.txt sits in a storage that may be crafted, so every part is checked before anything moves.
+fn origin_path(root: &Path, origin: &str) -> R<PathBuf> {
+    let parts: Vec<String> = origin.split(['/', '\\']).map(String::from).collect();
+    resolve(root, &parts)
 }
 
 fn entries(root: &Path) -> Vec<Entry> {
@@ -81,7 +87,7 @@ fn entries(root: &Path) -> Vec<Entry> {
         .filter_map(|e| {
             let dir = e.path();
             let held_ms = e.file_name().to_string_lossy().split('-').next()?.parse().ok()?;
-            let origin = root.join(fs::read_to_string(dir.join(ORIGIN)).ok()?.trim());
+            let origin = fs::read_to_string(dir.join(ORIGIN)).ok()?.trim().to_string();
             let item = fs::read_dir(&dir).ok()?.flatten().map(|f| f.path()).find(|p| p.file_name().is_some_and(|n| n != ORIGIN))?;
             Some(Entry { dir, item, origin, held_ms })
         })
@@ -97,20 +103,21 @@ pub fn pending(root: &Path) -> usize {
 // The newest deletion goes back where it was; its parent folder is made again if it went too.
 pub fn undo_last(root: &Path) -> R<Option<PathBuf>> {
     let Some(last) = entries(root).pop() else { return Ok(None) };
-    if last.origin.exists() {
-        return Err(FmError::Internal { message: format!("{} already exists, so the deleted item was not put back", last.origin.display()) });
+    let origin = origin_path(root, &last.origin)?;
+    if origin.exists() {
+        return Err(FmError::Internal { message: format!("{} already exists, so the deleted item was not put back", origin.display()) });
     }
-    if let Some(parent) = last.origin.parent() {
+    if let Some(parent) = origin.parent() {
         fs::create_dir_all(parent).map_err(|e| io_err("make the folder again", parent, &e))?;
     }
-    let back = fs::rename(&last.item, &last.origin);
-    ops_log::outcome(root, "restore (Ctrl+Z)", &ops_log::rel(root, &last.origin), &back);
+    let back = fs::rename(&last.item, &origin);
+    ops_log::outcome(root, "restore (Ctrl+Z)", &ops_log::rel(root, &origin), &back);
     back.map_err(|e| io_err("put back from the trash", &last.item, &e))?;
     if let Err(e) = fs::remove_dir_all(&last.dir) {
         eprintln!("Could not remove the trash entry {}: {e}", last.dir.display());
     }
     drop_if_empty(root);
-    Ok(Some(last.origin))
+    Ok(Some(origin))
 }
 
 // Sends held items older than `older_than` (every item when None) to the Recycle Bin; one that will not go stays for the next pass.
@@ -119,7 +126,7 @@ pub fn flush(root: &Path, older_than: Option<Duration>, recycle: impl Fn(&Path) 
     let mut failures = Vec::new();
     for e in entries(root).into_iter().filter(|e| limit.is_none_or(|l| e.held_ms <= l)) {
         let sent = recycle(&e.item);
-        ops_log::outcome(root, "to Recycle Bin", &ops_log::rel(root, &e.origin), &sent);
+        ops_log::outcome(root, "to Recycle Bin", &e.origin.replace('\\', "/"), &sent);
         match sent {
             Ok(()) => {
                 if let Err(r) = fs::remove_dir_all(&e.dir) {
@@ -160,6 +167,45 @@ mod tests {
         assert_eq!(pending(root), 0);
         assert_eq!(undo_last(root).unwrap(), None);
         assert!(!root.join(TRASH_DIR).exists(), "an emptied trash removes itself");
+    }
+
+    fn crafted_entry(root: &Path, origin: &str) -> PathBuf {
+        let entry = root.join(TRASH_DIR).join("1-0");
+        fs::create_dir_all(&entry).unwrap();
+        fs::write(entry.join(ORIGIN), origin).unwrap();
+        fs::write(entry.join("payload.txt"), "x").unwrap();
+        entry
+    }
+
+    #[test]
+    fn undo_refuses_origins_that_traverse_or_are_absolute_or_reserved() {
+        let dir = TempDir::new("held-trash-crafted");
+        let outside = TempDir::new("held-trash-outside");
+        let absolute = outside.path().join("payload.txt").to_string_lossy().into_owned();
+        let cases = ["../escaped.txt", "100.A/../../escaped.txt", "100.A\\..\\..\\escaped.txt", "/escaped.txt", "C:\\escaped.txt", absolute.as_str(), "", "100.A/CON", ".ant-trash/x"];
+        for bad in cases {
+            let root = dir.path();
+            let entry = crafted_entry(root, bad);
+            let err = undo_last(root).unwrap_err();
+            assert!(matches!(err, FmError::InvalidPath { .. }), "{bad:?} gave {err:?}");
+            assert!(entry.join("payload.txt").is_file(), "{bad:?} moved the payload");
+            fs::remove_dir_all(&entry).unwrap();
+        }
+        assert!(!dir.path().parent().unwrap().join("escaped.txt").exists());
+        assert!(!outside.path().join("payload.txt").exists());
+    }
+
+    #[test]
+    fn undo_restores_a_valid_nested_origin_written_with_either_separator() {
+        let dir = TempDir::new("held-trash-valid");
+        let root = dir.path();
+        for origin in ["100.A/01.B/payload.txt", "100.A\\01.B\\payload.txt"] {
+            let entry = crafted_entry(root, origin);
+            assert_eq!(undo_last(root).unwrap(), Some(root.join("100.A").join("01.B").join("payload.txt")));
+            assert!(root.join("100.A/01.B/payload.txt").is_file());
+            assert!(!entry.exists());
+            fs::remove_dir_all(root.join("100.A")).unwrap();
+        }
     }
 
     #[test]
