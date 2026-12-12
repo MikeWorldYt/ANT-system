@@ -10,8 +10,11 @@ use crate::services::downloads::is_root;
 
 pub const SCHEME: &str = "fmmedia";
 
-// Larger ranges are cut, so a seek never reads a whole video into memory; a plain request, as for a picture, gets the whole file.
+// Larger ranges are cut, so a seek never reads a whole video into memory.
 const MAX_CHUNK: u64 = 4 * 1024 * 1024;
+
+// A plain request, as for a picture, gets the whole file up to this size; a bigger one gets a first partial chunk, so a huge file never fills the memory.
+const MAX_WHOLE: u64 = 32 * 1024 * 1024;
 
 const TYPES: &[(&str, &str)] = &[
     ("png", "image/png"), ("jpg", "image/jpeg"), ("jpeg", "image/jpeg"), ("jfif", "image/jpeg"), ("gif", "image/gif"), ("webp", "image/webp"), ("bmp", "image/bmp"), ("svg", "image/svg+xml"), ("avif", "image/avif"),
@@ -40,8 +43,7 @@ fn serve(root: Option<&Path>, system: &dyn Fn(&str) -> Option<PathBuf>, request:
     let mut file = File::open(&path).map_err(|_| StatusCode::NOT_FOUND)?;
     let size = file.metadata().map_err(|_| StatusCode::NOT_FOUND)?.len();
     let range = request.headers().get("range").and_then(|v| v.to_str().ok()).and_then(|v| parse_range(v, size));
-    let (start, end) = range.unwrap_or((0, size.saturating_sub(1)));
-    let end = if range.is_some() { end.min(start + MAX_CHUNK - 1) } else { end }.min(size.saturating_sub(1));
+    let (start, end) = body_span(range, size);
     let mut body = vec![0; if size == 0 { 0 } else { (end - start + 1) as usize }];
     file.seek(SeekFrom::Start(start)).and_then(|_| file.read_exact(&mut body)).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let builder = Response::builder().header("Content-Type", mime).header("Accept-Ranges", "bytes").header("Content-Length", body.len().to_string());
@@ -51,6 +53,11 @@ fn serve(root: Option<&Path>, system: &dyn Fn(&str) -> Option<PathBuf>, request:
         builder
     };
     builder.body(body).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+fn body_span(range: Option<(u64, u64)>, size: u64) -> (u64, u64) {
+    let (start, end) = range.map_or((0, MAX_WHOLE - 1), |(start, end)| (start, end.min(start + MAX_CHUNK - 1)));
+    (start, end.min(size.saturating_sub(1)))
 }
 
 fn parse_range(value: &str, size: u64) -> Option<(u64, u64)> {
@@ -93,6 +100,15 @@ mod tests {
         assert_eq!(parse_range("bytes=8-2", 10), None);
         assert_eq!(decode("100.WORK%2F02.B%2F%C3%B1.png").as_deref(), Some("100.WORK/02.B/ñ.png"));
         assert_eq!(decode("%2"), None);
+    }
+
+    #[test]
+    fn a_body_never_exceeds_its_cap() {
+        assert_eq!(body_span(None, 10), (0, 9));
+        assert_eq!(body_span(None, 0), (0, 0));
+        assert_eq!(body_span(None, 5 * MAX_WHOLE), (0, MAX_WHOLE - 1));
+        assert_eq!(body_span(Some((4, 9)), 10), (4, 9));
+        assert_eq!(body_span(Some((0, 5 * MAX_CHUNK)), 10 * MAX_CHUNK), (0, MAX_CHUNK - 1));
     }
 
     proptest! {
