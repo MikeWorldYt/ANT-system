@@ -152,3 +152,19 @@ pub(crate) fn recycle_tracked(path: &std::path::Path, recycle: impl Fn(&std::pat
     transfer::item_done(&path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), bytes);
     Ok(())
 }
+
+// The batch goes to the Recycle Bin in one call; each item that left reports itself and the first that stayed is the error.
+pub(crate) fn recycle_tracked_all(paths: &[std::path::PathBuf], recycle: impl FnOnce(&[std::path::PathBuf]) -> Vec<Result<(), String>>) -> Result<(), String> {
+    transfer::checkpoint().map_err(|e| e.to_string())?;
+    let sizes: Vec<u64> = paths.iter().map(|p| transfer::size_of(p)).collect();
+    let mut failure = None;
+    for ((path, bytes), sent) in paths.iter().zip(sizes).zip(recycle(paths)) {
+        match sent {
+            Ok(()) => transfer::item_done(&path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), bytes),
+            Err(e) => {
+                failure.get_or_insert(format!("Could not delete {}: {e}", path.display()));
+            }
+        }
+    }
+    failure.map_or(Ok(()), Err)
+}

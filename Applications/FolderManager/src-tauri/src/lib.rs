@@ -72,7 +72,7 @@ pub fn run() {
                 let mut older_than = None;
                 loop {
                     if let Ok(root) = held.state::<Storage>().root() {
-                        for failure in services::held_trash::flush(&root, older_than, platform::recycle::send_to_recycle_bin) {
+                        for failure in services::held_trash::flush(&root, older_than, platform::recycle::send_many_to_recycle_bin) {
                             eprintln!("Could not send a held deletion to the Recycle Bin: {failure}");
                         }
                     }
@@ -295,7 +295,7 @@ pub fn run() {
                 }
                 // Closing the app ends the undo window: everything held goes to the Recycle Bin now.
                 if let Ok(root) = app.state::<Storage>().root() {
-                    for failure in services::held_trash::flush(&root, None, platform::recycle::send_to_recycle_bin) {
+                    for failure in services::held_trash::flush(&root, None, platform::recycle::send_many_to_recycle_bin) {
                         eprintln!("Could not send a held deletion to the Recycle Bin: {failure}");
                     }
                 }

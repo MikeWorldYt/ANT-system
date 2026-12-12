@@ -181,9 +181,7 @@ pub(super) fn call(server: &Server, name: &str, arguments: &Value) -> Result<R<V
             server.outside("Delete downloads", true, items, |root| {
                 let paths = a.targets.iter().map(|rel| in_downloads(rel)).collect::<R<Vec<_>>>()?;
                 server.deleting(root, &paths, || {
-                    for path in &paths {
-                        server.recycle_tracked(path).map_err(|e| FmError::Internal { message: format!("Could not delete {}: {e}", path.display()) })?;
-                    }
+                    server.recycle_tracked_all(&paths).map_err(|message| FmError::Internal { message })?;
                     Ok(format!("Sent {} items of Downloads to the Recycle Bin", a.targets.len()))
                 })
             })

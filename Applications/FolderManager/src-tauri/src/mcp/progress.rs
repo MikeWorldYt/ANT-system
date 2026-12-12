@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::Server;
-use crate::commands::transfer::recycle_tracked;
+use crate::commands::transfer::{recycle_tracked, recycle_tracked_all};
 use crate::domain::error::{FmError, R};
 use crate::services::bridge::{client, UiCall};
 use crate::services::transfer;
@@ -93,6 +93,10 @@ impl Server {
 
     pub(super) fn recycle_tracked(&self, path: &Path) -> Result<(), String> {
         recycle_tracked(path, self.recycle)
+    }
+
+    pub(super) fn recycle_tracked_all(&self, paths: &[PathBuf]) -> Result<(), String> {
+        recycle_tracked_all(paths, self.recycle_all)
     }
 
     // Without the app running the work goes on silently; with it, a cancel in the window stops the work and comes back as a refusal.

@@ -38,7 +38,7 @@ use retry::{Retry, RETRY};
 use crate::app::storage_session::Storage;
 use crate::domain::error::{FmError, R};
 use crate::infra::storage::{known, pointer};
-use crate::platform::recycle::send_to_recycle_bin;
+use crate::platform::recycle::{send_many_to_recycle_bin, send_to_recycle_bin};
 use crate::services::watch::local_data_dir;
 
 const NO_STORAGE: &str = "No storage given: start the server with `--mcp <storage path>`, or open a storage in Folder Manager once so it is remembered";
@@ -46,6 +46,7 @@ const NO_STORAGE: &str = "No storage given: start the server with `--mcp <storag
 pub struct Server {
     storage: Result<Storage, String>,
     recycle: fn(&Path) -> Result<(), String>,
+    recycle_all: fn(&[PathBuf]) -> Vec<Result<(), String>>,
     retry: Retry,
     bridge: Result<PathBuf, String>,
     gate: Gate,
@@ -55,7 +56,7 @@ pub struct Server {
 impl Server {
     pub fn open(arg: Option<PathBuf>, remembered: impl FnOnce() -> Option<PathBuf>) -> Self {
         let storage = arg.or_else(remembered).map(Storage::resolve).ok_or_else(|| NO_STORAGE.to_string());
-        Self { storage, recycle: send_to_recycle_bin, retry: RETRY, bridge: ui::bridge_file(), gate: Gate::App, confirm_wait: CONFIRM_WAIT }
+        Self { storage, recycle: send_to_recycle_bin, recycle_all: send_many_to_recycle_bin, retry: RETRY, bridge: ui::bridge_file(), gate: Gate::App, confirm_wait: CONFIRM_WAIT }
     }
 
     fn storage(&self) -> R<&Storage> {

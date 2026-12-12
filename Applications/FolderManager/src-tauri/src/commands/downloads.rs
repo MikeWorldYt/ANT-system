@@ -8,7 +8,7 @@ use super::open::{launcher, revealer};
 use crate::domain::error::{FmError, R};
 use crate::infra::fs_safe::validate_component;
 use crate::platform::clipboard::Paste;
-use crate::platform::{clipboard, recycle::send_to_recycle_bin};
+use crate::platform::{clipboard, recycle::{send_many_to_recycle_bin, send_to_recycle_bin}};
 use crate::services::downloads;
 use crate::services::mutations::copy_whole;
 use crate::services::preview;
@@ -205,11 +205,8 @@ pub(super) fn place_pasted(from: &Path, to: &Path, copy: bool) -> R<()> {
 pub async fn delete_downloads(app: AppHandle, root: Option<String>, targets: Vec<Vec<String>>) -> R<()> {
     off_thread(move || {
         let base = root_of(&app, root)?;
-        for rel in &targets {
-            let path = downloads::path_of(&base, rel)?;
-            super::transfer::recycle_tracked(&path, send_to_recycle_bin).map_err(|e| FmError::Internal { message: format!("Could not delete {}: {e}", path.display()) })?;
-        }
-        Ok(())
+        let paths = targets.iter().map(|rel| downloads::path_of(&base, rel)).collect::<R<Vec<PathBuf>>>()?;
+        super::transfer::recycle_tracked_all(&paths, send_many_to_recycle_bin).map_err(|message| FmError::Internal { message })
     })
     .await?
 }

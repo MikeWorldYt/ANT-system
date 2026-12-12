@@ -1,55 +1,16 @@
 // Sends a deleted folder or file to the Recycle Bin from where it sits, so a restore puts it back in place.
+use std::os::windows::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf, Prefix};
 
-// SHFileOperationW reports failed or cancelled recycles; flags 0x4454 (ALLOWUNDO|NOCONFIRMATION|WANTNUKEWARNING|NOERRORUI|SILENT) leave only the permanent-delete warning.
-const RECYCLE_TYPE: &str = r#"
-using System;
-using System.Runtime.InteropServices;
-public static class AntRecycleBin {
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct SHFILEOPSTRUCTW {
-        public IntPtr hwnd;
-        public uint wFunc;
-        public string pFrom;
-        public string pTo;
-        public ushort fFlags;
-        [MarshalAs(UnmanagedType.Bool)] public bool fAnyOperationsAborted;
-        public IntPtr hNameMappings;
-        public string lpszProgressTitle;
-    }
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    private static extern int SHFileOperationW(ref SHFILEOPSTRUCTW op);
-    public static string Send(string path) {
-        if (IntPtr.Size != 8) { return "only 64-bit PowerShell is supported"; }
-        SHFILEOPSTRUCTW op = new SHFILEOPSTRUCTW();
-        op.wFunc = 3;
-        op.pFrom = path + "\0";
-        op.fFlags = 0x4454;
-        int code = SHFileOperationW(ref op);
-        if (code != 0) { return "SHFileOperation failed with code 0x" + code.ToString("X"); }
-        if (op.fAnyOperationsAborted) { return "the operation was cancelled"; }
-        return "";
-    }
-}
-"#;
+use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
+use windows_sys::Win32::UI::Shell::{SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING, FO_DELETE, SHFILEOPSTRUCTW};
 
-// Removable and network drives have no Recycle Bin, where Windows would delete without asking.
-const RECYCLE_SCRIPT: &str = "$ErrorActionPreference = 'Stop'; \
-    $out = [IO.StreamWriter]::new([Console]::OpenStandardOutput(), [Text.UTF8Encoding]::new($false)); \
-    try { \
-        $path = $env:ANT_RECYCLE_PATH; \
-        if ([IO.DriveInfo]::new([IO.Path]::GetPathRoot($path)).DriveType -ne 'Fixed') { throw 'This drive has no Recycle Bin' }; \
-        if (-not (Test-Path -LiteralPath $path)) { throw ('The item is missing: ' + $path) }; \
-        Add-Type -TypeDefinition $env:ANT_RECYCLE_TYPE; \
-        $failure = [AntRecycleBin]::Send($path); \
-        if ($failure) { throw $failure }; \
-        if (Test-Path -LiteralPath $path) { throw 'The folder is still there' }; \
-        exit 0 \
-    } catch { $out.WriteLine($_.Exception.Message); $out.Flush(); exit 1 }";
+// Only the permanent-delete warning is left, for an item too big for the Recycle Bin.
+const FLAGS: u16 = (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING | FOF_NOERRORUI | FOF_SILENT) as u16;
+// DRIVE_FIXED from GetDriveTypeW, kept here so no other windows-sys feature is needed.
+const DRIVE_FIXED: u32 = 3;
 
-const RECYCLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
-
-// The shell and DriveInfo refuse \\?\ paths, and without the prefix Windows rewrites a name like "notes." into what may be another file.
+// The shell refuses \\?\ paths, and without the prefix Windows rewrites a name like "notes." into what may be another file.
 fn shell_path(path: &Path) -> Result<PathBuf, String> {
     let mut parts = path.components();
     let Some(Component::Prefix(prefix)) = parts.next() else { return Ok(path.to_path_buf()) };
@@ -71,10 +32,67 @@ fn shell_path(path: &Path) -> Result<PathBuf, String> {
     }
 }
 
-pub(crate) fn send_to_recycle_bin(path: &Path) -> Result<(), String> {
+fn drive_root(path: &Path) -> PathBuf {
+    path.components().take_while(|c| matches!(c, Component::Prefix(_) | Component::RootDir)).collect()
+}
+
+// SHFileOperationW reads pFrom as names each ending in a null, with an extra null closing the list.
+fn path_list(paths: &[PathBuf]) -> Vec<u16> {
+    paths.iter().flat_map(|p| p.as_os_str().encode_wide().chain([0])).chain([0]).collect()
+}
+
+fn present(path: &Path) -> bool {
+    path.symlink_metadata().is_ok()
+}
+
+// Removable and network drives have no Recycle Bin, where Windows would delete without asking.
+fn recyclable(path: &Path) -> Result<PathBuf, String> {
     let path = shell_path(path)?;
-    let env = [("ANT_RECYCLE_PATH", path.as_os_str()), ("ANT_RECYCLE_TYPE", std::ffi::OsStr::new(RECYCLE_TYPE))];
-    crate::platform::windows::powershell::run_powershell(RECYCLE_SCRIPT, &env, None, RECYCLE_TIMEOUT).map(|_| ())
+    if path.as_os_str().encode_wide().any(|unit| unit == 0) {
+        return Err(format!("{} holds a null character", path.display()));
+    }
+    let root: Vec<u16> = drive_root(&path).as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: root is a null-terminated UTF-16 string that outlives the call.
+    if unsafe { GetDriveTypeW(root.as_ptr()) } != DRIVE_FIXED {
+        return Err("This drive has no Recycle Bin".to_string());
+    }
+    if !present(&path) {
+        return Err(format!("The item is missing: {}", path.display()));
+    }
+    Ok(path)
+}
+
+fn shell_delete(paths: &[PathBuf]) -> Result<(), String> {
+    let list = path_list(paths);
+    let mut op = SHFILEOPSTRUCTW { wFunc: FO_DELETE, pFrom: list.as_ptr(), fFlags: FLAGS, ..Default::default() };
+    // SAFETY: pFrom points at a double-null-terminated list that outlives the call, and every other pointer is null.
+    let code = unsafe { SHFileOperationW(&mut op) };
+    if code != 0 {
+        return Err(format!("SHFileOperation failed with code 0x{code:X}"));
+    }
+    if op.fAnyOperationsAborted != 0 {
+        return Err("the operation was cancelled".to_string());
+    }
+    Ok(())
+}
+
+// One shell call for every path that passes the checks; an item still there afterwards is the one that did not go.
+pub(crate) fn send_many_to_recycle_bin(paths: &[PathBuf]) -> Vec<Result<(), String>> {
+    let checked: Vec<Result<PathBuf, String>> = paths.iter().map(|p| recyclable(p)).collect();
+    let ready: Vec<PathBuf> = checked.iter().filter_map(|c| c.as_ref().ok().cloned()).collect();
+    let sent = if ready.is_empty() { Ok(()) } else { shell_delete(&ready) };
+    checked
+        .into_iter()
+        .map(|c| match c {
+            Err(why) => Err(why),
+            Ok(path) if !present(&path) => Ok(()),
+            Ok(path) => Err(sent.clone().err().unwrap_or_else(|| format!("{} is still there", path.display()))),
+        })
+        .collect()
+}
+
+pub(crate) fn send_to_recycle_bin(path: &Path) -> Result<(), String> {
+    send_many_to_recycle_bin(&[path.to_path_buf()]).swap_remove(0)
 }
 
 #[cfg(test)]
@@ -99,5 +117,20 @@ mod tests {
         for path in [r"\\?\D:\Work\notes.", r"\\?\D:\Work\notes ", r"\\?\D:\Work\..\notes.txt"] {
             assert!(shell_path(Path::new(path)).is_err(), "{path}");
         }
+    }
+
+    #[test]
+    fn the_path_list_ends_each_name_and_the_list_with_a_null() {
+        let list = path_list(&[PathBuf::from(r"D:\a"), PathBuf::from(r"D:\bc")]);
+        let expected: Vec<u16> = "D:\\a\0D:\\bc\0\0".encode_utf16().collect();
+        assert_eq!(list, expected);
+        assert_eq!(path_list(&[PathBuf::from(r"D:\a")]), "D:\\a\0\0".encode_utf16().collect::<Vec<u16>>());
+    }
+
+    #[test]
+    fn the_drive_root_keeps_the_prefix_and_its_backslash() {
+        assert_eq!(drive_root(Path::new(r"D:\Work\notes.txt")), PathBuf::from(r"D:\"));
+        assert_eq!(drive_root(Path::new(r"\\host\share\Work\notes.txt")), PathBuf::from(r"\\host\share\"));
+        assert_eq!(drive_root(Path::new(r"Work\notes.txt")), PathBuf::new());
     }
 }

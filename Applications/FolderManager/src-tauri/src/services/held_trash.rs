@@ -121,11 +121,13 @@ pub fn undo_last(root: &Path) -> R<Option<PathBuf>> {
 }
 
 // Sends held items older than `older_than` (every item when None) to the Recycle Bin; one that will not go stays for the next pass.
-pub fn flush(root: &Path, older_than: Option<Duration>, recycle: impl Fn(&Path) -> Result<(), String>) -> Vec<String> {
+pub fn flush(root: &Path, older_than: Option<Duration>, recycle: impl FnOnce(&[PathBuf]) -> Vec<Result<(), String>>) -> Vec<String> {
     let limit = older_than.map(|d| now_ms().saturating_sub(d.as_millis()));
+    let due: Vec<Entry> = entries(root).into_iter().filter(|e| limit.is_none_or(|l| e.held_ms <= l)).collect();
+    // The whole batch goes in one call, which answers item by item.
+    let results = recycle(&due.iter().map(|e| e.item.clone()).collect::<Vec<_>>());
     let mut failures = Vec::new();
-    for e in entries(root).into_iter().filter(|e| limit.is_none_or(|l| e.held_ms <= l)) {
-        let sent = recycle(&e.item);
+    for (e, sent) in due.into_iter().zip(results) {
         ops_log::outcome(root, "to Recycle Bin", &e.origin.replace('\\', "/"), &sent);
         match sent {
             Ok(()) => {
@@ -160,9 +162,9 @@ mod tests {
 
         hold(root, &root.join("100.A/01.B/x.txt")).unwrap();
         let sent = std::cell::RefCell::new(Vec::new());
-        assert!(flush(root, Some(HOLD), |p| { sent.borrow_mut().push(p.to_path_buf()); Ok(()) }).is_empty());
+        assert!(flush(root, Some(HOLD), |items| items.iter().map(|p| { sent.borrow_mut().push(p.to_path_buf()); Ok(()) }).collect()).is_empty());
         assert!(sent.borrow().is_empty(), "a fresh deletion waits out the hold");
-        assert!(flush(root, None, |p| { sent.borrow_mut().push(p.to_path_buf()); fs::remove_file(p).map_err(|e| e.to_string()) }).is_empty());
+        assert!(flush(root, None, |items| items.iter().map(|p| { sent.borrow_mut().push(p.to_path_buf()); fs::remove_file(p).map_err(|e| e.to_string()) }).collect()).is_empty());
         assert_eq!(sent.borrow().len(), 1);
         assert_eq!(pending(root), 0);
         assert_eq!(undo_last(root).unwrap(), None);
@@ -218,7 +220,7 @@ mod tests {
         undo_last(root).unwrap();
         assert!(!root.join(TRASH_DIR).exists());
         fs::create_dir_all(root.join(TRASH_DIR).join("keep")).unwrap();
-        assert!(flush(root, None, |_| Ok(())).is_empty());
+        assert!(flush(root, None, |items| items.iter().map(|_| Ok(())).collect()).is_empty());
         assert!(root.join(TRASH_DIR).join("keep").is_dir(), "a non-empty trash stays");
     }
 }
