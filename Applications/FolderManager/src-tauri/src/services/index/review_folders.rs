@@ -51,6 +51,10 @@ pub fn restore(root: &Path) -> R<bool> {
 
 pub(crate) fn collect(node: &Mapping, parts: &mut Vec<String>, out: &mut Vec<Vec<String>>, limit: usize) {
     for (name, child) in child_entries(node) {
+        // What sits inside a review, resource or recording folder is loose material and never owns a review folder.
+        if child.get("type").and_then(Value::as_str).is_some_and(|t| matches!(type_base(t), "REV" | "SS" | "REC" | "RES")) {
+            continue;
+        }
         parts.push(name.to_string());
         let is_node = child.get("type").and_then(Value::as_str).is_some_and(|t| type_base(t) == "NODE");
         if is_node && !is_reserved(&parts[..1]) {
@@ -105,6 +109,14 @@ fn stale_reviews(data: &Mapping, owner: &[String], dir: &Path, keep: &str) -> Ve
 mod tests {
     use super::*;
     use crate::test_support::{storage, yaml};
+
+    #[test]
+    fn nodes_inside_a_review_folder_get_no_review_of_their_own() {
+        let data: Mapping = serde_yaml::from_str("100.A:\n  type: NODE-L1\n  REV.A: {type: REV-L2, New folder: {type: NODE-L3}}\n").unwrap();
+        let mut owners = Vec::new();
+        collect(&data, &mut Vec::new(), &mut owners, 4);
+        assert_eq!(owners, vec![vec!["100.A".to_string()]]);
+    }
 
     #[test]
     fn a_missing_review_folder_is_recreated_and_a_stale_ghost_dropped() {
