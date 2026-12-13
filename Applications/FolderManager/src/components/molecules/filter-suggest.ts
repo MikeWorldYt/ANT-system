@@ -7,7 +7,7 @@ import { chipQuery, LISTS, renderChips, splitToken, type Chip } from "./search-c
 import { DATE_KEYS, dateLabel, datePicker, fixedChoices, mainKey } from "./filter-options";
 import { createSelectAll } from "../organisms/bars/search-select-all";
 import { attachFilterGhost } from "./filter-ghost";
-import { addChip, caretAtStart, closedFilters, DB_VALUE_KEYS, unchip, parseFilters, PATH_KEYS } from "./filter-parse";
+import { addChip, caretAtStart, closedFilters, DB_VALUE_KEYS, restoreEdited, unchip, type Unchipped, parseFilters, PATH_KEYS } from "./filter-parse";
 
 
 const DELAY_MS = 200;
@@ -142,6 +142,17 @@ export function attachFilterSuggest(field: HTMLElement, input: HTMLInputElement,
     return token && !token.partial && chips.at(-1)?.key === token.key ? token : null;
   };
 
+  let editing: Unchipped | null = null;
+  function restore(): boolean {
+    const chip = restoreEdited(editing, input);
+    if (!chip) return false;
+    editing = null;
+    addChip(chips, chip);
+    close();
+    redraw();
+    return true;
+  }
+
   // A filter that was turned back into text closes into its chip again.
   function rechip(): boolean {
     const parsed = closedFilters(input.value);
@@ -159,6 +170,7 @@ export function attachFilterSuggest(field: HTMLElement, input: HTMLInputElement,
       commaTyped();
       return;
     }
+    if (/\s$/.test(input.value) && restore()) return;
     if (confirmWithSpace()) return;
     if (/"\s$/.test(input.value) && rechip()) return;
     timer = window.setTimeout(() => void suggest(), DELAY_MS);
@@ -170,6 +182,11 @@ export function attachFilterSuggest(field: HTMLElement, input: HTMLInputElement,
       return;
     }
     const open = !list.hidden && found.length > 0;
+    if (ev.key === "Enter" && restore()) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      return;
+    }
     if (ev.key === "ArrowDown" && open) active = (active + 1) % found.length;
     else if (ev.key === "ArrowUp" && open) active = (active - 1 + found.length) % found.length;
     else if ((ev.key === "Enter" || (ev.key === "Tab" && !ev.shiftKey)) && open) {
@@ -183,9 +200,9 @@ export function attachFilterSuggest(field: HTMLElement, input: HTMLInputElement,
     } else if (ev.key === "Enter" && splitToken(input.value)) commitTyped();
     else if (ev.key === "Escape" && open) close();
     else if (ev.key === "Backspace" && caretAtStart(input) && chips.length > 0) {
-      unchip(chips, input);
+      editing = unchip(chips, input);
       redraw();
-      input.dispatchEvent(new Event("input"));
+      void suggest();
     } else return;
     ev.preventDefault();
     ev.stopPropagation();
@@ -208,7 +225,7 @@ export function attachFilterSuggest(field: HTMLElement, input: HTMLInputElement,
   // Mousedown on a suggestion would blur the input and close the list before the click lands.
   // The date picker's own controls must take focus, so only the plain rows keep it in the input.
   list.addEventListener("mousedown", (ev) => { if (!(ev.target instanceof HTMLInputElement || ev.target instanceof HTMLSelectElement)) ev.preventDefault(); });
-  input.addEventListener("blur", (ev) => { if (!(ev.relatedTarget instanceof Node && list.contains(ev.relatedTarget))) close(); });
+  input.addEventListener("blur", (ev) => { restore(); if (!(ev.relatedTarget instanceof Node && list.contains(ev.relatedTarget))) close(); });
   list.addEventListener("focusout", (ev) => { if (!(ev.relatedTarget instanceof Node && (list.contains(ev.relatedTarget) || ev.relatedTarget === input))) close(); });
   field.addEventListener("click", () => input.focus());
 

@@ -1,6 +1,6 @@
 // Turns the `key:value` filters of a pasted or saved query back into chips, the inverse of `chipQuery`.
 import { DATE_KEYS, FILTERS, dateLabel, mainKey } from "./filter-options";
-import { chipQuery, LISTS, type Chip } from "./search-chips";
+import { LISTS, type Chip } from "./search-chips";
 
 // Only `in:` and `exclude:` pick a path; every other picked value goes to the search as typed.
 export const PATH_KEYS = ["in", "exclude"];
@@ -45,13 +45,31 @@ export function closedFilters(text: string): { chips: Chip[]; rest: string } | n
   return parsed.chips.length > 0 ? parsed : null;
 }
 
-// Backspace at the start turns the last chip back into text before what is typed, caret at its end.
-export function unchip(chips: Chip[], input: HTMLInputElement): void {
-  const last = chips.pop();
-  if (!last) return;
-  const text = last.key === "" ? last.value : chipQuery(last);
+export interface Unchipped {
+  chip: Chip;
+  text: string;
+}
+
+// What a user would type to make the chip: the folder's name for a picked path, the value otherwise.
+const typedForm = (c: Chip): string => (c.key === "" ? c.value : `${c.key}:${PATH_KEYS.includes(c.key) && !c.typed ? c.label : c.value}`);
+
+// Backspace at the start turns the last chip back into the text that makes it, before what is typed, caret at its end.
+export function unchip(chips: Chip[], input: HTMLInputElement): Unchipped | null {
+  const chip = chips.pop();
+  if (!chip) return null;
+  const text = typedForm(chip);
   input.value = text + input.value;
   input.setSelectionRange(text.length, text.length);
+  return chip.key === "" ? null : { chip, text };
+}
+
+// The text of an unchipped filter left as it was gives its exact chip back, and the rest stays in the input.
+export function restoreEdited(edit: Unchipped | null, input: HTMLInputElement): Chip | null {
+  if (!edit || !input.value.startsWith(edit.text)) return null;
+  const rest = input.value.slice(edit.text.length);
+  if (rest !== "" && !/^\s/.test(rest)) return null;
+  input.value = rest.trim();
+  return edit.chip;
 }
 
 export const caretAtStart = (input: HTMLInputElement): boolean => input.selectionStart === 0 && input.selectionEnd === 0;

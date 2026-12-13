@@ -4,7 +4,7 @@ import { el } from "../../dom";
 import { guiIcon } from "../../atoms/gui-icons";
 import { findNode, reveal } from "../../../services/store/state";
 import { setStatus, reportError } from "./status-line";
-import { addChip, caretAtStart, closedFilters, parseFilters, unchip } from "../../molecules/filter-parse";
+import { addChip, caretAtStart, closedFilters, parseFilters, restoreEdited, unchip, type Unchipped } from "../../molecules/filter-parse";
 import { createSelectAll } from "./search-select-all";
 import { chipQuery, renderChips, splitToken, type Chip } from "../../molecules/search-chips";
 import { attachFilterGhost } from "../../molecules/filter-ghost";
@@ -376,6 +376,20 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
   }
   // The scope chip that was turned into text comes back as the scope while its folder exists.
   let wasScope = false;
+  let editing: Unchipped | null = null;
+  // Text left as it was typed from a chip gives that chip back, the scope chip re-arming the folder filter.
+  function restore(): boolean {
+    const chip = restoreEdited(editing, input);
+    if (!chip) return false;
+    editing = null;
+    wasScope = false;
+    if (!(chip.scope && scope.adopt(chip.value))) addChip(chips, { ...chip, scope: false });
+    redraw();
+    scope.typed();
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => void run(), DELAY_MS);
+    return true;
+  }
   function applyChips(found: Chip[]): void {
     for (const c of found) {
       const folder = c.key === "in" && !c.typed;
@@ -400,7 +414,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
 
   input.addEventListener("input", () => {
     window.clearTimeout(timer);
-    if (confirmWithSpace() || (/"\s$/.test(input.value) && rechip())) return;
+    if (confirmWithSpace() || (/\s$/.test(input.value) && restore()) || (/"\s$/.test(input.value) && rechip())) return;
     scope.typed();
     if (ghost.pending()) {
       active = -1;
@@ -432,7 +446,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
       chosen = true;
     } else if (ev.key === "Enter") {
       window.clearTimeout(timer);
-      if (rechip()) return ev.preventDefault();
+      if (restore() || rechip()) return ev.preventDefault();
       const hasQuery = input.value.trim() !== "" || chips.some((c) => !c.scope);
       // Enter without a chosen result is a search of its own, which the Advanced Search tab answers better than the quick list.
       if (ev.key === "Enter" && hasQuery && !suggesting && !(isOpen && chosen)) goAdvanced();
@@ -444,7 +458,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
       close();
     } else if (ev.key === "Backspace" && caretAtStart(input) && chips.length > 0) {
       wasScope = chips.at(-1)?.scope === true;
-      unchip(chips, input);
+      editing = unchip(chips, input);
       redraw();
       scope.typed();
       void run();
@@ -473,6 +487,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
       return;
     }
     focused = false;
+    restore();
     close();
     scope.leave();
     if (input.value === "" && chips.length === 0) setMode("folders");
