@@ -1,4 +1,5 @@
 // Rows for the virtual root entries; without a data-key no move, drop or paste ever lands on them.
+import { friendlyQuery } from "./filter-parse";
 import { el } from "../dom";
 import { guiIcon, type GuiIcon } from "../atoms/gui-icons";
 import { fromToggle, nodeToggle } from "../atoms/node-toggle";
@@ -58,7 +59,7 @@ export const openEntry = (): VirtualEntry | null => VIRTUAL_ENTRIES.find((e) => 
 export function emptyLine(entry: VirtualEntry): string {
   if (entry.id !== "search") return entry.empty;
   const { term, running } = currentSearch();
-  return !term ? "Type a term to search" : running ? "Searching…" : `No results for “${term}”`;
+  return !term ? "Type a term to search" : running ? "Searching…" : `No results for ${friendlyQuery(term)}`;
 }
 
 interface EntryOptions {

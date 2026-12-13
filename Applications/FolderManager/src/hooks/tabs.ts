@@ -11,6 +11,7 @@ import { parkBatch, unparkBatch, type ParkedBatch } from "./automations/batch";
 import { parkReplay, unparkReplay, type ParkedReplay } from "./automations/batch-replay";
 import type { ViewSwitcher } from "./view-switch";
 import { findNode, isVirtualShown, keyOf, leaveVirtual, notify, state } from "../services/store/state";
+import { friendlyQuery } from "../components/molecules/filter-parse";
 import { createSearch, currentSearch, searchTerm, showSearch, type SearchJob } from "../services/store/advanced-search";
 import { cancelListings, isCancelledListing } from "../services/store/listing";
 import { currentFilter, showFilter, type ScopeFilter } from "../services/store/scope-filter";
@@ -310,7 +311,11 @@ export function joinTab(index: number): void {
   fillOther(tab.place, tab.expanded, tab.trail, tab.view, tab.shown);
 }
 
-const searchLabel = (term: string): string => (term ? `Advanced Search: ${term}` : "Advanced Search");
+const SEARCH_LABEL_MAX = 40;
+const searchLabel = (term: string): string => {
+  const text = friendlyQuery(term, " ");
+  return text ? `Advanced Search: ${text.length > SEARCH_LABEL_MAX ? `${text.slice(0, SEARCH_LABEL_MAX - 1)}…` : text}` : "Advanced Search";
+};
 
 // Tabs are narrow, so the id prefix ("01.", "PR.051_") gives way to the title; the tooltip keeps the full name.
 const withoutId = (name: string): string => name.replace(/^(?:[A-Za-z]{2,4}\.)?\d+[._]/, "") || name;

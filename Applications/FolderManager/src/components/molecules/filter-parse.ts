@@ -73,3 +73,9 @@ export function restoreEdited(edit: Unchipped | null, input: HTMLInputElement): 
 }
 
 export const caretAtStart = (input: HTMLInputElement): boolean => input.selectionStart === 0 && input.selectionEnd === 0;
+
+// A query as the user built it: each filter as `key: value`, then the free words; the raw form is only for the search itself.
+export function friendlyQuery(term: string, separator = " · "): string {
+  const { chips, rest } = parseFilters(term);
+  return [...chips.map((c) => `${c.key}: ${c.label}`), rest.replace(/"/g, "")].filter(Boolean).join(separator);
+}
