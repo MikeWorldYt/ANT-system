@@ -80,7 +80,8 @@ async function resolveTyped(text: string): Promise<Place | null | undefined> {
 // Inside a virtual entry the typed form is its symbolic path, so Enter comes back to the same place.
 function currentPath(root: string): string {
   const parts = state.selectedKey?.split("/") ?? [];
-  if (state.virtual === null) return [root.replace(/[\\/]+$/, ""), ...parts].join("\\");
+  // The folder the view stands in, not the item selected inside it; views that report none keep the selection.
+  if (state.virtual === null) return [root.replace(/[\\/]+$/, ""), ...(typeof state.shownNow === "string" ? (state.shownNow === "" ? [] : state.shownNow.split("/")) : parts)].join("\\");
   const category = state.virtual === "board" ? findNode([boardCategory() ?? ""]) : null;
   if (category) return ["", "BOARD", nameWithoutIdentifier(category)].join("\\");
   const below = state.via === null ? [] : parts.slice(state.via.split("/").length - 1);
