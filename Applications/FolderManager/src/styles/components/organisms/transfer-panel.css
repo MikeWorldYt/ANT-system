@@ -1,9 +1,10 @@
-/* The transfer window is glass over the desktop: blue for data, the user's accent for files. Row sizes add up to the window's 108px compact height; the details row takes what the expanded window adds. */
+/* The transfer window is glass over the desktop: blue for data, the user's accent for files. Each card is 108px compact or 236px expanded (220px on a narrow work area), as the window's native side adds them up; the details row takes what the expanded card adds. */
 html.transfer-window, html.transfer-window body, html.transfer-window #app { background: transparent; overflow: hidden; }
+.transfer-list { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; scrollbar-width: none; }
 .transfer-panel {
   --transfer-blue: #2f8cff;
   --transfer-muted: #c9d6ee;
-  position: relative; box-sizing: border-box; flex: 1; min-height: 0;
+  position: relative; box-sizing: border-box; flex: none; height: 108px;
   display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 24px 16px 6px minmax(0, 1fr) 28px;
   row-gap: 4px; padding: 8px 12px; overflow: hidden;
   background: rgba(8, 14, 26, 0.86); backdrop-filter: blur(8px);
@@ -37,7 +38,9 @@ html.transfer-window, html.transfer-window body, html.transfer-window #app { bac
 .transfer-stat { display: grid; min-width: 0; line-height: 14px; }
 .transfer-stat-label { color: var(--transfer-muted); letter-spacing: 0.06em; text-transform: uppercase; }
 .transfer-stat-value { font-size: var(--fs-body); line-height: 16px; white-space: nowrap; }
-.transfer-panel.narrow .transfer-stat.extra { display: none; }
+.transfer-panel.expanded { height: 236px; }
+.transfer-list.narrow .transfer-panel.expanded { height: 220px; }
+.transfer-list.narrow .transfer-stat.extra { display: none; }
 .transfer-foot { grid-column: 1 / -1; grid-row: 5; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .transfer-eta { min-width: 0; color: var(--transfer-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .transfer-actions { display: flex; flex: none; gap: 6px; }

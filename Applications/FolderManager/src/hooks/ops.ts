@@ -808,13 +808,16 @@ const UNDO_HINT = "Changed your mind? Ctrl+Z puts it back for 2 hours, or until 
 
 // The transfer window follows a deletion from its first item to its last, however many calls it takes.
 async function tracked<T>(targets: string[][], work: () => Promise<T>): Promise<T> {
-  await api.beginDelete(targets).catch((e: unknown) => reportError("warning", e, "Transfer progress"));
+  const job = await api.beginDelete(targets).catch((e: unknown) => {
+    reportError("warning", e, "Transfer progress");
+    return null;
+  });
   try {
     const done = await work();
     if (!targets.some(inSystem)) noteDeleted(targets.length);
     return done;
   } finally {
-    await api.endDelete().catch((e: unknown) => reportError("warning", e, "Transfer progress"));
+    if (job !== null) await api.endDelete(job).catch((e: unknown) => reportError("warning", e, "Transfer progress"));
   }
 }
 

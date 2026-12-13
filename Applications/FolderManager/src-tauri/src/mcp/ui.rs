@@ -103,7 +103,7 @@ fn check(storage: &Storage, root: &Path, call: &UiCall) -> R<()> {
     let (parts, folder) = match call {
         UiCall::Reveal { rel_parts } => (Some(rel_parts), false),
         UiCall::OpenTab { rel_parts } | UiCall::Split { rel_parts } => (rel_parts.as_ref(), true),
-        UiCall::GetState | UiCall::SetView { .. } | UiCall::Confirm { .. } | UiCall::TransferStart { .. } | UiCall::TransferTick { .. } | UiCall::TransferEnd => (None, false),
+        UiCall::GetState | UiCall::SetView { .. } | UiCall::Confirm { .. } | UiCall::TransferStart { .. } | UiCall::TransferTick { .. } | UiCall::TransferEnd { .. } => (None, false),
     };
     let Some(parts) = parts else { return Ok(()) };
     let found = node(storage, root, parts.clone())?;

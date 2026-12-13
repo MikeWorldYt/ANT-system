@@ -1,8 +1,6 @@
-// The transfer panel's elements: a compact header, route, bar and footer, and the details (graph, stats, current file) shown on demand.
+// A transfer card's elements: a compact header, route, bar and footer, and the details (graph, stats, current file) shown on demand.
 import { el } from "../../dom";
 import { transferChart } from "./transfer-chart";
-
-const DETAILS_ID = "transfer-details";
 
 function stat(label: string, extra = false): [HTMLElement, HTMLElement, HTMLElement] {
   const value = el("strong", { class: "transfer-stat-value" }, "-");
@@ -10,7 +8,8 @@ function stat(label: string, extra = false): [HTMLElement, HTMLElement, HTMLElem
   return [el("div", { class: extra ? "transfer-stat extra" : "transfer-stat" }, name, value), value, name];
 }
 
-export function transferView() {
+export function transferView(job: number) {
+  const detailsId = `transfer-details-${job}`;
   const chart = transferChart();
   const title = el("h2", { class: "transfer-title" });
   const percent = el("span", { class: "transfer-percent" });
@@ -24,13 +23,13 @@ export function transferView() {
   const legend = el("div", { class: "transfer-legend" }, el("span", { class: "legend-bars" }, "Data"), el("span", { class: "legend-line" }, "Files"));
   const details = el(
     "div",
-    { class: "transfer-details", id: DETAILS_ID, hidden: "" },
+    { class: "transfer-details", id: detailsId, hidden: "" },
     el("div", { class: "transfer-graph", "data-tauri-drag-region": "" }, chart.element, legend),
     el("div", { class: "transfer-stats" }, current, peak, total, files),
     name,
   );
   const eta = el("span", { class: "transfer-eta" });
-  const toggle = el("button", { type: "button", class: "transfer-btn", "aria-expanded": "false", "aria-controls": DETAILS_ID }, "Details");
+  const toggle = el("button", { type: "button", class: "transfer-btn", "aria-expanded": "false", "aria-controls": detailsId }, "Details");
   const pause = el("button", { type: "button", class: "transfer-btn" }, "Pause");
   const cancel = el("button", { type: "button", class: "transfer-btn danger" }, "Cancel");
   // Last in the tab order, though drawn in the header.

@@ -2,7 +2,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
@@ -17,11 +17,12 @@ use crate::services::transfer::{self, Job, Progress};
 
 const EVENT: &str = "fm://transfer";
 const TICK: Duration = Duration::from_millis(250);
-// A job done sooner never opens the window; the main status line already reports it.
-const SHOW_DELAY: Duration = Duration::from_millis(400);
+// An agent's process ticks four times a second, so one silent this long has died.
+const STALE: Duration = Duration::from_secs(10);
 
 pub(crate) struct Tracked {
     app: AppHandle,
+    id: u64,
     stop: Arc<AtomicBool>,
     last: Arc<Mutex<Option<Progress>>>,
     sources: Vec<PathBuf>,
@@ -29,7 +30,7 @@ pub(crate) struct Tracked {
 }
 
 pub(crate) fn track(app: &AppHandle, sources: &[PathBuf], to: &str, copy: bool) -> Tracked {
-    let mut tracked = watch(app, transfer::begin_as(if copy { "Copying" } else { "Moving" }, sources, to, false));
+    let mut tracked = watch(app, transfer::begin_as(if copy { "Copying" } else { "Moving" }, sources, to, false).bind());
     tracked.sources = sources.to_vec();
     tracked
 }
@@ -41,17 +42,14 @@ fn send(app: &AppHandle, p: &Progress) {
 }
 
 fn watch(app: &AppHandle, job: Job) -> Tracked {
+    let id = job.id();
     let stop = Arc::new(AtomicBool::new(false));
     let last = Arc::new(Mutex::new(None));
     let (done, settled, sender) = (stop.clone(), last.clone(), app.clone());
     std::thread::spawn(move || {
-        std::thread::sleep(SHOW_DELAY);
-        if done.load(Ordering::Relaxed) {
-            return;
-        }
         open_window(&sender);
         while !done.load(Ordering::Relaxed) {
-            if let Some(p) = transfer::snapshot() {
+            if let Some(p) = transfer::snapshot(id) {
                 send(&sender, &p);
             }
             std::thread::sleep(TICK);
@@ -61,13 +59,13 @@ fn watch(app: &AppHandle, job: Job) -> Tracked {
             send(&sender, &p);
         }
     });
-    Tracked { app: app.clone(), stop, last, sources: Vec::new(), _job: job }
+    Tracked { app: app.clone(), id, stop, last, sources: Vec::new(), _job: job }
 }
 
 // The last numbers are sent while the job still exists, so even an instant move shows what it did; they are kept before the watcher is stopped so it can repeat them.
 impl Drop for Tracked {
     fn drop(&mut self) {
-        if let Some(mut p) = transfer::snapshot() {
+        if let Some(mut p) = transfer::snapshot(self.id) {
             transfer::settle(&mut p, &self.sources);
             send(&self.app, &p);
             *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(p);
@@ -77,20 +75,20 @@ impl Drop for Tracked {
 }
 
 #[tauri::command]
-pub fn cancel_transfer() {
-    transfer::cancel();
+pub fn cancel_transfer(id: u64) {
+    transfer::cancel(id);
 }
 
 #[tauri::command]
-pub fn pause_transfer(paused: bool) {
-    transfer::set_paused(paused);
+pub fn pause_transfer(id: u64, paused: bool) {
+    transfer::set_paused(id, paused);
 }
 
 // A deletion is one call per item from the window, so the window opens the job around them and closes it after.
-static DELETING: Mutex<Option<Tracked>> = Mutex::new(None);
+static DELETING: Mutex<Vec<Tracked>> = Mutex::new(Vec::new());
 
 #[tauri::command]
-pub async fn begin_delete(app: AppHandle, targets: Vec<Vec<String>>) -> R<()> {
+pub async fn begin_delete(app: AppHandle, targets: Vec<Vec<String>>) -> R<u64> {
     let sender = app.clone();
     off_thread(move || {
         let root = app.state::<Storage>().root().ok();
@@ -101,43 +99,49 @@ pub async fn begin_delete(app: AppHandle, targets: Vec<Vec<String>>) -> R<()> {
                 None => root.as_ref().and_then(|r| crate::services::mutations::source_path(r, rel).ok()),
             })
             .collect();
-        let job = watch(&sender, transfer::begin_as("Deleting", &paths, "Recycle Bin", true));
-        *DELETING.lock().unwrap_or_else(|e| e.into_inner()) = Some(job);
-        Ok(())
+        let job = watch(&sender, transfer::begin_as("Deleting", &paths, "Recycle Bin", true).ambient());
+        let id = job.id;
+        DELETING.lock().unwrap_or_else(|e| e.into_inner()).push(job);
+        Ok(id)
     })
     .await?
 }
 
 #[tauri::command]
-pub fn end_delete() {
-    DELETING.lock().unwrap_or_else(|e| e.into_inner()).take();
+pub fn end_delete(id: u64) {
+    DELETING.lock().unwrap_or_else(|e| e.into_inner()).retain(|t| t.id != id);
 }
 
 // An agent's transfer runs in its MCP process: this window mirrors the numbers it sends and answers with what the user pressed.
-static REMOTE: Mutex<Option<Tracked>> = Mutex::new(None);
+struct Remote {
+    tracked: Tracked,
+    seen: Instant,
+}
+
+static REMOTE: Mutex<Vec<Remote>> = Mutex::new(Vec::new());
 
 pub(crate) fn remote(app: &AppHandle, call: &UiCall) -> Option<Reply> {
     let mut held = REMOTE.lock().unwrap_or_else(|e| e.into_inner());
+    // A job left by an MCP process that died ends here, so its card does not stay under way for good.
+    held.retain(|r| r.seen.elapsed() < STALE);
     Some(match call {
         UiCall::TransferStart { verb, to } => {
-            // A job left by an MCP process that died is replaced; one of the app's own keeps the window.
-            held.take();
-            if transfer::snapshot().is_some() {
-                return Some(Err("Folder Manager is busy with another transfer".to_string()));
-            }
-            *held = Some(watch(app, transfer::begin_as(verb, &[], to, false)));
-            Ok(Value::Null)
+            let tracked = watch(app, transfer::begin_as(verb, &[], to, false));
+            let id = tracked.id;
+            held.push(Remote { tracked, seen: Instant::now() });
+            Ok(json!({ "id": id }))
         }
-        UiCall::TransferTick { progress } => {
-            if held.is_none() {
+        UiCall::TransferTick { id, progress } => {
+            let Some(shown) = held.iter_mut().find(|r| r.tracked.id == *id) else {
                 return Some(Err("No agent transfer is shown".to_string()));
-            }
-            transfer::mirror(progress.clone());
-            let (paused, cancelled) = transfer::flags();
+            };
+            shown.seen = Instant::now();
+            transfer::mirror(*id, progress.clone());
+            let (paused, cancelled) = transfer::flags(*id);
             Ok(json!({ "paused": paused, "cancelled": cancelled }))
         }
-        UiCall::TransferEnd => {
-            held.take();
+        UiCall::TransferEnd { id } => {
+            held.retain(|r| r.tracked.id != *id);
             Ok(Value::Null)
         }
         _ => return None,

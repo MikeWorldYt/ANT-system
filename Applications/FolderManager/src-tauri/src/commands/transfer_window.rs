@@ -17,6 +17,7 @@ const MAX_WIDTH: f64 = 560.0;
 const COMPACT: f64 = 108.0;
 const EXPANDED: f64 = 236.0;
 const MIN_HEIGHT: f64 = 96.0;
+const GAP: f64 = 8.0;
 // On a work area this narrow the chart drops from 72px to 56px.
 const NARROW_AREA: f64 = 800.0;
 const NARROW_CUT: f64 = 16.0;
@@ -71,9 +72,9 @@ fn monitor_of(app: &AppHandle, window: &tauri::WebviewWindow, shown: bool) -> Op
     own.or_else(|| app.get_webview_window("main").and_then(|m| m.current_monitor().ok().flatten())).or_else(|| window.primary_monitor().ok().flatten())
 }
 
-// Sizes the window for its layout and Text size, re-anchored to the bottom right corner at every step so it grows upward; shows it the first time. Returns whether the work area is narrow.
+// Sizes the window for its stack of compact and expanded cards and its Text size, re-anchored to the bottom right corner at every step so it grows upward; shows it the first time. Returns whether the work area is narrow.
 #[tauri::command]
-pub async fn fit_transfer_window(app: AppHandle, window: tauri::WebviewWindow, expanded: bool, animate: bool, zoom: f64) -> R<bool> {
+pub async fn fit_transfer_window(app: AppHandle, window: tauri::WebviewWindow, compact: u32, expanded: u32, animate: bool, zoom: f64) -> R<bool> {
     let zoom = super::properties::text_zoom(zoom);
     off_thread(move || {
         let fail = |e: tauri::Error| FmError::Internal { message: format!("Could not fit the transfer window: {e}") };
@@ -83,11 +84,8 @@ pub async fn fit_transfer_window(app: AppHandle, window: tauri::WebviewWindow, e
         let area = monitor.work_area();
         let (area_w, area_h) = (f64::from(area.size.width) / scale, f64::from(area.size.height) / scale);
         let narrow = area_w <= NARROW_AREA;
-        let base = match (expanded, narrow) {
-            (false, _) => COMPACT,
-            (true, true) => EXPANDED - NARROW_CUT,
-            (true, false) => EXPANDED,
-        };
+        let tall = if narrow { EXPANDED - NARROW_CUT } else { EXPANDED };
+        let base = f64::from(compact) * COMPACT + f64::from(expanded) * tall + f64::from((compact + expanded).saturating_sub(1)) * GAP;
         let width = (WIDTH * zoom).clamp(MIN_WIDTH * zoom, MAX_WIDTH * zoom).min(area_w - 2.0 * MARGIN);
         let height = (base * zoom).max(MIN_HEIGHT * zoom).min(area_h * MAX_AREA_SHARE);
         let margin = MARGIN * scale;
@@ -124,7 +122,7 @@ pub async fn fit_transfer_window(app: AppHandle, window: tauri::WebviewWindow, e
 #[tauri::command]
 pub async fn dismiss_transfer_window(app: AppHandle) -> R<()> {
     off_thread(move || {
-        if transfer::snapshot().is_none() {
+        if !transfer::running() {
             close_window(&app);
         }
     })

@@ -24,6 +24,7 @@ fn bin(path: &Path) -> Result<(), String> {
 
 fn tick_reply(call: &UiCall, cancel: bool) -> Reply {
     match call {
+        UiCall::TransferStart { .. } => Ok(json!({ "id": 7 })),
         UiCall::TransferTick { .. } => Ok(json!({ "paused": false, "cancelled": cancel })),
         _ => Ok(Value::Null),
     }
@@ -63,7 +64,7 @@ fn kinds(calls: &Calls) -> Vec<&'static str> {
         .map(|c| match c {
             UiCall::TransferStart { .. } => "start",
             UiCall::TransferTick { .. } => "tick",
-            UiCall::TransferEnd => "end",
+            UiCall::TransferEnd { .. } => "end",
             _ => "other",
         })
         .collect()

@@ -28,8 +28,8 @@ pub enum UiCall {
     SetView { view: String },
     Confirm { title: String, items: Vec<String>, seconds: u64, trustable: bool },
     TransferStart { verb: String, to: String },
-    TransferTick { progress: Progress },
-    TransferEnd,
+    TransferTick { id: u64, progress: Progress },
+    TransferEnd { id: u64 },
 }
 
 impl UiCall {

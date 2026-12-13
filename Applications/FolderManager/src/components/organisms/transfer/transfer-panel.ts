@@ -1,10 +1,6 @@
-// The transfer window's panel: the running copy, move or deletion, compact by default, with its graph and stats for big jobs or on demand.
+// One transfer card: a copy, move or deletion, compact by default, with its graph and stats for big jobs or on demand.
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { emit } from "@tauri-apps/api/event";
-import { cancelTransfer, dismissTransferWindow, fitTransferWindow, pauseTransfer } from "../../../services/ipc/api";
-import { onTransfer } from "../../../services/ipc/events";
-import { reducedMotion } from "../../../services/motion";
-import { textZoom } from "../../../hooks/appearance";
+import { cancelTransfer, pauseTransfer } from "../../../services/ipc/api";
 import { reportError } from "../bars/status-line";
 import { SAMPLES, type Sample } from "./transfer-chart";
 import { bytesText, routeText, shareOf, timeText, titleText } from "./transfer-format";
@@ -22,18 +18,27 @@ const MILESTONE = 25;
 
 const warn = (label: string) => (e: unknown) => reportError("warning", e, label);
 
-export interface TransferPanel {
-  refit: () => void;
+export interface PanelHooks {
+  fit: (animate: boolean) => void;
+  close: (id: number) => void;
 }
 
-export function installTransferPanel(host: HTMLElement): TransferPanel {
-  const v = transferView();
-  host.replaceChildren(v.panel);
+export interface TransferPanel {
+  element: HTMLElement;
+  update: (p: TransferProgress) => void;
+  expanded: () => boolean;
+  finished: () => boolean;
+  dismiss: () => void;
+}
 
-  let job = -1;
+export function createTransferPanel(first: TransferProgress, hooks: PanelHooks): TransferPanel {
+  const v = transferView(first.id);
+  const job = first.id;
+  // The window may first see a job already under way, so speeds count from what it had done by then.
+  const seenAt = performance.now();
   let last: TransferProgress | null = null;
-  let seenAt = 0;
-  let mark = { at: 0, bytes: 0, files: 0 };
+  let announced = false;
+  let mark = { at: seenAt, bytes: first.bytesDone, files: first.filesDone };
   let samples: Sample[] = [];
   let top = 0;
   let expanded = false;
@@ -42,17 +47,10 @@ export function installTransferPanel(host: HTMLElement): TransferPanel {
   let milestone = 0;
   let countdown = 0;
   let timer = 0;
-  // One fit at a time, so a growth never races the next one.
-  let fitting: Promise<void> = Promise.resolve();
-
-  function fit(animate: boolean): void {
-    fitting = fitting
-      .then(() => fitTransferWindow(expanded, animate && !reducedMotion(), textZoom()))
-      .then((narrow) => void v.panel.classList.toggle("narrow", narrow), warn("Window size"));
-  }
 
   function showDetails(on: boolean): void {
     expanded = on;
+    v.panel.classList.toggle("expanded", on);
     v.details.hidden = !on;
     v.toggle.setAttribute("aria-expanded", String(on));
   }
@@ -67,10 +65,10 @@ export function installTransferPanel(host: HTMLElement): TransferPanel {
 
   function dismiss(): void {
     stopCountdown();
-    dismissTransferWindow().catch(warn("Close"));
+    hooks.close(job);
   }
 
-  // Pointing at or working in the window holds the countdown.
+  // Pointing at or working in the card holds the countdown.
   const held = (): boolean => v.panel.matches(":hover") || (document.hasFocus() && v.panel.matches(":focus-within"));
 
   function startCountdown(): void {
@@ -82,24 +80,6 @@ export function installTransferPanel(host: HTMLElement): TransferPanel {
       if (countdown <= 0) dismiss();
       else v.eta.textContent = `Closes in ${countdown} s`;
     }, 1000);
-  }
-
-  // The window may first see a job already under way, so speeds count from what it had done by then.
-  function reset(p: TransferProgress, now: number): void {
-    job = p.id;
-    last = null;
-    seenAt = now;
-    mark = { at: now, bytes: p.bytesDone, files: p.filesDone };
-    samples = [];
-    top = 0;
-    ariaAt = 0;
-    milestone = 0;
-    chosen = false;
-    stopCountdown();
-    v.chart.draw(samples);
-    showDetails(big(p, now));
-    fit(false);
-    if (!p.finished) announce(`${p.action} ${routeText(p)}`);
   }
 
   function sample(p: TransferProgress, now: number): void {
@@ -166,33 +146,35 @@ export function installTransferPanel(host: HTMLElement): TransferPanel {
   v.toggle.addEventListener("click", () => {
     chosen = true;
     showDetails(!expanded);
-    fit(true);
+    hooks.fit(true);
   });
-  v.pause.addEventListener("click", () => { if (last) pauseTransfer(!last.paused).catch(warn("Pause")); });
-  v.cancel.addEventListener("click", () => void cancelTransfer().catch(warn("Cancel")));
+  v.pause.addEventListener("click", () => { if (last) pauseTransfer(job, !last.paused).catch(warn("Pause")); });
+  v.cancel.addEventListener("click", () => void cancelTransfer(job).catch(warn("Cancel")));
   v.corner.addEventListener("click", () => {
     if (last?.finished) dismiss();
     else getCurrentWindow().minimize().catch(warn("Minimize"));
   });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && last?.finished) dismiss(); });
 
-  const listening = onTransfer((p) => {
-    const now = performance.now();
-    if (p.id !== job) reset(p, now);
+  function update(p: TransferProgress): void {
     // A tick sent just before the end must not undo the finished state.
-    else if (last?.finished) return;
+    if (last?.finished) return;
+    const now = performance.now();
+    if (!announced) {
+      announced = true;
+      if (!p.finished) announce(`${p.action} ${routeText(p)}`);
+    }
     const prev = last;
     last = p;
     sample(p, now);
     if (!chosen && !expanded && big(p, now)) {
       showDetails(true);
-      fit(true);
+      hooks.fit(true);
     }
     render(p, now);
     milestones(p, prev);
     if (p.finished && p.failed === 0) startCountdown();
-  });
-  // The backend waits for this before it sends frames, so the window misses none.
-  listening.then(() => emit("fm://transfer-ready")).catch(warn("Transfer progress unavailable"));
-  return { refit: () => fit(false) };
+  }
+
+  showDetails(big(first, seenAt));
+  return { element: v.panel, update, expanded: () => expanded, finished: () => last?.finished ?? false, dismiss };
 }
