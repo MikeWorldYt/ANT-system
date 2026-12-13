@@ -2,6 +2,8 @@
 import { el, keepClicks } from "../dom";
 import { guiIcon } from "../atoms/gui-icons";
 import { keepExtensionInSight } from "../atoms/fit-name";
+import { markTerms } from "../atoms/hit-mark";
+import { hitTerms } from "../../services/store/scope-filter";
 import { hideCheckbox } from "../atoms/checkbox";
 import { textInput } from "../atoms/text-input";
 import { extOf, growToFit, keepExtension, selectStem } from "./keep-extension";
@@ -48,7 +50,7 @@ export function nameCell(n: TreeNode, inlineStar = true, staircase = false, wrap
 function plainName(n: TreeNode, inlineStar: boolean, staircase: boolean, wrap: boolean): HTMLElement {
   const review = inReviewList(n);
   const text = review ? (staircase ? "-".repeat(reviewLevel(n) - 1) : "") + reviewName(n) : (staircase ? linkDashes(n) : "") + displayNodeName(n);
-  const shown = el("span", { class: "name-text" }, text);
+  const shown = el("span", { class: "name-text" }, ...markTerms(text, hitTerms(keyOf(n.relParts))));
   if (wrap && n.file) keepExtensionInSight(shown, text);
   return el("span", { class: isTopLink(n) || (review && reviewLevel(n) === 1) ? "name top-link" : "name" }, shown, ...(n.favorite && inlineStar ? [favoriteMark()] : []), ...(n.important && inlineStar ? [importantMark()] : []), ...(runsAuto(n) ? [autoMark()] : []));
 }

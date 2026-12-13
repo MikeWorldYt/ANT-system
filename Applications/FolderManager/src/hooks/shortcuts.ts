@@ -160,6 +160,12 @@ export function installShortcuts(go: ShortcutTargets): void {
       go.pickView(Number(digit[1]) - 1);
       return;
     }
+    // Shifted combos are no table entries, so this one opens the Advanced Search tab from anywhere, text fields included.
+    if (mod && ev.shiftKey && !ev.altKey && ev.code === "KeyF") {
+      ev.preventDefault();
+      go.searchFiles();
+      return;
+    }
     const hit = ev.shiftKey ? undefined : bindings(go).find((b) => b.code === ev.code && b.mod === mod && b.alt === ev.altKey);
     if (!hit) {
       if (BROWSER_KEYS.has(keyName(ev))) ev.preventDefault();

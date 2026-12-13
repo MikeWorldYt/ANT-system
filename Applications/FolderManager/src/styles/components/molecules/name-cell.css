@@ -4,6 +4,7 @@
 .imp-mark { display: inline-flex; flex: none; color: var(--accent); }
 .name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+mark.name-hit { color: inherit; background: color-mix(in srgb, var(--accent) 38%, transparent); border-radius: 2px; }
 .name.editing { display: flex; align-items: center; flex: 1; min-width: 0; }
 .name-fixed { color: var(--muted); white-space: pre; }
 .name-input {

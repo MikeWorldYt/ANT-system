@@ -11,6 +11,8 @@ import { plural } from "../../../services/plural";
 import { capture, settle } from "../../../services/motion";
 import { textInput } from "../../atoms/text-input";
 import { hitIcon, installSearchDrag } from "../../../hooks/search-drag";
+import { clearFilter } from "../../../services/store/scope-filter";
+import { createSearchScope } from "./search-scope";
 
 interface Item {
   key: string;
@@ -33,7 +35,7 @@ const DELAY_MS = 200;
 // Walking the whole storage can be heavy, so it waits until typing has been idle this long.
 const REST_DELAY_MS = 1_300;
 
-export function createSearchBar(openAdvanced: (term: string) => void): { element: HTMLElement; focus(mode: SearchMode): void } {
+export function createSearchBar(openAdvanced: (term: string) => void): { element: HTMLElement; follow(): void; focus(mode: SearchMode): void } {
   const input = textInput({
     class: "search-input",
     placeholder: "Search",
@@ -109,6 +111,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     });
     sync();
   };
+  const scope = createSearchScope(chips, input, redraw);
 
   function close(): void {
     window.clearTimeout(restTimer);
@@ -282,6 +285,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     restPending = false;
     chosen = false;
     suggesting = false;
+    if (scope.update()) return close();
     const text = input.value.trim();
     if (!text && chips.length === 0) {
       close();
@@ -346,6 +350,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
   input.addEventListener("input", () => {
     window.clearTimeout(timer);
     if (confirmWithSpace()) return;
+    scope.typed();
     if (ghost.pending()) {
       active = -1;
       chosen = false;
@@ -371,13 +376,14 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
       chosen = true;
     } else if (ev.key === "Enter") {
       window.clearTimeout(timer);
-      const hasQuery = input.value.trim() !== "" || chips.length > 0;
+      const hasQuery = input.value.trim() !== "" || chips.some((c) => !c.scope);
       // Enter without a chosen result is a search of its own, which the Advanced Search tab answers better than the quick list.
       if (ev.key === "Enter" && hasQuery && !suggesting && !(isOpen && chosen)) goAdvanced();
       else if (isOpen) items[active]?.pick();
       else void run();
     } else if (ev.key === "Escape") {
-      if (list.hidden) input.value = "";
+      if (scope.has()) scope.drop();
+      else if (list.hidden) input.value = "";
       close();
     } else if (ev.key === "Backspace" && input.value === "" && chips.length > 0) {
       chips.pop();
@@ -391,6 +397,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
   input.addEventListener("click", () => { if (list.hidden && (input.value.trim() || chips.length > 0)) void run(); });
   input.addEventListener("focus", () => {
     focused = true;
+    scope.arm();
     sync();
     // Data may have changed while the box was closed, so the query runs again instead of showing old hits.
     if (list.hidden && (input.value.trim() || chips.length > 0)) void run();
@@ -408,6 +415,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     }
     focused = false;
     close();
+    scope.leave();
     if (input.value === "" && chips.length === 0) setMode("folders");
     sync();
   });
@@ -415,6 +423,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     if (ev.relatedTarget === input || !focused) return;
     focused = false;
     close();
+    scope.leave();
     if (input.value === "" && chips.length === 0) setMode("folders");
     sync();
   });
@@ -429,6 +438,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     input.value = "";
     ghost.hide();
     chips.length = 0;
+    clearFilter(true);
     redraw();
     close();
     openAdvanced(term);
@@ -442,6 +452,7 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
 
   return {
     element,
+    follow: scope.follow,
     focus(next) {
       const rerun = focused && next !== mode;
       setMode(next);

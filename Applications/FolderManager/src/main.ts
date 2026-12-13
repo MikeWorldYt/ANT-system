@@ -9,6 +9,8 @@ import { init, refresh, relistLevels } from "./hooks/ops";
 import { relistSystem } from "./hooks/relist";
 import { installTooltips } from "./components/organisms/tooltip/tooltip";
 import { autoRefresh } from "./hooks/auto-refresh";
+import { followFilterView } from "./hooks/filter-view";
+import { dropStaleFilter } from "./services/store/scope-filter";
 import { startIdleRefresh } from "./hooks/idle-refresh";
 import { handleFileDrag } from "./hooks/file-drop";
 import { answerAgent } from "./hooks/agent-ui";
@@ -79,6 +81,8 @@ subscribe(() => {
   applyAppearance();
   openSavedTabs();
   followBatch();
+  dropStaleFilter();
+  followFilterView(views);
   // The view settles which folder it shows first, so the breadcrumb and the tab read that folder.
   views.current().render();
   toolbar.render();
@@ -92,6 +96,7 @@ subscribe(() => {
   advanced.render();
   // The Advanced Search tab shows its own results, so the search bar steps aside there.
   search.element.hidden = state.virtual === "search";
+  search.follow();
   batch.render();
   panel.render();
   rememberSelection();

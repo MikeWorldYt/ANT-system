@@ -7,6 +7,8 @@ export interface Chip {
   label: string;
   // Typed and closed with a comma or Enter instead of picked, so it matches as a term, not a whole value or path.
   typed?: boolean;
+  // The folder the box searches in, kept apart from the filters the user picks.
+  scope?: boolean;
 }
 
 // The open `key:partial` at the end of the input; as in chat apps, a space after the colon or inside the value keeps it open until a suggestion is picked.

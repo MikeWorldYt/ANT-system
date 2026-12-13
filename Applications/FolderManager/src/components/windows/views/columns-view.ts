@@ -14,6 +14,8 @@ import { buildColumns, type Column } from "../../../hooks/column-model";
 import { expand } from "../../../hooks/ops";
 import { isManagedFolder, manageBox, manageHeader, managedNodes, manageSnapshot, sameManage, type ManageSnapshot } from "../../molecules/manage-row";
 import { findNode, keyOf, leaveVirtual, listed, select, selectedNode, sortOf, startEdit, state, virtualRoot, type VirtualId } from "../../../services/store/state";
+import { activeScope, filterSearching } from "../../../services/store/scope-filter";
+import { isRenderingOther } from "../../../hooks/split";
 import { reviewFilter, reviewGroup } from "../../../services/store/review-list";
 import { virtualNodes } from "../../../services/store/virtual";
 import { isListing, partialRows } from "../../../services/store/listing";
@@ -47,7 +49,10 @@ interface Painting {
   tab: number;
 }
 
-const FILTERED = "Every review folder is hidden by a filter";
+// The column listing the hits of a search typed after its folder's chip.
+const isHitColumn = (col: Column): boolean => !col.listing && col.parent !== null && !isRenderingOther() && activeScope() === keyOf(col.parent.relParts);
+
+const FILTERED ="Every review folder is hidden by a filter";
 
 // Why an empty column is empty: a filter hides the review list, the list has nothing yet, or the folder has no content.
 function emptyLegend(listing: VirtualEntry | null, parent: TreeNode | null): HTMLElement | null {
@@ -69,6 +74,9 @@ export function createColumnsView(): ViewMode {
   let shownColumns = new Set<string>();
   let windows = new Map<string, { column: HTMLElement; win: GridWindow }>();
   let painting: Painting[] = [];
+  // The folder whose hits were shown by the last render, and its scroll from before they took the place of its contents.
+  let shownHits: string | null = null;
+  let scrollBeforeHits = 0;
   // A pane that opens or changes width shows the deepest column, which is the one in use.
   const resized = new ResizeObserver(() => { root.scrollLeft = root.scrollWidth; });
 
@@ -142,7 +150,8 @@ export function createColumnsView(): ViewMode {
     // Every level the database indexes has its edge marked, so where its scope ends shows.
     column.classList.toggle("db-edge", !listing && (parentNode?.relParts.length ?? 0) < state.depthLimit);
     column.addEventListener("contextmenu", (ev) => folderContextMenu(ev, parentNode, root));
-    const managed = !listing && isManagedFolder(column.dataset.key ?? "");
+    const hits = isHitColumn(col);
+    const managed = !listing && !hits && isManagedFolder(column.dataset.key ?? "");
     const nodes = managed ? (managedNodes() ?? col.nodes) : col.nodes;
     const onPath = col.pathKey !== state.selectedKey ? nodes.find((n) => keyOf(n.relParts) === col.pathKey) : undefined;
     // The empty area of a column steps back to its row on the selected path, keeping that row's column open.
@@ -160,9 +169,9 @@ export function createColumnsView(): ViewMode {
     const reading = readingKey !== null && isListing(readingKey);
     const painted = readingKey !== null && partialRows(readingKey) !== undefined;
     if (reading) column.setAttribute("aria-busy", "true");
-    const legend = reading ? (painted ? emptyState("column-legend", "Loading…") : null) : nodes.length === 0 ? emptyLegend(listing, parentNode) : null;
+    const legend = hits ? (nodes.length === 0 ? emptyState("column-legend", filterSearching() ? "Searching…" : "No matches") : null) : reading ? (painted ? emptyState("column-legend", "Loading…") : null) : nodes.length === 0 ? emptyLegend(listing, parentNode) : null;
     const siblings = nodes.map((n) => keyOf(n.relParts));
-    const creator = !listing && isTemplatesHome(parentNode) ? newTemplateItem(parentNode, "col-item", "option") : null;
+    const creator = !listing && !hits && isTemplatesHome(parentNode) ? newTemplateItem(parentNode, "col-item", "option") : null;
     const windowed = index > 0 && !creator && nodes.length >= WINDOW_ROWS;
     const lines = nodes.flatMap((n, i): Line[] => {
       const prev = nodes[i - 1];
@@ -376,6 +385,17 @@ export function createColumnsView(): ViewMode {
       // While a column loads or streams, its folder's own flag says whether folders are coming.
       const reserve = last && (last.nodes.some((n) => !n.file) || last.parent?.hasFolders === true) ? [el("div", { class: "column column-reserve", "aria-hidden": "true" })] : [];
       const tops = new Map(Array.from(windows, ([k, w]): [string, number] => [k, w.column.scrollTop]));
+      // The hits start at the top, and the folder's own scroll comes back with its contents.
+      const hitColumn = cols.find(isHitColumn);
+      const hitKey = hitColumn?.parent ? keyOf(hitColumn.parent.relParts) : null;
+      const scopeKey = hitKey ?? shownHits;
+      if (scopeKey !== null && (hitKey !== null) !== (shownHits !== null)) {
+        if (hitKey !== null) scrollBeforeHits = tops.get(scopeKey) ?? offsets.get(scopeKey) ?? 0;
+        const top = hitKey !== null ? 0 : scrollBeforeHits;
+        offsets.set(scopeKey, top);
+        tops.set(scopeKey, top);
+      }
+      shownHits = hitKey;
       painting = [];
       root.replaceChildren(...cols.map(buildColumn), ...reserve);
       windows.forEach((w) => w.win.stop());

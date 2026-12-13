@@ -29,6 +29,8 @@ import { inSystem, isFmError, systemName } from "../services/ipc/types";
 import { noFilesMessage, takesFiles } from "../services/store/system-folders";
 import { plural } from "../services/plural";
 import { localStamp } from "../services/stamp";
+import { activeScope } from "../services/store/scope-filter";
+import { runScopeFilter } from "./scope-filter";
 import type { BoardCard, Copied, EditableType, HiddenChoice, IdTarget, LevelPatch, Mutation, NewKind, Picks, Resolution, TreeNode, TreeSnapshot, WkbStatus } from "../services/ipc/types";
 
 async function reload(snapshot?: TreeSnapshot, full = true, touched?: string[][]): Promise<void> {
@@ -283,6 +285,7 @@ export async function refresh(full = true): Promise<boolean> {
   if (state.busy) return false;
   const ok = await run(async () => {
     await reload(undefined, full);
+    if (activeScope() !== null) void runScopeFilter();
     clearStatus();
   });
   if (ok) void checkRootFolders(resolveInvalid, deleteInvalid, full);
@@ -302,6 +305,7 @@ export async function relistLevels(folders: string[][] | null): Promise<void> {
     const added = await relist(folders ?? visibleLevels(), folders !== null);
     const shownRoot = virtualRoot(state.virtual);
     if (folders === null && shownRoot !== null) await relistSystem(shownRoot);
+    if (activeScope() !== null) void runScopeFilter();
     if (state.virtual === "search") {
       await loadVirtual();
       notify();

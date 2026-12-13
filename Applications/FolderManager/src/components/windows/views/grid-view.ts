@@ -12,6 +12,8 @@ import { expand } from "../../../hooks/ops";
 import { isManagedFolder, manageBox, manageHeader, managedNodes, manageSnapshot, sameManage, type ManageSnapshot } from "../../molecules/manage-row";
 import { findNode, keyOf, listed, select, selectedNode, notify, SEARCH_SORT_KEY, sortOf, startEdit, state, virtualRoot, type VirtualId } from "../../../services/store/state";
 import { virtualNodes } from "../../../services/store/virtual";
+import { activeScope, clearFilter, filterNodes, filterQuery, filterSearching } from "../../../services/store/scope-filter";
+import { isRenderingOther } from "../../../hooks/split";
 import { isListing, partialRows } from "../../../services/store/listing";
 import { isMainCategory } from "../../../services/store/node-info";
 import { openVirtual } from "../../../hooks/virtual-nav";
@@ -60,6 +62,9 @@ function createFolderView(id: string, label: string, rootClass: string, detail?:
   // Key of the folder being shown; null is the Storage root.
   let folder: string | null = null;
   let shownFolder: string | null = null;
+  // The folder's scroll from before search hits took the place of its contents, which comes back with them.
+  let scrollBeforeHits = 0;
+  let showedHits = false;
   let revealed: string | null = null;
   let sliding: string | null = null;
   let shownKey: string | null = null;
@@ -97,7 +102,15 @@ function createFolderView(id: string, label: string, rootClass: string, detail?:
   }
 
   // Selecting inside the folder keeps it; any other selection (breadcrumb, back, search) moves the grid there.
+  // The hits of a search typed after the folder's chip take the place of its contents.
+  const hitsShown = (): boolean => !isRenderingOther() && activeScope() !== null && activeScope() === folder;
+
   function syncFolder(): void {
+    const scope = isRenderingOther() ? null : activeScope();
+    if (scope !== null) {
+      folder = scope;
+      return;
+    }
     const key = state.selectedKey;
     // An open virtual list is shown until one of its entries is entered; below it the grid moves as in any folder.
     if (key === null || (state.virtual !== null && folder === null && state.virtualKeys.includes(key))) {
@@ -132,6 +145,7 @@ function createFolderView(id: string, label: string, rootClass: string, detail?:
   }
 
   function shownNodes(): TreeNode[] {
+    if (hitsShown()) return sortedForColumns(listed(filterNodes()), sortOf(folder ?? ""), state.settings.pinFavorites);
     if (state.virtual !== null && folder === null) return virtualNodes();
     const open = folderNode();
     const base = folder === null ? (state.tree?.nodes ?? []) : (open?.children ?? partialRows(folder) ?? []);
@@ -149,6 +163,7 @@ function createFolderView(id: string, label: string, rootClass: string, detail?:
 
   function enter(n: TreeNode): void {
     if (n.file) return;
+    if (hitsShown()) clearFilter();
     // Opening a hit in place would leave the search, so it opens in its own tab.
     if (state.virtual === "search" && folder === null) {
       void openTab(n.relParts);
@@ -303,21 +318,24 @@ ${item.title}`;
       const entryTabbable = leadEntries().length > 0 && state.selectedKey === null;
       const tabbable = entryTabbable ? undefined : (nodes.find((n) => keyOf(n.relParts) === state.selectedKey) ?? nodes[0]);
       const open = folderNode();
-      const empty = nodes.length === 0 && open !== null && open.children !== null;
+      const hits = hitsShown();
+      const empty = !hits && nodes.length === 0 && open !== null && open.children !== null;
       // A folder still being read shows the rows that arrived, closed by a quiet line instead of its empty state; a quick one shows nothing until done.
       const loadingKey = listing ? virtualRoot(state.virtual) : folder;
       const busy = loadingKey !== null && isListing(loadingKey);
       const painted = loadingKey !== null && partialRows(loadingKey) !== undefined;
-      const legend = busy ? (painted ? emptyState("grid-legend", "Loading…") : null) : listing && nodes.length === 0 ? emptyState("grid-legend", emptyLine(listing)) : empty && open !== null ? emptyFolder("grid-legend", open) : null;
+      const legend = busy ? (painted ? emptyState("grid-legend", "Loading…") : null) : listing && nodes.length === 0 ? emptyState("grid-legend", emptyLine(listing)) : hits && nodes.length === 0 ? emptyState("grid-legend", filterSearching() ? "Searching…" : "No matches") : empty && open !== null ? emptyFolder("grid-legend", open) : null;
       root.setAttribute("aria-busy", String(busy));
       const columnKey = folder ?? virtualRoot(state.virtual) ?? (state.virtual === "search" ? SEARCH_SORT_KEY : "");
       if (columns) root.style.setProperty("--detail-cols", detailTemplate(columnKey));
-      const manage = isManagedFolder(folder ?? "") ? [manageHeader("manage-bar")] : [];
+      const manage = !hits && isManagedFolder(folder ?? "") ? [manageHeader("manage-bar")] : [];
       const header = [...(columns ? manage.map(soloRow) : manage), ...(columns ? [detailsHeader(columnKey)] : [])];
-      const creator = !listing && isTemplatesHome(open) ? [newTemplateItem(open, "grid-item", rowRole)].map((c) => (columns ? asDetailRow(c, "") : c)) : [];
+      const creator = !listing && !hits && isTemplatesHome(open) ? [newTemplateItem(open, "grid-item", rowRole)].map((c) => (columns ? asDetailRow(c, "") : c)) : [];
       const legendLine = legend && creator.length === 0 ? [columns ? soloRow(legend) : legend] : [];
       // Rebuilding empties the list for a moment, which would drop the scroll back to the top.
-      const keepScroll = moved ? 0 : root.scrollTop;
+      if (hits && !showedHits) scrollBeforeHits = root.scrollTop;
+      const keepScroll = moved ? 0 : hits === showedHits ? root.scrollTop : hits ? 0 : scrollBeforeHits;
+      showedHits = hits;
       shownFolder = place;
       tabbableAt = tabbable ? nodes.indexOf(tabbable) : -1;
       // A big folder or native list builds only the rows in view; the Storage root, with its entries, is always small.
@@ -336,7 +354,7 @@ ${item.title}`;
         };
         if (columns) root.setAttribute("aria-rowcount", String(nodes.length + 1));
         gridWindow.paint({ total: nodes.length, build, head: header, tail: legendLine }, keepScroll);
-      } else if (!keepRows(root, !moved && sliding === null && !gridWindow.isOn(), [nodes, place, open, state.editing, state.hidingLinks, busy, painted, empty, columnKey, JSON.stringify(sortOf(columnKey)), root.style.getPropertyValue("--detail-cols")], tabbable ? keyOf(tabbable.relParts) : null)) {
+      } else if (!keepRows(root, !moved && sliding === null && !gridWindow.isOn(), [nodes, place, open, state.editing, state.hidingLinks, busy, painted, empty, columnKey, JSON.stringify(sortOf(columnKey)), root.style.getPropertyValue("--detail-cols"), filterQuery()], tabbable ? keyOf(tabbable.relParts) : null)) {
         gridWindow.off();
         root.removeAttribute("aria-rowcount");
         const entryOptions = { tabbable: entryTabbable, mark: markEntry };

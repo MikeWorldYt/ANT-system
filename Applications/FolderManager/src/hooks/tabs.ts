@@ -13,6 +13,7 @@ import type { ViewSwitcher } from "./view-switch";
 import { findNode, isVirtualShown, keyOf, leaveVirtual, notify, state } from "../services/store/state";
 import { createSearch, currentSearch, searchTerm, showSearch, type SearchJob } from "../services/store/advanced-search";
 import { cancelListings, isCancelledListing } from "../services/store/listing";
+import { currentFilter, showFilter, type ScopeFilter } from "../services/store/scope-filter";
 
 export interface Trail {
   history: Place[];
@@ -34,6 +35,8 @@ interface Tab {
   batch?: ParkedBatch | null;
   replay?: ParkedReplay | null;
   search?: SearchJob | null;
+  // The search typed inside the folder, which each tab keeps apart from the others.
+  filter?: ScopeFilter | null;
   // The folder the view shows, which differs from the selection; undefined when the view has no single folder.
   shown?: string | null;
   // Set until the tab's view has painted the Storage root once, which is when the root slides in.
@@ -59,6 +62,13 @@ export const standingInSelection = (): boolean =>
 export const shownFolder = (): string | null | undefined => {
   const open = views?.current().openFolder?.();
   return open === undefined ? undefined : open && keyOf(open.relParts);
+};
+// Graph reports no folder of its own, so the selected folder, or the one holding the selected file, is the one a search from the bar looks in.
+const graphFolder = (): string | undefined => {
+  const parts = currentView() === "graph" ? state.selectedKey?.split("/") : undefined;
+  if (!parts) return undefined;
+  const folder = findNode(parts)?.file === false ? parts : parts.slice(0, -1);
+  return folder.length > 0 ? keyOf(folder) : undefined;
 };
 const newTab = (place: Place, expanded: Set<string>, view = currentView()): Tab => ({ place, expanded, trail: { history: [], at: -1 }, view, split: null, fresh: true });
 
@@ -151,7 +161,7 @@ export function syncTabs(): void {
     tab.view = currentView();
     tab.split = currentSplit();
     tab.shown = shownFolder();
-    state.shownNow = tab.shown;
+    state.shownNow = tab.shown === undefined ? graphFolder() : tab.shown;
   }
   saveTabs();
 }
@@ -171,6 +181,7 @@ function capture(arrived = true): void {
   tab.batch = parkBatch();
   tab.replay = parkReplay();
   tab.search = tab.place.virtual === "search" ? currentSearch() : null;
+  tab.filter = currentFilter();
 }
 
 async function activate(index: number): Promise<void> {
@@ -198,6 +209,8 @@ async function activate(index: number): Promise<void> {
     reportError("error", e);
   }
   showSearch(tab.search);
+  // The tab's own filter comes back once it has arrived, so the move itself never sees a filter from another tab.
+  showFilter(null);
   // A tab from an older save has no shown folder, so it shows the one around its selection.
   state.showing = tab.shown !== undefined ? tab.shown : tab.place.virtual === null && tab.place.key !== null ? (tab.place.key.split("/").slice(0, -1).join("/") || null) : undefined;
   state.entering = null;
@@ -209,6 +222,7 @@ async function activate(index: number): Promise<void> {
     if (run === activation) moving = false;
   }
   if (run !== activation) return;
+  showFilter(tab.filter);
   syncTabs();
   notify();
 }
@@ -324,7 +338,10 @@ export function labelOf(place: Place, shown?: string | null): string {
 export const tabViews = (): TabView[] =>
   tabs.map((t, i) => {
     // A search tab in the background names its own term, not the open one.
-    const label = t.place.virtual === "search" && i !== active ? searchLabel(t.search?.term ?? "") : withoutId(labelOf(t.place, t.shown));
+    const place = t.place.virtual === "search" && i !== active ? searchLabel(t.search?.term ?? "") : withoutId(labelOf(t.place, t.shown));
+    // A tab filtering its folder names the words too.
+    const query = ((i === active ? currentFilter() : t.filter)?.query ?? "").trim();
+    const label = query ? `${query} - ${place}` : place;
     const s = t.split;
     const other = s === null || s.empty ? "" : withoutId(labelOf({ virtual: s.other.virtual, via: s.other.via, key: s.other.selectedKey }, s.shown));
     const halves: [string, string] | null = s === null ? null : s.right ? [other, label] : [label, other];
