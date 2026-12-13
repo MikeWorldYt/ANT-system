@@ -5,6 +5,7 @@ import { hiddenItemsShown } from "../store/view-prefs";
 import type { WindowEffect } from "../store/state";
 import type {
   AiClient,
+  CustomCommand,
   ApplyOutcome,
   BoardCard,
   CopyAnswer,
@@ -379,6 +380,10 @@ export const installRegistryExtension = (id: string) => call<ExtensionInfo>("ins
 export const inspectExtensionRepo = (url: string) => call<ExtensionPreview>("inspect_extension_repo", { url });
 export const installInspectedExtension = (token: string) => call<ExtensionInfo>("install_inspected_extension", { token });
 
+export const consoleNames = () => call<string[]>("console_names");
+export const getCustomCommands = () => call<CustomCommand[]>("get_custom_commands");
+export const setCustomCommands = (list: CustomCommand[]) => call<void>("set_custom_commands", { list });
+export const runConsoleCommand = (name: string, relParts: string[]) => call<void>("run_console_command", { name, relParts });
 export const aiClients = () => call<AiClient[]>("ai_clients");
 export const aiConnect = (id: AiClient["id"]) => call<AiClient>("ai_connect", { id });
 export const aiDisconnect = (id: AiClient["id"]) => call<AiClient>("ai_disconnect", { id });

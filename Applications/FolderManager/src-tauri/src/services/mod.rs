@@ -4,6 +4,7 @@ pub mod ai_clients;
 pub mod automations;
 pub mod backup;
 pub mod bridge;
+pub mod console;
 pub mod debug_log;
 pub mod dictionary_ai;
 pub mod downloads;

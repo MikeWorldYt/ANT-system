@@ -53,3 +53,11 @@ dialog.settings-window::backdrop { background: rgb(0 0 0 / 0.6); }
 .sw-about-name { font-size: var(--fs-title); color: var(--title); }
 .sw-about-version { color: var(--muted); }
 .sw-fixed { min-width: 88px; padding: 6px 14px; }
+.sw-cmd-editor { display: flex; flex: 1 1 100%; flex-direction: column; gap: 8px; align-items: flex-start; }
+.sw-cmds { display: flex; flex-direction: column; gap: 6px; width: 100%; margin: 0; padding: 0; list-style: none; }
+.sw-cmd { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sw-cmd .sw-input { flex: 1 1 200px; }
+.sw-cmd .sw-cmd-name { flex: 0 1 120px; }
+.sw-cmd-option { display: flex; align-items: center; gap: 4px; color: var(--muted); white-space: nowrap; }
+.sw-cmd-status:empty { display: none; }
+.sw-cmd-status { color: var(--muted); }

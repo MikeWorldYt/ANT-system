@@ -1,5 +1,6 @@
 // Tauri command layer: runs the pure core under the storage lock off the UI thread.
 mod ai_clients;
+mod console;
 mod backup;
 mod debug;
 mod dictionary;
@@ -38,6 +39,7 @@ use crate::services::index::ReviewIndexEvent;
 
 pub use ai_clients::*;
 pub use backup::*;
+pub use console::*;
 pub use debug::*;
 pub use dictionary::*;
 pub use downloads::*;

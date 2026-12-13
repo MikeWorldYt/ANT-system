@@ -1,4 +1,4 @@
-// Advanced page: the developer debug log, its folder, the webview console, AI agent write access, id administration and the way back to default preferences.
+// Advanced page: the developer debug log, custom address-bar commands, its folder, the webview console, AI agent write access, id administration and the way back to default preferences.
 import { resetPreferences, changeSetting } from "../../../../hooks/ops";
 import { startDebugLog } from "../../../../hooks/debug-log";
 import { openDevtools, openLogsFolder, stopDebugLog } from "../../../../services/ipc/api";
@@ -8,6 +8,7 @@ import { reportError } from "../../../organisms/bars/status-line";
 import { buttonControl } from "../../../atoms/button";
 import { switchControl } from "../../../atoms/switch";
 import type { SettingsPage } from "../page";
+import { customCommandsEditor } from "./custom-commands";
 
 async function report(fn: () => Promise<void>): Promise<void> {
   try {
@@ -56,6 +57,11 @@ export const advancedPage: SettingsPage = {
       title: "Administrate identifiers",
       description: "Adds \"Reorder by id…\" to the context menu to renumber a folder's items",
       control: () => switchControl("Administrate identifiers", state.settings.adminIdentifiers, (on) => changeSetting("adminIdentifiers", on)),
+    },
+    {
+      title: "Custom commands",
+      description: "Each one shows in the address bar as \"> name\" and starts in the open folder. {path} becomes the folder as one argument; no shell runs unless \"Through cmd /c\" is on. Saved on this computer, not in the storage",
+      control: customCommandsEditor,
     },
     {
       title: "Reset preferences",

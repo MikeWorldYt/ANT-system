@@ -357,6 +357,13 @@ export function isFmError(e: unknown): e is FmError {
 
 export type AiClientId = "claudeDesktop" | "claudeCode" | "codex" | "opencode";
 
+export interface CustomCommand {
+  name: string;
+  command: string;
+  ownWindow: boolean;
+  shell: boolean;
+}
+
 export interface AiClient {
   id: AiClientId;
   name: string;
