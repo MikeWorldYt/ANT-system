@@ -176,6 +176,17 @@ pub async fn add_node(app: AppHandle, rel_parts: Vec<String>, kind: NewKind) -> 
     run_indexed(app, move |root| mutations::add_next(root, &rel_parts, kind)).await
 }
 
+// The first free "New folder" name, so the user can rename it right after.
+#[tauri::command]
+pub async fn add_plain_folder(app: AppHandle, parent: Vec<String>) -> R<Mutation> {
+    run_indexed(app, move |root| {
+        let dir = crate::infra::fs_safe::resolve(root, &parent)?;
+        let name = (1..).map(|n| if n == 1 { "New folder".to_string() } else { format!("New folder {n}") }).find(|name| !dir.join(name).exists()).unwrap_or_default();
+        mutations::add_folder(root, &parent, &[name])
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn add_child(app: AppHandle, rel_parts: Vec<String>, kind: NewKind) -> R<Mutation> {
     run_indexed(app, move |root| mutations::add_node(root, &rel_parts, kind)).await

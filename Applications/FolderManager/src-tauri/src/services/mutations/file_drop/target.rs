@@ -15,9 +15,15 @@ pub(crate) fn lacks_review(rel: &[String], node: &Mapping) -> bool {
     type_base(node_type(node)) == "NODE" && !flags_in(node).iter().any(|f| f == DATA_FLAG) && review_child(rel, node).is_none()
 }
 
+// Folders inside a review, resource or recording folder hold loose material, so they take drops with no rules of their own.
+pub(crate) fn inside_support(data: &Mapping, rel: &[String]) -> bool {
+    (1..rel.len()).any(|n| get_node(data, &rel[..n]).is_some_and(|a| matches!(type_base(node_type(a)), "REV" | "SS" | "REC" | "RES")))
+}
+
 // The folder a drop on `rel` would end in, or its refusal; None when only the drop itself can tell, after it syncs the tree.
 pub(crate) fn landing(data: &Mapping, rel: &[String]) -> R<Option<Vec<String>>> {
     match get_node(data, rel) {
+        Some(_) if !is_link_path(rel) && inside_support(data, rel) => Ok(Some(rel.to_vec())),
         Some(node) if !is_link_path(rel) && !node_type(node).is_empty() && !lacks_review(rel, node) => destination(rel, node).map(Some),
         _ => Ok(None),
     }
@@ -126,5 +132,13 @@ mod tests {
     fn the_root_and_untyped_folders_are_refused() {
         assert!(matches!(dest(&[], "type: NODE-L1\n"), Err(FmError::InvalidPath { .. })));
         assert!(matches!(dest(&["100.A", "X"], "{}"), Err(FmError::InvalidPath { .. })));
+    }
+
+    #[test]
+    fn a_folder_inside_a_support_folder_takes_the_files_itself() {
+        let data = node("98.Rev: {type: REV-L2, New folder: {type: NODE-L3}}\n");
+        assert!(inside_support(&data, &rel(&["98.Rev", "New folder"])));
+        assert!(!inside_support(&data, &rel(&["98.Rev"])));
+        assert_eq!(landing(&data, &rel(&["98.Rev", "New folder"])).unwrap(), Some(rel(&["98.Rev", "New folder"])));
     }
 }

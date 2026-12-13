@@ -136,6 +136,7 @@ pub fn run() {
             commands::set_node_type,
             commands::add_node,
             commands::add_child,
+            commands::add_plain_folder,
             commands::reorder_plan,
             commands::reorder_ids,
             commands::move_folder,

@@ -69,8 +69,10 @@ pub fn add_folder(root: &Path, parent: &[String], path: &[String]) -> R<Mutation
         return Err(FmError::GhostNotAllowed { op: "add a folder to".to_string() });
     }
     let in_worknode = (1..=parent.len()).any(|end| type_base(&get_type(&data, &parent[..end])) == "WKB" || is_worknode_name(&parent[end - 1]));
-    if !in_worknode {
-        return Err(FmError::InvalidPath { rel_parts: parent.to_vec(), reason: "plain folders go inside a worknode; add_node makes a node here".to_string() });
+    // Review, resource and recording folders hold loose material, so a folder made there is plain too.
+    let in_support = (1..=parent.len()).any(|end| matches!(type_base(&get_type(&data, &parent[..end])), "REV" | "SS" | "REC" | "RES"));
+    if !in_worknode && !in_support {
+        return Err(FmError::InvalidPath { rel_parts: parent.to_vec(), reason: "plain folders go inside a worknode or a support folder; add_node makes a node here".to_string() });
     }
     let dir = path.iter().fold(target.abs.clone(), |dir, part| dir.join(part));
     if dir.exists() {

@@ -59,7 +59,7 @@ function emptyLegend(listing: VirtualEntry | null, parent: TreeNode | null): HTM
   if (listing) return emptyState("column-legend", listing.id === "review" && reviewFilter().hidden.length > 0 ? FILTERED : emptyLine(listing));
   if (parent === null) return null;
   if (isReviewRoot(parent)) return hiddenCategories(parent).length > 0 ? emptyState("column-legend", FILTERED) : null;
-  return emptyFolder("column-legend", parent);
+  return emptyFolder("column-legend");
 }
 
 export function createColumnsView(): ViewMode {

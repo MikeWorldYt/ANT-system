@@ -242,6 +242,7 @@ export const setNodeOutput = (relParts: string[], output: string | null) => call
 export const deliverOutput = (relParts: string[], date: string, all: boolean) => call<Mutation>("deliver_output", { relParts, date, all });
 export const restoreOutput = (relParts: string[]) => call<Mutation>("restore_output", { relParts });
 export const addNode = (relParts: string[], kind: NewKind) => call<Mutation>("add_node", { relParts, kind });
+export const addPlainFolder = (parent: string[]) => call<Mutation>("add_plain_folder", { parent });
 export const addChild = (relParts: string[], kind: NewKind) => call<Mutation>("add_child", { relParts, kind });
 export const reorderPlan = (parentRelParts: string[]) => call<ReorderPlan>("reorder_plan", { parentRelParts });
 export const reorderIds = (parentRelParts: string[], targets: IdTarget[]) => call<Mutation>("reorder_ids", { parentRelParts, targets });

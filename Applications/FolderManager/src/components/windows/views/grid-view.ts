@@ -324,7 +324,7 @@ ${item.title}`;
       const loadingKey = listing ? virtualRoot(state.virtual) : folder;
       const busy = loadingKey !== null && isListing(loadingKey);
       const painted = loadingKey !== null && partialRows(loadingKey) !== undefined;
-      const legend = busy ? (painted ? emptyState("grid-legend", "Loading…") : null) : listing && nodes.length === 0 ? emptyState("grid-legend", emptyLine(listing)) : hits && nodes.length === 0 ? emptyState("grid-legend", filterSearching() ? "Searching…" : "No matches") : empty && open !== null ? emptyFolder("grid-legend", open) : null;
+      const legend = busy ? (painted ? emptyState("grid-legend", "Loading…") : null) : listing && nodes.length === 0 ? emptyState("grid-legend", emptyLine(listing)) : hits && nodes.length === 0 ? emptyState("grid-legend", filterSearching() ? "Searching…" : "No matches") : empty && open !== null ? emptyFolder("grid-legend") : null;
       root.setAttribute("aria-busy", String(busy));
       const columnKey = folder ?? virtualRoot(state.virtual) ?? (state.virtual === "search" ? SEARCH_SORT_KEY : "");
       if (columns) root.style.setProperty("--detail-cols", detailTemplate(columnKey));

@@ -375,6 +375,13 @@ export const addChild = (node: TreeNode, kind: NewKind) =>
     `Creating ${kind === "worknode" ? "worknode" : "node"} in "${node.name}"…`,
   );
 
+export const addPlainFolder = (node: TreeNode) =>
+  run(async () => {
+    const m = await api.addPlainFolder(node.relParts);
+    await applyMutation(m);
+    if (m.select) startEdit(m.select);
+  }, `Creating a folder in "${node.name}"…`);
+
 export const reorderChildren = (folder: TreeNode, targets: IdTarget[], renames: Map<string, string>) =>
   run(async () => {
     const m = await api.reorderIds(folder.relParts, targets);

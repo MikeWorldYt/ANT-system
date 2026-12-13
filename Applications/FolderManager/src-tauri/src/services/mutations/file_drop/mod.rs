@@ -24,7 +24,7 @@ use crate::services::tree::tree_node::is_reserved;
 use crate::services::tree::tree_store::{self, get_node};
 use crate::services::tree::{depth, review_links};
 use plain::{place_folder, Outcome, Place};
-use target::{destination, lacks_review};
+use target::{destination, inside_support, lacks_review};
 use worknode::{Worknode, WorknodeDrop};
 
 const ALREADY_INSIDE: &str = "it is already in the storage; drag it inside the app to move it";
@@ -87,7 +87,8 @@ fn place_all(
 ) -> R<DropOutcome> {
     let copy = placement == Placement::Copy;
     // Made before the lock is taken, since the restore takes it itself.
-    if !review_links::is_link_path(target) && get_node(&tree_store::load(root)?, target).is_some_and(|n| lacks_review(target, n)) {
+    let tree = tree_store::load(root)?;
+    if !review_links::is_link_path(target) && !inside_support(&tree, target) && get_node(&tree, target).is_some_and(|n| lacks_review(target, n)) {
         crate::services::index::review_folders::restore(root)?;
     }
     let _lock = StorageLock::acquire(root)?;
@@ -111,6 +112,7 @@ fn place_all(
     // A 998.Review link stands for its owner's review folder, so its files go there whatever the owner's type.
     let dest_rel = match (&owner, node) {
         (Some(owner), _) => review_links::rev_path(root, owner).split('/').map(str::to_string).collect(),
+        (None, Some(_)) if inside_support(&data, target) => target.to_vec(),
         (None, Some(node)) => destination(target, node)?,
         (None, None) if past_limit && !is_reserved(&target[..1]) => target.to_vec(),
         (None, None) => return Err(FmError::NotFound { rel_parts: target.to_vec() }),
