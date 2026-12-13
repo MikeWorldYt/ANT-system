@@ -22,6 +22,26 @@ export function createSearchScope(chips: Chip[], input: HTMLInputElement, redraw
       armFilter(key);
       redraw();
     },
+    // A pasted `in:` takes over the folder the chip searches in; false when there is no chip or no such folder.
+    retarget(value: string): boolean {
+      const mine = chip();
+      const folder = findNode(value.split("/"));
+      if (!mine || !folder || folder.file) return false;
+      mine.value = value;
+      mine.label = folder.name;
+      armFilter(value);
+      redraw();
+      return true;
+    },
+    // A filter turned back into text and closed again puts the chip back when it names a folder.
+    adopt(value: string): boolean {
+      const folder = findNode(value.split("/"));
+      if (chip() || !folder || folder.file) return false;
+      chips.unshift({ key: "in", value, label: folder.name, scope: true });
+      armFilter(value);
+      redraw();
+      return true;
+    },
     // The words after the chip filter the folder; true when the box is in this mode.
     update(): boolean {
       if (!chip()) {

@@ -7,3 +7,5 @@
 .chip-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .chip-x { padding: 0 4px; font: inherit; color: var(--muted); background: transparent; border: 0; cursor: pointer; }
 .chip-x:hover { color: var(--text); }
+.search-chip.selected { color: var(--bg); background: var(--accent); }
+.search-chip.selected .chip-key, .search-chip.selected .chip-x { color: inherit; }
