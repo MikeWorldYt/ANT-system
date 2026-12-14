@@ -4,7 +4,7 @@ import { textButton } from "../atoms/button";
 import { textInput } from "../atoms/text-input";
 import { statusPicker } from "../molecules/status-picker";
 import { tagInput, tagList } from "../molecules/tag-input";
-import { describeError, listAllChildren, setNodeDetails, setNodeOutput, setNodeTags } from "../../services/ipc/api";
+import { describeError, listAllChildren, setNodeDetails, setNodeOutput, setNodeTags, suggestSearch } from "../../services/ipc/api";
 import { isWorknode, nodeDetails, outputOf, ownerOf, tagsOf, UNKNOWN } from "../../services/store/node-info";
 import type { TreeNode, WkbStatus } from "../../services/ipc/types";
 
@@ -37,7 +37,7 @@ function editors(node: TreeNode, onChange: () => void): { fields: Record<string,
   const statusField = statusPicker(node.status ?? null, labelled("Status"));
   const ownerField = textInput({ class: "details-input", ...labelled("Owner"), placeholder: UNKNOWN });
   ownerField.value = owner;
-  const tagsField = tagInput(tags, labelled("Tags"));
+  const tagsField = tagInput(tags, labelled("Tags"), async (prefix) => (await suggestSearch("tag", prefix)).map((s) => s.value));
   outputField.addEventListener("input", onChange);
   ownerField.addEventListener("input", onChange);
   // Closing the picked list hands focus back to the button, which is the only signal of a new choice.

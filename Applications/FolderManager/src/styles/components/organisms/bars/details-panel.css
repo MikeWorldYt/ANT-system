@@ -23,7 +23,7 @@
 .owner-choice { display: block; width: 100%; padding: 4px 6px; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .owner-choice:hover, .owner-choice:focus-visible { background: var(--highlight); outline: none; }
 .tag-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.tag-input { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; padding: 2px 4px; background: var(--field-bg); border: 1px solid var(--border); border-radius: var(--radius-xs); cursor: text; }
+.tag-input { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; padding: 2px 4px; background: var(--field-bg); border: 1px solid var(--border); border-radius: var(--radius-xs); cursor: text; }
 .tag-input .chip-x:focus-visible { color: var(--text); outline: 1px solid var(--button); }
 .tag-field { flex: 1; min-width: 70px; padding: 0; font: inherit; color: var(--text); background: transparent; border: 0; outline: none; }
 .details-output-pick { flex: none; width: var(--ctl-sm); height: var(--ctl-sm); background: transparent; }

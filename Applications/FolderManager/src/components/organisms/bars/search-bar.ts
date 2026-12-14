@@ -305,7 +305,12 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     restPending = false;
     chosen = false;
     suggesting = false;
-    if (scope.update()) return close();
+    if (scope.update()) {
+      // A filter key being typed still offers its values while the folder is filtered.
+      const typing = splitToken(input.value);
+      if (!(typing && (await suggest(typing.key, typing.before, typing.partial, mine)))) close();
+      return;
+    }
     const text = input.value.trim();
     if (!text && chips.length === 0) {
       close();

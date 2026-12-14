@@ -164,14 +164,16 @@ impl Store {
                 .collect();
         }
         if key == TAG_KEY {
-            // A value holds all the tags of a node, so each is offered on its own.
+            // A value holds all the tags of a node, so each is offered on its own, once whatever its case.
             let mut stmt = self.conn.prepare("SELECT value FROM node_fields WHERE key = ?1 AND value LIKE '%' || ?2 || '%' ESCAPE '\\'").map_err(fail)?;
             let rows = stmt.query_map([key, like.as_str()], |r| r.get::<_, String>(0)).map_err(fail)?;
-            let mut tags = std::collections::BTreeSet::new();
+            let mut tags = std::collections::BTreeMap::new();
             for row in rows {
-                tags.extend(row.map_err(fail)?.split(TAG_SEPARATOR).filter(|t| t.to_lowercase().starts_with(&prefix.to_lowercase())).map(str::to_string));
+                for t in row.map_err(fail)?.split(TAG_SEPARATOR).filter(|t| t.to_lowercase().starts_with(&prefix.to_lowercase())) {
+                    tags.entry(t.to_lowercase()).or_insert_with(|| t.to_string());
+                }
             }
-            return Ok(tags.into_iter().take(8).map(|t| Suggestion { value: t.clone(), label: t, hint: String::new() }).collect());
+            return Ok(tags.into_values().take(8).map(|t| Suggestion { value: t.clone(), label: t, hint: String::new() }).collect());
         }
         let mut stmt = self
             .conn

@@ -109,7 +109,7 @@ export function createDetailsPanel(onEditEnd: () => void): DetailsSection {
         .then((owners) => { ownerNames = [...new Set(owners.map((item) => item.value).filter(Boolean))]; })
         .catch((e: unknown) => reportError("warning", e));
       first ??= owner;
-      tags = tagInput(tagsOf(n), labelled("Tags"));
+      tags = tagInput(tagsOf(n), labelled("Tags"), async (prefix) => (await suggestSearch("tag", prefix)).map((s) => s.value));
       inputs.Tags = tags.element;
       const outputField = textInput({ class: "details-input", ...labelled("Output"), placeholder: UNKNOWN });
       outputField.value = outputOf(n) ?? "";

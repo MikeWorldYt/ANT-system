@@ -17,10 +17,11 @@ export interface TagInput {
   reset(next: string[]): void;
 }
 
-export function tagInput(initial: string[], attrs: Record<string, string>): TagInput {
+export function tagInput(initial: string[], attrs: Record<string, string>, known?: (prefix: string) => Promise<string[]>): TagInput {
   const tags = [...initial];
   const input = textInput({ class: "tag-field", placeholder: "Add a tag", ...attrs });
-  const element = el("div", { class: "tag-input" }, input);
+  const choices = el("div", { class: "owner-choices", hidden: "" });
+  const element = el("div", { class: "tag-input" }, input, choices);
 
   const draw = () => {
     element.querySelectorAll(".tag-chip").forEach((c) => c.remove());
@@ -38,6 +39,32 @@ export function tagInput(initial: string[], attrs: Record<string, string>): TagI
     const tag = text.trim().toLowerCase();
     if (tag && !tags.includes(tag)) tags.push(tag);
   };
+
+  // The tags the storage already uses, so the same one is not typed in several spellings.
+  let asked = 0;
+  async function offer(): Promise<void> {
+    if (!known) return;
+    const mine = ++asked;
+    const found = await known(input.value.trim().toLowerCase()).catch(() => []);
+    if (mine !== asked) return;
+    const options = [...new Set(found.map((t) => t.toLowerCase()))].filter((t) => !tags.includes(t)).slice(0, 6);
+    choices.hidden = options.length === 0;
+    choices.replaceChildren(...options.map((tag) => {
+      const choice = el("button", { type: "button", class: "owner-choice" }, tagLabel(tag));
+      choice.addEventListener("mousedown", (ev) => ev.preventDefault());
+      choice.addEventListener("click", () => {
+        add(tag);
+        input.value = "";
+        choices.hidden = true;
+        draw();
+        input.focus();
+      });
+      return choice;
+    }));
+  }
+  input.addEventListener("input", () => void offer());
+  input.addEventListener("focus", () => void offer());
+  input.addEventListener("blur", () => { asked++; choices.hidden = true; });
 
   // A comma ends a tag, typed or pasted; what follows the last one stays in the input.
   input.addEventListener("input", () => {
