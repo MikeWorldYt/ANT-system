@@ -6,6 +6,7 @@ import { findNode, reveal } from "../../../services/store/state";
 import { setStatus, reportError } from "./status-line";
 import { addChip, caretAtStart, closedFilters, parseFilters, restoreEdited, unchip, type Unchipped } from "../../molecules/filter-parse";
 import { createSelectAll } from "./search-select-all";
+import { createSearchStrip } from "./search-strip";
 import { chipQuery, renderChips, splitToken, type Chip } from "../../molecules/search-chips";
 import { attachFilterGhost } from "../../molecules/filter-ghost";
 import { mainKey } from "../../molecules/filter-options";
@@ -50,7 +51,8 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     "aria-autocomplete": "list",
   });
   const icon = el("button", { type: "button", class: "search-advanced", "aria-label": "Open Advanced Search", title: "Advanced Search" }, guiIcon("search"));
-  const field = el("div", { class: "search-field" }, input, icon);
+  // Chips and text share one strip, so both scroll left together as the query grows while the magnifier stays put.
+  const field = el("div", { class: "search-field" }, createSearchStrip(input), icon);
   // The bar searches folders, so it completes only the filters that narrow folders.
   const ghost = attachFilterGhost(field, input, ["in", "from", "exclude", "name", "depth", "status", "owner", "client", "holder", "tag"], () => void run());
   const list = el("ul", { class: "search-results", id: "search-results", role: "listbox", "aria-label": "Search results" });

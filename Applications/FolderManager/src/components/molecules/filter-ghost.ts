@@ -24,7 +24,7 @@ export function attachFilterGhost(field: HTMLElement, input: HTMLInputElement, k
     if (!rest || !ruler) return;
     const style = getComputedStyle(input);
     ruler.font = style.font;
-    ghost.style.left = `${input.offsetLeft + parseFloat(style.paddingLeft) + ruler.measureText(input.value).width - input.scrollLeft}px`;
+    ghost.style.left = `${input.offsetLeft + parseFloat(style.paddingLeft) + ruler.measureText(input.value).width - input.scrollLeft - (input.parentElement?.scrollLeft ?? 0)}px`;
   }
 
   const hide = (): void => void (ghost.textContent = rest = "");

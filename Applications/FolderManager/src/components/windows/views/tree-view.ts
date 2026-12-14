@@ -127,14 +127,6 @@ export function createTreeView(): ViewMode {
     return item;
   }
 
-  // An opened folder with nothing in it gets a line under its row, so the row does not look unfinished.
-  function emptyLegend(n: TreeNode, depth: number): HTMLElement[] {
-    if (n.children?.length !== 0 || !state.expanded.has(keyOf(n.relParts))) return [];
-    const legend = el("div", { class: "tree-legend" }, "This folder is empty");
-    legend.style.setProperty("--depth", String(depth + 1));
-    return [legend];
-  }
-
   function listLegend(e: VirtualEntry): HTMLElement[] {
     if (!isUnfolded(e.id) || unfoldedNodes(e.id).some(isFolder)) return [];
     const legend = el("div", { class: "tree-legend" }, unfoldLoading(e.id) ? "Loading…" : e.empty);
@@ -207,7 +199,7 @@ export function createTreeView(): ViewMode {
       const parts = items.map((it, i): Part =>
         "entry" in it
           ? { id: idOf(it), nodes: [buildEntry(it.entry, i), ...listLegend(it.entry)], open: isUnfolded(it.entry.id) }
-          : { id: idOf(it), nodes: [buildRow(it, i), ...emptyLegend(it.node, it.depth)], open: foldsOf(it.node) ? state.expanded.has(keyOf(it.node.relParts)) : null },
+          : { id: idOf(it), nodes: [buildRow(it, i)], open: foldsOf(it.node) ? state.expanded.has(keyOf(it.node.relParts)) : null },
       );
       tree.replaceChildren(...motion.arrange(parts));
       if (scroller) scroller.scrollTop = top;

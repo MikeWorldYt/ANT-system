@@ -44,6 +44,6 @@ export function renderChips(field: HTMLElement, input: HTMLElement, chips: Chip[
       renderChips(field, input, chips, onChange);
       onChange();
     });
-    field.insertBefore(el("span", { class: "search-chip" }, ...(chip.key ? [el("span", { class: "chip-key" }, `${chip.key}:`)] : []), el("span", { class: "chip-value" }, chip.label), remove), input);
+    input.before(el("span", { class: "search-chip" }, ...(chip.key ? [el("span", { class: "chip-key" }, `${chip.key}:`)] : []), el("span", { class: "chip-value" }, chip.label), remove));
   });
 }
