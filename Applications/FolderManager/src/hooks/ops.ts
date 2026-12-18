@@ -1,6 +1,7 @@
 // User operations: call the backend, patch or replace the tree, report errors in the status line.
 import { noteDeleted, noteFileMoves, noteFolderMoves, noteNativeMoves } from "./undo";
 import * as api from "../services/ipc/api";
+import { shareNodeSaved } from "../services/ipc/events";
 import { showWarningsAgain } from "../services/store/prefs";
 import { choiceDialog, warningConfirmDialog } from "../components/organisms/dialogs/info-dialog/info-dialog";
 import { hideScopeDialog } from "../components/organisms/dialogs/info-dialog/hide-scope-dialog";
@@ -22,7 +23,7 @@ import { loadVirtual, virtualNodes } from "../services/store/virtual";
 import { isCancelledListing } from "../services/store/listing";
 import { invalidateSizes } from "../services/store/folder-size";
 import { saveReviewFilter } from "../services/store/review-list";
-import { outputOf } from "../services/store/node-info";
+import { outputOf, ownersOf, UNKNOWN } from "../services/store/node-info";
 import { goToPlace, toggleBoard } from "./virtual-nav";
 import { isDelivery, pickInside, todayStamp, type Delivery } from "./outputs";
 import { inSystem, isFmError, systemName } from "../services/ipc/types";
@@ -475,9 +476,16 @@ export async function setChildHidden(name: string, on: boolean): Promise<boolean
   return saved;
 }
 
-export const setOutput = (node: TreeNode, output: string | null) => mutate(() => api.setNodeOutput(node.relParts, output), node.relParts);
+// An open Properties window keeps its own copy of the node, so it is told when the node's info changes here.
+async function announced(relParts: string[], saved: Promise<boolean>): Promise<boolean> {
+  if (!(await saved)) return false;
+  shareNodeSaved(relParts).catch((e) => reportError("warning", e, "Properties window update"));
+  return true;
+}
 
-export const setTags = (node: TreeNode, tags: string[]) => mutate(() => api.setNodeTags(node.relParts, tags), node.relParts);
+export const setOutput = (node: TreeNode, output: string | null) => announced(node.relParts, mutate(() => api.setNodeOutput(node.relParts, output), node.relParts));
+
+export const setTags = (node: TreeNode, tags: string[]) => announced(node.relParts, mutate(() => api.setNodeTags(node.relParts, tags), node.relParts));
 
 // Finishing a worknode delivers its output, asking first when none is set (where nothing is a valid answer); reopening it brings the delivery back.
 export async function setDetails(node: TreeNode, status: WkbStatus | null, owner: string | null): Promise<boolean> {
@@ -505,10 +513,10 @@ export async function setDetails(node: TreeNode, status: WkbStatus | null, owner
     }
     if (!(await setOutput(current, picked.relative))) return false;
   }
-  const saved = await mutate(() => api.setNodeDetails(current.relParts, status, owner), current.relParts);
+  const saved = await announced(current.relParts, mutate(() => api.setNodeDetails(current.relParts, status, owner), current.relParts));
   if (!saved) return false;
-  if (finishing && delivery !== "none") await mutate(() => api.deliverOutput(current.relParts, todayStamp(), delivery === "all"), current.relParts);
-  else if (reopening) await mutate(() => api.restoreOutput(current.relParts), current.relParts);
+  if (finishing && delivery !== "none") await announced(current.relParts, mutate(() => api.deliverOutput(current.relParts, todayStamp(), delivery === "all"), current.relParts));
+  else if (reopening) await announced(current.relParts, mutate(() => api.restoreOutput(current.relParts), current.relParts));
   return true;
 }
 
@@ -519,6 +527,14 @@ export const setFavorites = (nodes: TreeNode[], on: boolean) => run(() => applyE
 // Each worknode goes through the single-item path, so finishing one still asks for its output.
 export async function setManyDetails(nodes: TreeNode[], status: WkbStatus | null, owner: string | null): Promise<void> {
   for (const node of nodes) if (!(await setDetails(node, status, owner))) return;
+}
+
+// Each worknode keeps its own owners, so one owner is added to or taken from them without touching the rest.
+export async function setOwners(nodes: TreeNode[], next: (owners: string[]) => string[]): Promise<void> {
+  for (const node of nodes) {
+    const owners = next(ownersOf(node));
+    if (owners.join(", ") !== ownersOf(node).join(", ") && !(await setDetails(node, null, owners.join(", ") || UNKNOWN))) return;
+  }
 }
 
 // Several marked worknodes are flagged in one go; a lone one is also selected, like a favorite.

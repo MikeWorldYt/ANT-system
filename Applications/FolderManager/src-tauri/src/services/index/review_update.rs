@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use serde_yaml::Mapping;
 
 use super::review_index::branch_owners;
+#[cfg(not(windows))]
+use super::review_symlinks::is_app_symlink;
 use crate::services::tree::review_links::rev_folder;
 use crate::domain::shortcut_names::review_shortcut_name;
 use crate::domain::tree_types::child_entries;
@@ -93,18 +95,10 @@ use crate::platform::windows::review_links::{remove_owned, with_lnk};
 
 #[cfg(not(windows))]
 fn remove_owned(root: &Path, review_dir: &Path, link: &Path) -> Result<(), String> {
-    match fs::symlink_metadata(link) {
-        Ok(meta) if meta.file_type().is_symlink() => {
-            let target = fs::read_link(link).map_err(|e| format!("Could not read link {}: {e}", link.display()))?;
-            if super::review_index::targets_storage(root, review_dir, &target) {
-                fs::remove_file(link).map_err(|e| format!("Could not remove {}: {e}", link.display()))?;
-            }
-            Ok(())
-        }
-        Ok(_) => Ok(()),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(format!("Could not inspect {}: {e}", link.display())),
+    if is_app_symlink(root, review_dir, link)? {
+        fs::remove_file(link).map_err(|e| format!("Could not remove {}: {e}", link.display()))?;
     }
+    Ok(())
 }
 
 fn link_exists(link: &Path) -> Result<bool, String> {

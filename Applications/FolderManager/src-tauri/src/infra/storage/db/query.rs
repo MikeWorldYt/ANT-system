@@ -3,7 +3,7 @@ use rusqlite::{params, OptionalExtension, Transaction};
 
 use super::{db_err, hash, Store};
 use crate::domain::error::R;
-use crate::domain::search::{Query, TAG_KEY, TAG_SEPARATOR};
+use crate::domain::search::{is_list_key, Query, LIST_SEPARATOR};
 
 const FIELDS_HASH: &str = "fields_hash";
 
@@ -116,13 +116,13 @@ impl Store {
             args.push(format!("{base}-%"));
         }
         for (key, value) in &query.filters {
-            let whole_tag = key == TAG_KEY && value.starts_with('=');
-            let held = if whole_tag { format!("('{TAG_SEPARATOR}' || f.value || '{TAG_SEPARATOR}')") } else { "f.value".to_string() };
+            let whole_item = is_list_key(key) && value.starts_with('=');
+            let held = if whole_item { format!("('{LIST_SEPARATOR}' || f.value || '{LIST_SEPARATOR}')") } else { "f.value".to_string() };
             sql.push_str(&format!(" AND EXISTS (SELECT 1 FROM node_fields f WHERE f.path = node_fields.path AND f.key = ? AND {held} LIKE ? ESCAPE '\\')"));
             args.push(key.clone());
             // "=value" is a picked value and must match whole; plain text matches anywhere inside.
             args.push(match value.strip_prefix('=') {
-                Some(whole) if whole_tag => format!("%{TAG_SEPARATOR}{}{TAG_SEPARATOR}%", like_escape(whole)),
+                Some(whole) if whole_item => format!("%{LIST_SEPARATOR}{}{LIST_SEPARATOR}%", like_escape(whole)),
                 Some(whole) => like_escape(whole),
                 None => format!("%{}%", like_escape(value)),
             });
@@ -163,13 +163,13 @@ impl Store {
                 })
                 .collect();
         }
-        if key == TAG_KEY {
-            // A value holds all the tags of a node, so each is offered on its own, once whatever its case.
+        if is_list_key(key) {
+            // A value holds all the tags or owners of a node, so each is offered on its own, once whatever its case.
             let mut stmt = self.conn.prepare("SELECT value FROM node_fields WHERE key = ?1 AND value LIKE '%' || ?2 || '%' ESCAPE '\\'").map_err(fail)?;
             let rows = stmt.query_map([key, like.as_str()], |r| r.get::<_, String>(0)).map_err(fail)?;
             let mut tags = std::collections::BTreeMap::new();
             for row in rows {
-                for t in row.map_err(fail)?.split(TAG_SEPARATOR).filter(|t| t.to_lowercase().starts_with(&prefix.to_lowercase())) {
+                for t in row.map_err(fail)?.split(LIST_SEPARATOR).filter(|t| t.to_lowercase().starts_with(&prefix.to_lowercase())) {
                     tags.entry(t.to_lowercase()).or_insert_with(|| t.to_string());
                 }
             }

@@ -11,10 +11,10 @@ use super::tools::{args, entry, reads, writes};
 use super::write::{indexed, source};
 use super::Server;
 use crate::domain::error::{FmError, R};
-use crate::infra::fs_safe::validate_component;
+use crate::infra::fs_safe::{recheck_links, validate_component};
 use crate::platform::shortcuts::create_shortcuts;
 use crate::services::tree::tree_store;
-use crate::services::{downloads, mutations};
+use crate::services::{downloads, mutations, native_guard};
 
 type Schemas = fn() -> (Value, Value);
 
@@ -98,11 +98,23 @@ struct TargetsArgs {
 }
 
 // Each name is validated below the Downloads folder, so no call can reach outside it.
-fn in_downloads(rel: &[String]) -> R<PathBuf> {
+fn below_downloads(rel: &[String]) -> R<&[String]> {
     match rel.split_first() {
-        Some((first, rest)) if first == downloads::ROOT => downloads::path_of(&downloads::system_base()?, rest),
+        Some((first, rest)) if first == downloads::ROOT => Ok(rest),
         _ => Err(FmError::InvalidPath { rel_parts: rel.to_vec(), reason: "a Downloads path starts with \"::Downloads\"".to_string() }),
     }
+}
+
+fn in_downloads(rel: &[String]) -> R<PathBuf> {
+    let rest = below_downloads(rel)?;
+    downloads::path_of(&downloads::system_base()?, rest)
+}
+
+// An item to change and the Downloads folder its path is walked again from; never the folder itself.
+fn download_item(rel: &[String]) -> R<(PathBuf, PathBuf)> {
+    let rest = below_downloads(rel)?;
+    let base = downloads::system_base()?;
+    Ok((native_guard::item_of(&base, rest)?, base))
 }
 
 fn shortcut(root: &Path, target: &[String], folder: &Path) -> R<String> {
@@ -162,8 +174,9 @@ pub(super) fn call(server: &Server, name: &str, arguments: &Value) -> Result<R<V
         "rename_download" => {
             let a: DownloadArgs = args(name, arguments)?;
             let new = a.name.clone().ok_or((INVALID_PARAMS, format!("Invalid arguments for {name}: missing field `name`")))?;
-            server.outside("Rename download", false, vec![a.rel_parts.join("/")], |_| {
-                let from = in_downloads(&a.rel_parts)?;
+            server.outside("Rename download", false, vec![a.rel_parts.join("/")], |root| {
+                let (from, base) = download_item(&a.rel_parts)?;
+                native_guard::guard_source(Some(root), &from)?;
                 let new = new.trim();
                 validate_component(new)?;
                 let to = from.with_file_name(new);
@@ -171,6 +184,7 @@ pub(super) fn call(server: &Server, name: &str, arguments: &Value) -> Result<R<V
                 if to.exists() && !same {
                     return Err(FmError::AlreadyExists { name: new.to_string() });
                 }
+                recheck_links(&base, &from)?;
                 std::fs::rename(&from, &to).map_err(|e| crate::infra::fs_safe::io_err("rename download", &from, &e))?;
                 Ok(format!("Renamed {:?} to {new:?}", a.rel_parts.join("/")))
             })
@@ -179,9 +193,11 @@ pub(super) fn call(server: &Server, name: &str, arguments: &Value) -> Result<R<V
             let a: TargetsArgs = args(name, arguments)?;
             let items = a.targets.iter().map(|t| t.join("/")).collect();
             server.outside("Delete downloads", true, items, |root| {
-                let paths = a.targets.iter().map(|rel| in_downloads(rel)).collect::<R<Vec<_>>>()?;
+                let base = downloads::system_base()?;
+                let paths = a.targets.iter().map(|rel| below_downloads(rel).and_then(|rest| native_guard::item_of(&base, rest))).collect::<R<Vec<_>>>()?;
+                paths.iter().try_for_each(|path| native_guard::guard_source(Some(root), path))?;
                 server.deleting(root, &paths, || {
-                    server.recycle_tracked_all(&paths).map_err(|message| FmError::Internal { message })?;
+                    server.recycle_tracked_all(&base, &paths).map_err(|message| FmError::Internal { message })?;
                     Ok(format!("Sent {} items of Downloads to the Recycle Bin", a.targets.len()))
                 })
             })

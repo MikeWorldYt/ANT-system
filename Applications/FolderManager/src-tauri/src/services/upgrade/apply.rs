@@ -8,7 +8,7 @@ use crate::domain::config::SUPPORT_NODES;
 use crate::domain::error::{FmError, R};
 use crate::domain::names::{editable_part, is_legacy_support, next_available_id};
 use crate::domain::tree_types::type_base;
-use crate::infra::fs_safe::{join_rel, validate_component, Journal, StorageLock};
+use crate::infra::fs_safe::{join_rel, recheck_links, validate_component, Journal, StorageLock};
 use crate::infra::scan::visible_folders;
 use crate::services::mutations::{child_rel, ensure_free, finish, load_synced_at, locate, parent_of, persist, scope, split, subtrees, Mutation};
 use crate::services::tree::tree_store::{get_node, get_node_mut, rename_key};
@@ -37,6 +37,7 @@ pub fn apply_support_upgrade(root: &Path, rel: &[String]) -> R<Mutation> {
     let new_name = (1..).map(|n| if n == 1 { wanted.clone() } else { format!("{wanted}-{n}") }).find(|name| ensure_free(&parent_abs, get_node(&data, parent), name, &[]).is_ok()).unwrap_or(wanted);
     let new_rel = child_rel(parent, &new_name);
     let before = subtrees(&data, &[rel.to_vec()]);
+    recheck_links(root, &target.abs)?;
     let mut journal = Journal::new();
     journal.rename(&target.abs, &parent_abs.join(&new_name))?;
     rename_key(&mut data, parent, old_name, &new_name);

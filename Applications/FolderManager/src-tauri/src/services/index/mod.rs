@@ -7,6 +7,7 @@ pub mod footprint;
 pub mod node_names;
 pub mod review_folders;
 pub mod review_index;
+mod review_symlinks;
 pub mod review_update;
 pub mod search_index;
 

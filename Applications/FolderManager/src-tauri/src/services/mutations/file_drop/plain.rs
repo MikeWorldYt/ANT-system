@@ -97,7 +97,7 @@ impl Place<'_> {
 }
 
 // Settings, backups and every .ant folder are the app's own, whichever way they are dragged in.
-fn belongs_to_app(storage: &Path, real: &Path) -> bool {
+pub(crate) fn belongs_to_app(storage: &Path, real: &Path) -> bool {
     let Ok(inner) = real.strip_prefix(storage) else { return false };
     let parts: Vec<String> = inner.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
     let settings = parts.first().is_some_and(|top| top.eq_ignore_ascii_case(SETTINGS_FOLDER) || top.eq_ignore_ascii_case(BACKUP_FOLDER));

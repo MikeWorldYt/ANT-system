@@ -8,6 +8,7 @@ pub mod console;
 pub mod debug_log;
 pub mod dictionary_ai;
 pub mod downloads;
+pub mod native_guard;
 pub mod edit;
 pub mod extensions;
 pub mod folder_size;

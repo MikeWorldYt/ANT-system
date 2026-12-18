@@ -5,7 +5,7 @@ use serde_yaml::Mapping;
 
 use crate::infra::fs_safe::io_err;
 use crate::infra::scan::visible_folders;
-use crate::domain::search::{canonical_key, Query, TAG_KEY, TAG_SEPARATOR};
+use crate::domain::search::{canonical_key, is_list_key, Query, LIST_SEPARATOR};
 use crate::domain::tree_types::flags_in;
 use crate::domain::config::HIDDEN_FLAG;
 use crate::domain::error::R;
@@ -166,7 +166,7 @@ fn filters_match(folder: &Path, filters: &[(String, String)]) -> bool {
 // A value written as "=text" is a picked value and must match whole; plain text matches anywhere inside.
 fn value_matches(key: &str, field: &str, wanted: &str) -> bool {
     match wanted.strip_prefix('=') {
-        Some(whole) if key == TAG_KEY => field.split(TAG_SEPARATOR).any(|tag| tag.eq_ignore_ascii_case(whole)),
+        Some(whole) if is_list_key(key) => field.split(LIST_SEPARATOR).any(|item| item.eq_ignore_ascii_case(whole)),
         Some(whole) => field.eq_ignore_ascii_case(whole),
         None => contains(field, wanted),
     }
@@ -204,6 +204,13 @@ mod tests {
         assert!(found("in:300.ACADEMIC new").is_empty());
         assert_eq!(found("status:hold"), ["200.WORK/06.Test-dt/PJ.013_New-Node"]);
         assert!(found("status:done").is_empty());
+    }
+
+    #[test]
+    fn a_picked_owner_matches_one_of_several_whole() {
+        assert!(value_matches("owner", "Ana, Bo Studio", "=bo studio"));
+        assert!(!value_matches("owner", "Ana, Bo Studio", "=bo"));
+        assert!(value_matches("owner", "Ana, Bo Studio", "bo"));
     }
 
     #[test]

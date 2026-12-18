@@ -10,7 +10,7 @@ use crate::domain::config::{is_hidden_dir, AUTO_ADD_DATE_FLAG, AUTO_GROUP_FLAG, 
 use crate::domain::error::{FmError, R};
 use crate::domain::names::sanitize_train_case;
 use crate::domain::tree_types::{child_entries, flags_in, runs_automations, type_base};
-use crate::infra::fs_safe::{io_err, resolve, validate_component, StorageLock};
+use crate::infra::fs_safe::{io_err, recheck_links, redirects, resolve, validate_component, StorageLock};
 use crate::infra::footprint_file::mirror_flags;
 use crate::infra::storage::info::{field_of, read_info, write_info, NodeInfo};
 use crate::services::tree::tree_store::{self, get_node, get_node_mut, set_flag};
@@ -179,7 +179,7 @@ pub fn create_template(root: &Path, identifier: Option<&str>, name: &str, descri
     }
     fs::create_dir(&dir).map_err(|e| io_err("create folder", &dir, &e))?;
     if let Some((_, abs)) = &source {
-        if let Err(e) = copy_into(abs, &dir) {
+        if let Err(e) = recheck_links(root, abs).and_then(|()| copy_into(abs, &dir)) {
             if let Err(cleanup) = fs::remove_dir_all(&dir) {
                 eprintln!("Could not remove the partial template {}: {cleanup}", dir.display());
             }
@@ -199,7 +199,7 @@ pub fn make_template(root: &Path, identifier: Option<&str>, name: &str, descript
     Ok(Mutation { tree: None, levels, select: Some(select), warnings: Vec::new(), touched: Vec::new(), before: Vec::new() })
 }
 
-// What the worknode already has, its .ant marker above all, is never overwritten.
+// What the worknode already has, its .ant marker above all, is never overwritten; links in the template are skipped, never followed out of it.
 fn copy_into(from: &Path, to: &Path) -> R<()> {
     for entry in fs::read_dir(from).map_err(|e| io_err("read template", from, &e))? {
         let entry = entry.map_err(|e| io_err("read template", from, &e))?;
@@ -208,7 +208,11 @@ fn copy_into(from: &Path, to: &Path) -> R<()> {
         if name == DATA_DIR || dst.exists() {
             continue;
         }
-        if src.is_dir() {
+        let meta = fs::symlink_metadata(&src).map_err(|e| io_err("read template", &src, &e))?;
+        if redirects(&src, &meta)? {
+            continue;
+        }
+        if meta.is_dir() {
             fs::create_dir(&dst).map_err(|e| io_err("copy template", &dst, &e))?;
             copy_into(&src, &dst)?;
         } else {
@@ -265,4 +269,28 @@ pub(super) fn apply_defaults(root: &Path, parent_dir: &Path, parent_yaml: &Mappi
         return Ok(());
     }
     write_info(worknode, &updates)
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use crate::test_support::{rel, storage, TempDir};
+
+    #[test]
+    fn a_link_inside_a_template_is_never_followed() {
+        let dir = storage("template-link", &["100.WORK/PJ.001_A", "ANT.TEMPLATES/PJ.Base/Footage"], "100.WORK:\n  type: NODE-L1\n  PJ.001_A: {type: WKB-L2}\n");
+        let outside = TempDir::new("template-link-outside");
+        fs::write(outside.path().join("secret.txt"), "x").unwrap();
+        let template = dir.path().join(TEMPLATES_ROOT).join("PJ.Base");
+        fs::write(template.join("Footage").join("clip.txt"), "raw").unwrap();
+        if !crate::test_support::junction(&template.join("linked"), outside.path()) {
+            eprintln!("skipped: could not create a junction");
+            return;
+        }
+        apply_template(dir.path(), &rel(&["100.WORK", "PJ.001_A"]), "PJ.Base").unwrap();
+        let worknode = dir.path().join("100.WORK").join("PJ.001_A");
+        assert_eq!(fs::read_to_string(worknode.join("Footage").join("clip.txt")).unwrap(), "raw");
+        assert!(!worknode.join("linked").exists());
+        fs::remove_dir(template.join("linked")).unwrap();
+    }
 }

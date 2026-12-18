@@ -10,7 +10,7 @@ import { hideScopeDialog } from "../organisms/dialogs/info-dialog/hide-scope-dia
 import { onStatus } from "../organisms/bars/status-line";
 import { createTitleBar } from "../organisms/bars/title-bar";
 import { followAppearance } from "../../hooks/appearance";
-import { onItemTotals } from "../../services/ipc/events";
+import { onItemTotals, onNodeSaved } from "../../services/ipc/events";
 import { customise } from "./properties-customise";
 import type { Customise } from "./properties-customise";
 import { tabs } from "./properties-tabs";
@@ -172,6 +172,22 @@ export async function mountPropertiesWindow(target: PropertiesTarget): Promise<v
     revealItems(valuesOf(details.element), shown);
   };
 
+  // A save in the main window reaches this copy of the node, unless an edit is open here.
+  const followSaves = (): void => {
+    onNodeSaved((relParts) => {
+      if (relParts.join("/") !== target.relParts.join("/") || busy || details?.editing()) return;
+      void read("storage type", () => findNode(target.relParts)).then((fresh) => {
+        if (!fresh || busy || details?.editing()) return;
+        antNode = fresh;
+        details = worknodeGroup(fresh, sync);
+        worknode.replaceChildren(...(details ? [details.element] : []));
+        sync();
+      });
+    }).catch((e: unknown) => {
+      error.textContent = `Could not follow changes from the main window: ${describeError(e)}`;
+    });
+  };
+
   let shown = 0;
   const showTotals = (t: ItemTotals): void => {
     size.textContent = formatBytes(t.size);
@@ -216,7 +232,10 @@ export async function mountPropertiesWindow(target: PropertiesTarget): Promise<v
   revealItems([readOnlyLabel], shown + 2);
   revealItems([hiddenLabel], shown + 5);
   void grown.then(() => playReveal(main));
-  if (facts.folder && !inSystem(target.relParts)) attachWorknode();
+  if (facts.folder && !inSystem(target.relParts)) {
+    attachWorknode();
+    followSaves();
+  }
   if (facts.folder) void attachCustomise();
   if (!facts.folder) return;
   sizes.setAttribute("aria-busy", "true");

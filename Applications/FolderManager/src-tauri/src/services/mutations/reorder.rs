@@ -7,7 +7,7 @@ use super::{child_rel, editable_target, ensure_free, finish, load_synced_at, par
 use crate::domain::names::{editable_part, is_movable_node, numeric_id};
 use crate::infra::scan::visible_folders;
 use crate::domain::error::{FmError, R};
-use crate::infra::fs_safe::{join_rel, same_name, validate_component, Journal, StorageLock};
+use crate::infra::fs_safe::{join_rel, recheck_links, same_name, validate_component, Journal, StorageLock};
 use crate::services::tree::tree_store::{get_node, get_node_mut, get_type};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -56,6 +56,8 @@ pub fn move_node(root: &Path, rel: &[String], dir: MoveDirection) -> R<Mutation>
     ensure_free(&parent_abs, get_node(&data, parent), &swap_new, &pair)?;
 
     let before = subtrees(&data, &[rel.to_vec(), child_rel(parent, &swap_name)]);
+    recheck_links(root, &parent_abs.join(name))?;
+    recheck_links(root, &parent_abs.join(&swap_name))?;
     let mut journal = Journal::new();
     journal.rename(&parent_abs.join(name), &parent_abs.join(&node_final))?;
     if let Err(e) = journal.rename(&parent_abs.join(&swap_name), &parent_abs.join(&swap_new)) {

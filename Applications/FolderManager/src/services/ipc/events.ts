@@ -35,4 +35,12 @@ const APPEARANCE = "fm://appearance";
 export const shareAppearance = <T>(look: T) => emit(APPEARANCE, look);
 export const onAppearance = <T>(fn: (look: T) => void) => listen<T>(APPEARANCE, (ev) => fn(ev.payload));
 
-export const onTransfer = (fn: (p: TransferProgress) => void) => listen<TransferProgress>("fm://transfer", (ev) => fn(ev.payload));
+// The watcher skips the .ant folders and this process's own change log entries, so a worknode's info saved in one window is announced to the others.
+const NODE_SAVED = "fm://node-saved";
+export const shareNodeSaved = (relParts: string[]) => emit(NODE_SAVED, { relParts, from: getCurrentWindow().label });
+export const onNodeSaved = (fn: (relParts: string[]) => void) =>
+  listen<{ relParts: string[]; from: string }>(NODE_SAVED, (ev) => {
+    if (ev.payload.from !== getCurrentWindow().label) fn(ev.payload.relParts);
+  });
+
+export const onTransfer =(fn: (p: TransferProgress) => void) => listen<TransferProgress>("fm://transfer", (ev) => fn(ev.payload));

@@ -2,8 +2,8 @@
 import { guiIcon } from "../../atoms/gui-icons";
 import { kindIcon } from "../../atoms/icons";
 import { statusIcon } from "../../atoms/status-mark";
-import { importantLabel, isWorknode, ownerOf, STATUSES, TYPES } from "../../../services/store/node-info";
-import { hideMany, hideNode, remove, removeDownloads, removeMany, setDetails, setFavorite, setFavorites, setImportant, setLinkHidden, setManyDetails, setType } from "../../../hooks/ops";
+import { importantLabel, isWorknode, knownOwners, ownersOf, STATUSES, TYPES } from "../../../services/store/node-info";
+import { hideMany, hideNode, remove, removeDownloads, removeMany, setDetails, setFavorite, setFavorites, setImportant, setLinkHidden, setManyDetails, setOwners, setType } from "../../../hooks/ops";
 import { revealNode, suggestSearch } from "../../../services/ipc/api";
 import { reportError } from "../bars/status-line";
 import { createShortcut, putOnClipboard } from "../../../hooks/folder-share";
@@ -241,12 +241,15 @@ function ownerSubmenu(nodes: TreeNode[], close: () => void, enabled: boolean): S
   const sub = submenu("Change owner", [], enabled);
   suggestSearch("owner", "")
     .then((owners) => {
-      const items = owners.map((o) =>
-        menuItem(o.value, "menuitemradio", true, () => {
+      // A worknode may have several owners, so each choice is ticked on its own and toggles only that owner.
+      const items = knownOwners(owners.map((o) => o.value)).map((owner) => {
+        const same = (o: string) => o.toLowerCase() === owner.toLowerCase();
+        const all = nodes.every((n) => ownersOf(n).some(same));
+        return menuItem(owner, "menuitemcheckbox", true, () => {
           close();
-          void setManyDetails(nodes, null, o.value);
-        }, "ctx-item", nodes.every((n) => ownerOf(n) === o.value)),
-      );
+          void setOwners(nodes, (current) => (all ? current.filter((o) => !same(o)) : current.some(same) ? current : [...current, owner]));
+        }, "ctx-item", all);
+      });
       sub.choices.push(...items);
       sub.flyout.append(...items);
     })

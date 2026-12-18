@@ -15,7 +15,7 @@ use crate::infra::scan::visible_folders;
 use crate::domain::tree_types::{child_entries, type_base};
 use crate::domain::config::{DATA_FLAG, WKB_IDENTIFIERS};
 use crate::domain::error::{FmError, R};
-use crate::infra::fs_safe::{join_rel, Journal, StorageLock};
+use crate::infra::fs_safe::{join_rel, recheck_links, Journal, StorageLock};
 use crate::services::tree::tree_store::{self, delete_key, get_node, get_node_mut};
 
 #[derive(Debug, Deserialize)]
@@ -182,8 +182,11 @@ fn reidentify(root: &Path, data: &mut Mapping, (rel, new_rel): (&[String], &[Str
     let (old, parent) = split(rel)?;
     let (new, _) = split(new_rel)?;
     ensure_free(&join_rel(root, parent), get_node(data, parent), new, &[old.as_str()])?;
+    let (from, to) = (join_rel(root, rel), join_rel(root, new_rel));
+    recheck_links(root, &from)?;
+    recheck_links(root, &to)?;
     let mut journal = Journal::new();
-    journal.rename(&join_rel(root, rel), &join_rel(root, new_rel))?;
+    journal.rename(&from, &to)?;
     delete_key(data, parent, old);
     match get_node_mut(data, parent) {
         Some(slot) => {

@@ -137,6 +137,22 @@ mod tests {
     }
 
     #[test]
+    fn owners_are_filtered_whole_or_by_part_and_suggested_one_by_one() {
+        let dir = storage();
+        fs::write(dir.path().join("200.WORK/PJ.001_Fabi-web/.ant/info.json"), r#"{"owner": ["Mike", "Zed"]}"#).unwrap();
+        let data: Mapping = serde_yaml::from_str(YAML).unwrap();
+        rebuild(dir.path(), &data).unwrap();
+        assert_eq!(run(&dir, "owner:=zed"), ["200.WORK/PJ.001_Fabi-web"]);
+        assert_eq!(run(&dir, "client:=Mike"), ["200.WORK/PJ.001_Fabi-web"]);
+        assert_eq!(run(&dir, "holder:=Ana"), ["300.HOME/PJ.003_Mine"]);
+        assert!(run(&dir, "owner:=ze").is_empty());
+        let store = Store::open_or_create(dir.path()).unwrap();
+        let owners = |prefix: &str| -> Vec<String> { store.suggest("owner", prefix, None).unwrap().into_iter().map(|s| s.value).collect() };
+        assert_eq!(owners(""), ["Ana", "Mike", "Zed"]);
+        assert_eq!(owners("z"), ["Zed"]);
+    }
+
+    #[test]
     fn an_emptied_index_is_refilled_even_when_the_digest_matches() {
         let dir = storage();
         let data: Mapping = serde_yaml::from_str(YAML).unwrap();

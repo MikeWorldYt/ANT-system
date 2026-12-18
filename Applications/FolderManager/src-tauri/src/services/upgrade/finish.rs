@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use super::{internal, is_done, scan, write_marker};
 use crate::domain::config::{BACKUP_FOLDER, CORE_FOLDER, DATA_DIR, FOOTPRINT_FILENAME, INFO_FILENAME, REVIEW_FOLDER, SETTINGS_FOLDER};
 use crate::domain::error::R;
-use crate::infra::fs_safe::{dir_entries, io_err, is_link, redirects, StorageLock, LOCK_FILE};
+use crate::infra::fs_safe::{dir_entries, io_err, is_link, recheck_links, redirects, StorageLock, LOCK_FILE};
 use crate::infra::storage::core_dir::{data_dir, legacy_core_dir};
 use crate::infra::storage::db::Store;
 use crate::services::backup;
@@ -34,7 +34,7 @@ pub(super) fn finish_with(root: &Path, stamp: &str, read_targets: impl FnOnce(&[
     move_core(root, &mut warnings)?;
     move_backups(root, &mut warnings)?;
     let settings = root.join(SETTINGS_FOLDER);
-    if settings.is_dir() && !prune(&settings)? {
+    if settings.is_dir() && !prune(root, &settings)? {
         warnings.push(format!("{SETTINGS_FOLDER} was kept because it still holds files of yours"));
     }
     remove_review(root, &mut warnings, read_targets)?;
@@ -56,6 +56,8 @@ fn move_core(root: &Path, warnings: &mut Vec<String>) -> R<()> {
             continue;
         }
         let to = data.join(&name);
+        recheck_links(root, &core)?;
+        recheck_links(root, &data)?;
         if name == LOCK_FILE {
             fs::remove_file(&from).map_err(|e| io_err("delete file", &from, &e))?;
         } else if to.exists() {
@@ -71,10 +73,13 @@ fn move_backups(root: &Path, warnings: &mut Vec<String>) -> R<()> {
     let old = root.join(SETTINGS_FOLDER).join(LEGACY_BACKUP_DIR);
     let new = root.join(BACKUP_FOLDER);
     if old.is_dir() {
+        recheck_links(root, &new)?;
         fs::create_dir_all(&new).map_err(|e| io_err("create folder", &new, &e))?;
         for entry in dir_entries(&old, "list folder")? {
             let entry = entry?;
             let (from, to) = (entry.path(), new.join(entry.file_name()));
+            recheck_links(root, &old)?;
+            recheck_links(root, &new)?;
             if to.exists() {
                 warnings.push(format!("{} was left in the old backup folder because backup/ already has one", entry.file_name().to_string_lossy()));
             } else {
@@ -95,14 +100,15 @@ fn points_to_old_backups(root: &Path) -> bool {
 }
 
 // Removes empty folders below `dir` and `dir` itself; true when it is gone.
-fn prune(dir: &Path) -> R<bool> {
+fn prune(root: &Path, dir: &Path) -> R<bool> {
     for entry in dir_entries(dir, "list folder")? {
         let entry = entry?;
         let meta = fs::symlink_metadata(entry.path()).map_err(|e| io_err("inspect path", &entry.path(), &e))?;
         if meta.is_dir() && !is_link(&meta) {
-            prune(&entry.path())?;
+            prune(root, &entry.path())?;
         }
     }
+    recheck_links(root, dir)?;
     Ok(fs::remove_dir(dir).is_ok())
 }
 
@@ -142,7 +148,7 @@ fn remove_review(root: &Path, warnings: &mut Vec<String>, read_targets: impl FnO
             false
         });
         match review_entry(meta.is_dir(), reparse, leads_away, path.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk"))) {
-            ReviewEntry::Link => fs::remove_file(&path).map_err(|e| io_err("delete file", &path, &e))?,
+            ReviewEntry::Link => recheck_links(root, &review).and_then(|()| fs::remove_file(&path).map_err(|e| io_err("delete file", &path, &e)))?,
             ReviewEntry::Shortcut => shortcuts.push(path),
             ReviewEntry::Yours => {}
         }
@@ -150,6 +156,7 @@ fn remove_review(root: &Path, warnings: &mut Vec<String>, read_targets: impl FnO
     match own_shortcuts(root, &review, shortcuts, read_targets) {
         Ok(own) => {
             for path in own {
+                recheck_links(root, &review)?;
                 fs::remove_file(&path).map_err(|e| io_err("delete file", &path, &e))?;
             }
         }
@@ -157,12 +164,13 @@ fn remove_review(root: &Path, warnings: &mut Vec<String>, read_targets: impl FnO
     }
     let own = review.join(DATA_DIR);
     for file in [INFO_FILENAME, FOOTPRINT_FILENAME] {
+        recheck_links(root, &own)?;
         match fs::remove_file(own.join(file)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(io_err("delete file", &own.join(file), &e)),
             _ => {}
         }
     }
-    if !prune(&review)? {
+    if !prune(root, &review)? {
         warnings.push(format!("{REVIEW_FOLDER} was kept because it still holds files of yours"));
     }
     Ok(())
@@ -181,4 +189,25 @@ fn forget_removed(root: &Path) -> R<()> {
         tree_store::save(root, &data)?;
     }
     search_index::rebuild(root, &data)
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use crate::test_support::TempDir;
+
+    #[test]
+    fn pruning_a_settings_folder_swapped_for_a_junction_removes_nothing_outside() {
+        let dir = TempDir::new("prune-junction");
+        let outside = TempDir::new("prune-junction-outside");
+        outside.mkdir("empty");
+        let settings = dir.path().join(SETTINGS_FOLDER);
+        if !crate::test_support::junction(&settings, outside.path()) {
+            eprintln!("skipped: could not create a junction");
+            return;
+        }
+        assert!(prune(dir.path(), &settings).is_err());
+        assert!(outside.path().join("empty").is_dir());
+        fs::remove_dir(&settings).unwrap();
+    }
 }

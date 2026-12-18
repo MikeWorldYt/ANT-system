@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::domain::config::TRASH_DIR;
 use crate::domain::error::{FmError, R};
-use crate::infra::fs_safe::{io_err, resolve};
+use crate::infra::fs_safe::{io_err, recheck_links, resolve};
 use crate::services::ops_log;
 
 pub const HOLD: Duration = Duration::from_secs(2 * 60 * 60);
@@ -40,6 +40,7 @@ fn hold_in(root: &Path, path: &Path) -> Result<(), String> {
         crate::infra::storage::db::hide(&bin);
     }
     fs::write(entry.join(ORIGIN), rel.to_string_lossy().as_bytes()).map_err(|e| io_err("note the origin", &entry, &e).to_string())?;
+    recheck_links(root, &entry).map_err(|e| e.to_string())?;
     if let Err(e) = fs::rename(path, entry.join(name)) {
         if let Err(r) = fs::remove_dir_all(&entry) {
             eprintln!("Could not remove the empty trash entry {}: {r}", entry.display());
@@ -104,12 +105,14 @@ pub fn pending(root: &Path) -> usize {
 pub fn undo_last(root: &Path) -> R<Option<PathBuf>> {
     let Some(last) = entries(root).pop() else { return Ok(None) };
     let origin = origin_path(root, &last.origin)?;
+    recheck_links(root, &last.dir)?;
     if origin.exists() {
         return Err(FmError::Internal { message: format!("{} already exists, so the deleted item was not put back", origin.display()) });
     }
     if let Some(parent) = origin.parent() {
         fs::create_dir_all(parent).map_err(|e| io_err("make the folder again", parent, &e))?;
     }
+    recheck_links(root, &origin)?;
     let back = fs::rename(&last.item, &origin);
     ops_log::outcome(root, "restore (Ctrl+Z)", &ops_log::rel(root, &origin), &back);
     back.map_err(|e| io_err("put back from the trash", &last.item, &e))?;
@@ -123,10 +126,21 @@ pub fn undo_last(root: &Path) -> R<Option<PathBuf>> {
 // Sends held items older than `older_than` (every item when None) to the Recycle Bin; one that will not go stays for the next pass.
 pub fn flush(root: &Path, older_than: Option<Duration>, recycle: impl FnOnce(&[PathBuf]) -> Vec<Result<(), String>>) -> Vec<String> {
     let limit = older_than.map(|d| now_ms().saturating_sub(d.as_millis()));
-    let due: Vec<Entry> = entries(root).into_iter().filter(|e| limit.is_none_or(|l| e.held_ms <= l)).collect();
+    let mut failures = Vec::new();
+    // A trash folder swapped for a link would hand the Recycle Bin items from outside the storage.
+    let due: Vec<Entry> = entries(root)
+        .into_iter()
+        .filter(|e| limit.is_none_or(|l| e.held_ms <= l))
+        .filter(|e| match recheck_links(root, &e.dir) {
+            Ok(()) => true,
+            Err(why) => {
+                failures.push(format!("{}: {why}", e.item.display()));
+                false
+            }
+        })
+        .collect();
     // The whole batch goes in one call, which answers item by item.
     let results = recycle(&due.iter().map(|e| e.item.clone()).collect::<Vec<_>>());
-    let mut failures = Vec::new();
     for (e, sent) in due.into_iter().zip(results) {
         ops_log::outcome(root, "to Recycle Bin", &e.origin.replace('\\', "/"), &sent);
         match sent {
@@ -195,6 +209,31 @@ mod tests {
         }
         assert!(!dir.path().parent().unwrap().join("escaped.txt").exists());
         assert!(!outside.path().join("payload.txt").exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_trash_swapped_for_a_junction_is_neither_undone_nor_flushed() {
+        let dir = TempDir::new("held-trash-junction");
+        let outside = TempDir::new("held-trash-junction-outside");
+        let root = dir.path();
+        let entry = crafted_entry(outside.path(), "100.A/payload.txt");
+        let trash = root.join(TRASH_DIR);
+        if !crate::test_support::junction(&trash, &outside.path().join(TRASH_DIR)) {
+            eprintln!("skipped: could not create a junction");
+            return;
+        }
+        let err = undo_last(root).unwrap_err();
+        assert!(matches!(err, FmError::InvalidPath { .. }), "{err:?}");
+        assert!(!root.join("100.A").exists());
+        let mut sent = Vec::new();
+        let failures = flush(root, None, |items| {
+            sent.extend_from_slice(items);
+            items.iter().map(|_| Ok(())).collect()
+        });
+        assert!(sent.is_empty() && failures.len() == 1, "{sent:?} {failures:?}");
+        assert!(entry.join("payload.txt").is_file());
+        fs::remove_dir(&trash).unwrap();
     }
 
     #[test]

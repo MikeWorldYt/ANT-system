@@ -10,7 +10,7 @@ use super::node_path::{self, Made};
 use super::plan::{check_targets, plan_with, project_of, Picks, PlannedFile};
 use super::run_order::run_order;
 use crate::domain::error::{FmError, R};
-use crate::infra::fs_safe::{io_err, resolve, validate_component, write_atomic};
+use crate::infra::fs_safe::{io_err, recheck_links, resolve, validate_component, write_atomic};
 use crate::services::mutations;
 
 pub fn dictionary_path() -> PathBuf {
@@ -65,21 +65,25 @@ pub fn plan(storage: &Path, base: &Path, sub: &[String], only: &[String], picks:
     plan_with(base, sub, only, picks, entries, &globals)
 }
 
-fn move_to(from: &Path, to: &Path) -> R<()> {
+// Both folders are walked again from Downloads, since one can turn into a link between the plan and the move.
+fn move_to(base: &Path, from: &Path, to: &Path) -> R<()> {
     // A change of case names the same file on Windows, so only another file blocks the move.
     let same = from.to_string_lossy().eq_ignore_ascii_case(&to.to_string_lossy());
     if to.exists() && !same {
         return Err(FmError::InvalidName { name: to.display().to_string(), reason: "a file with this name is already there".to_string() });
+    }
+    for dir in [from, to].into_iter().filter_map(Path::parent) {
+        recheck_links(base, dir)?;
     }
     fs::rename(from, to).map_err(|e| io_err("move the file", from, &e))
 }
 
 // Renamed in Downloads first, then dropped into the node, which files it into its review folder and runs that folder's automations.
 // Returns the folder the file landed in and its name there, which a review folder may pass on.
-fn send_to_node(storage: &Path, dir: &Path, row: &PlannedFile, rows: &[PlannedFile], target: &[String], made: &mut Made) -> R<Option<(Vec<String>, String)>> {
+fn send_to_node(storage: &Path, (base, dir): (&Path, &Path), row: &PlannedFile, rows: &[PlannedFile], target: &[String], made: &mut Made) -> R<Option<(Vec<String>, String)>> {
     let target = if row.create { node_path::ensure(storage, target, project_of(rows, row).as_ref(), made)? } else { target.to_vec() };
     if row.name != row.file {
-        move_to(&dir.join(&row.file), &dir.join(&row.name))?;
+        move_to(base, &dir.join(&row.file), &dir.join(&row.name))?;
     }
     // Downloads and the storage often sit on different drives, where a move is a copy checked against the original; the original is then gone, not binned, since the file lives on in the storage.
     let remove = |p: &Path| fs::remove_file(p).map_err(|e| e.to_string());
@@ -119,20 +123,21 @@ pub fn apply(storage: &Path, base: &Path, sub: &[String], rows: &[PlannedFile]) 
     for row in rows {
         let (Some(folder), None) = (subfolder(row), &row.target) else { continue };
         let target = dir.join(folder);
+        recheck_links(base, &target)?;
         fs::create_dir_all(&target).map_err(|e| io_err("create the folder", &target, &e))?;
-        move_to(&dir.join(&row.file), &target.join(&row.name))?;
+        move_to(base, &dir.join(&row.file), &target.join(&row.name))?;
         changed += 1;
     }
     for row in rows {
         if let Some(target) = &row.target {
-            if let Some((folder, name)) = send_to_node(storage, &dir, row, rows, target, &mut made)? {
+            if let Some((folder, name)) = send_to_node(storage, (base, &dir), row, rows, target, &mut made)? {
                 landed.entry(folder).or_default().push(name);
             }
             changed += 1;
         }
     }
     for row in renames {
-        move_to(&dir.join(&row.file), &dir.join(&row.name))?;
+        move_to(base, &dir.join(&row.file), &dir.join(&row.name))?;
         changed += 1;
     }
     let mut chained = Vec::new();
@@ -160,6 +165,25 @@ mod tests {
         assert!(apply(storage, dir.path(), &[], &[row("c.txt", "A.txt", None)]).is_err());
         assert!(apply(storage, dir.path(), &[], &[row("c.txt", "../x.txt", None)]).is_err());
         assert!(apply(storage, dir.path(), &["..".into()], &[]).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_subfolder_that_is_a_junction_takes_no_file_out_of_downloads() {
+        let dir = TempDir::new("downloads-junction");
+        let outside = TempDir::new("downloads-junction-outside");
+        fs::write(dir.path().join("b.txt"), "b").unwrap();
+        let link = dir.path().join("Docs");
+        if !crate::test_support::junction(&link, outside.path()) {
+            eprintln!("skipped: could not create a junction");
+            return;
+        }
+        let row = PlannedFile { file: "b.txt".into(), name: "b.txt".into(), project: None, sure: false, folder: Some("Docs".into()), target: None, create: false, entry: None, project_name: None };
+        let err = apply(dir.path(), dir.path(), &[], &[row]).unwrap_err();
+        assert!(matches!(err, FmError::InvalidPath { .. }), "{err:?}");
+        assert!(dir.path().join("b.txt").is_file());
+        assert!(crate::test_support::names(outside.path()).is_empty());
+        fs::remove_dir(&link).unwrap();
     }
 
     #[test]

@@ -5,7 +5,7 @@ import { checkbox } from "../../atoms/checkbox";
 import { iconButton } from "../../atoms/icon-button";
 import { textInput } from "../../atoms/text-input";
 import { statusLabeled } from "../../atoms/status-mark";
-import { isWorknode, nodeDetails, outputOf, ownerOf, tagsOf, UNKNOWN } from "../../../services/store/node-info";
+import { isWorknode, knownOwners, nodeDetails, outputOf, ownersOf, tagsOf, UNKNOWN } from "../../../services/store/node-info";
 import { renameTo, setDetails, setOutput, setTags, setUserFlag } from "../../../hooks/ops";
 import { refocusSelection } from "../../../hooks/focus-return";
 import { pickInside } from "../../../hooks/outputs";
@@ -16,11 +16,10 @@ import { keyOf, selectedNode } from "../../../services/store/state";
 import { growBox, revealRows, shrinkBox, toggleBox } from "../../../services/motion";
 import { shownEntry } from "../../molecules/virtual-entry";
 import { statusPicker, type StatusPicker } from "../../molecules/status-picker";
-import { tagInput, tagList, type TagInput } from "../../molecules/tag-input";
+import { OWNER_CHIPS, tagInput, tagList, type TagInput } from "../../molecules/tag-input";
 import { tourSeen } from "../tour/onboarding-tour";
 import { welcomeCard } from "./welcome-card";
 import { suggestSearch } from "../../../services/ipc/api";
-import { reportError } from "./status-line";
 import type { TreeNode, WkbStatus } from "../../../services/ipc/types";
 
 // Status, owner and tags live in info.json, so a broken file blocks them but not the rename.
@@ -65,7 +64,7 @@ export function createDetailsPanel(onEditEnd: () => void): DetailsSection {
     let first: HTMLElement | null = null;
     let name: HTMLInputElement | null = null;
     let status: StatusPicker | null = null;
-    let owner: HTMLInputElement | null = null;
+    let owners: TagInput | null = null;
     let tags: TagInput | null = null;
     let output: HTMLInputElement | null = null;
     let files: HTMLInputElement | null = null;
@@ -84,31 +83,10 @@ export function createDetailsPanel(onEditEnd: () => void): DetailsSection {
     }
     if (canEditFields(n)) {
       status = statusPicker(n.status ?? null, labelled("Status"));
-      owner = textInput({ class: "details-input", ...labelled("Owner"), placeholder: UNKNOWN });
-      owner.value = ownerOf(n) ?? "";
       inputs.Status = status.button;
-      const ownerChoices = el("div", { class: "owner-choices", hidden: "" });
-      const ownerBox = el("div", { class: "owner-autocomplete" }, owner, ownerChoices);
-      inputs.Owner = ownerBox;
-      let ownerNames: string[] = [];
-      const updateOwners = () => {
-        const query = owner!.value.trim().toLowerCase();
-        const matches = ownerNames.filter((value) => value.toLowerCase().includes(query) && value !== owner!.value).slice(0, 5);
-        ownerChoices.hidden = matches.length === 0;
-        ownerChoices.replaceChildren(...matches.map((value) => {
-          const choice = el("button", { type: "button", class: "owner-choice" }, value);
-          choice.addEventListener("mousedown", (event) => event.preventDefault());
-          choice.addEventListener("click", () => { owner!.value = value; ownerChoices.hidden = true; });
-          return choice;
-        }));
-      };
-      owner.addEventListener("input", updateOwners);
-      owner.addEventListener("focus", updateOwners);
-      owner.addEventListener("blur", () => { ownerChoices.hidden = true; });
-      void suggestSearch("owner", "")
-        .then((owners) => { ownerNames = [...new Set(owners.map((item) => item.value).filter(Boolean))]; })
-        .catch((e: unknown) => reportError("warning", e));
-      first ??= owner;
+      owners = tagInput(ownersOf(n), labelled("Owner"), async (prefix) => knownOwners((await suggestSearch("owner", prefix)).map((s) => s.value)), OWNER_CHIPS);
+      inputs.Owner = owners.element;
+      first ??= owners.input;
       tags = tagInput(tagsOf(n), labelled("Tags"), async (prefix) => (await suggestSearch("tag", prefix)).map((s) => s.value));
       inputs.Tags = tags.element;
       const outputField = textInput({ class: "details-input", ...labelled("Output"), placeholder: UNKNOWN });
@@ -130,13 +108,14 @@ export function createDetailsPanel(onEditEnd: () => void): DetailsSection {
       const current = selectedNode();
       const requestedName = name?.value.trim() ?? "";
       const nextTags = tags?.commit() ?? null;
+      const nextOwners = owners?.commit() ?? null;
       stop();
       if (!current) return;
       if (files && files.checked !== current.flags.includes("data") && !(await setUserFlag(current, files.checked))) return;
       if (output && output.value.trim() !== (outputOf(current) ?? "") && !(await setOutput(current, output.value.trim() || null))) return;
       if (nextTags && nextTags.join(", ") !== tagsOf(current).join(", ") && !(await setTags(current, nextTags))) return;
-      const nextOwner = owner ? owner.value.trim() || UNKNOWN : null;
-      const fieldsChanged = (status?.value && status.value !== current.status) || (nextOwner !== null && nextOwner !== (ownerOf(current) ?? UNKNOWN));
+      const nextOwner = nextOwners && nextOwners.join(", ") !== ownersOf(current).join(", ") ? nextOwners.join(", ") || UNKNOWN : null;
+      const fieldsChanged = (status?.value && status.value !== current.status) || nextOwner !== null;
       if (fieldsChanged && !(await setDetails(current, (status?.value || null) as WkbStatus | null, nextOwner))) return;
       // A details save re-selects the node, so the rename works on its fresh copy.
       const fresh = selectedNode();
@@ -150,7 +129,7 @@ export function createDetailsPanel(onEditEnd: () => void): DetailsSection {
         save.click();
       }
     };
-    const fields: (HTMLElement | null)[] = [name, status?.button ?? null, owner, tags?.input ?? null, output, files];
+    const fields: (HTMLElement | null)[] = [name, status?.button ?? null, owners?.input ?? null, tags?.input ?? null, output, files];
     for (const field of fields) field?.addEventListener("keydown", onKey);
     queueMicrotask(() => first?.focus());
     inputs[""] = el("div", { class: "details-actions" }, cancel, save);

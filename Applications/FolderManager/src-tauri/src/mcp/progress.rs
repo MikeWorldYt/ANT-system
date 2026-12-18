@@ -98,8 +98,8 @@ impl Server {
         recycle_tracked(path, self.recycle)
     }
 
-    pub(super) fn recycle_tracked_all(&self, paths: &[PathBuf]) -> Result<(), String> {
-        recycle_tracked_all(paths, self.recycle_all)
+    pub(super) fn recycle_tracked_all(&self, base: &Path, paths: &[PathBuf]) -> Result<(), String> {
+        recycle_tracked_all(paths, |batch| crate::services::native_guard::recycle_checked(base, batch, self.recycle_all))
     }
 
     // Without the app running the work goes on silently; with it, a cancel in the window stops the work and comes back as a refusal.

@@ -13,7 +13,7 @@ use crate::domain::error::{FmError, R};
 use crate::domain::names::{next_track_number, sanitize_train_case, untracked_parts};
 use crate::domain::project_group::{group, Tier};
 use crate::domain::tree_types::child_entries;
-use crate::infra::fs_safe::{dir_entries, io_err, join_rel, validate_component, write_atomic, Journal, StorageLock};
+use crate::infra::fs_safe::{dir_entries, io_err, join_rel, recheck_links, resolve, validate_component, write_atomic, Journal, StorageLock};
 use crate::infra::scan::visible_folders;
 use crate::infra::storage::info::write_info;
 use crate::services::tree::depth;
@@ -162,6 +162,7 @@ pub fn apply_project_groups(root: &Path, folder: &[String], plans: &[ProjectPlan
             journal.mkdir(&dir)?;
             for file in &plan.files {
                 validate_component(file)?;
+                recheck_links(root, &dir)?;
                 journal.rename(&to.abs.join(file), &dir.join(file))?;
             }
             fill_project(&dir, plan, &folder.join("/"))?;
@@ -199,8 +200,13 @@ pub fn undo_project_sort(root: &Path) -> R<Mutation> {
     let path = undo_file(root);
     let text = fs::read_to_string(&path).map_err(|e| io_err("read the last sort", &path, &e))?;
     let last: LastSort = serde_yaml::from_str(&text).map_err(|e| FmError::Internal { message: format!("{UNDO_FILENAME}: {e}") })?;
+    // The undo file sits in the storage and can be edited, so its names pass the checks a request's would.
+    let folder = resolve(root, &last.folder)?;
+    for project in &last.projects {
+        resolve(&folder, &[project.name.clone()])?;
+        project.files.iter().try_for_each(|file| validate_component(file))?;
+    }
     let (mut data, synced) = load_synced_at(root, &last.folder)?;
-    let folder = join_rel(root, &last.folder);
     let mut journal = Journal::new();
     let mut warnings = Vec::new();
     let mut emptied = Vec::new();
@@ -211,7 +217,7 @@ pub fn undo_project_sort(root: &Path) -> R<Mutation> {
                 warnings.push(format!("{file} is no longer in {}", project.name));
                 continue;
             }
-            if let Err(e) = journal.rename(&dir.join(file), &folder.join(file)) {
+            if let Err(e) = recheck_links(root, &dir).and_then(|()| journal.rename(&dir.join(file), &folder.join(file))) {
                 return Err(journal.abort("undo the sort", e));
             }
         }
@@ -227,6 +233,7 @@ pub fn undo_project_sort(root: &Path) -> R<Mutation> {
             warnings.push(format!("{name} kept the files added after the sort"));
             continue;
         }
+        recheck_links(root, &dir)?;
         fs::remove_dir_all(dir.join(DATA_DIR)).map_err(|e| io_err("remove folder", &dir, &e))?;
         fs::remove_dir(&dir).map_err(|e| io_err("remove folder", &dir, &e))?;
         delete_key(&mut data, &last.folder, name);
@@ -284,6 +291,21 @@ mod tests {
         assert!(!board.exists());
         assert!(dir.path().join("100.WORK/98.WORK/Alpha Beta Gamma v2.pdf").is_file());
         assert!(!can_undo_project_sort(dir.path()));
+    }
+
+    #[test]
+    fn an_edited_undo_file_cannot_name_a_path_outside_the_storage() {
+        let dir = ready("pg-undo-crafted");
+        let review = dir.path().join("100.WORK").join("98.WORK");
+        let before = crate::test_support::names(&review);
+        for (folder, project, file) in [(r#"["..", "x"]"#, "PJ_A", "a.pdf"), (r#"["100.WORK", "98.WORK"]"#, "..", "a.pdf"), (r#"["100.WORK", "98.WORK"]"#, ".ant", "a.pdf"), (r#"["100.WORK", "98.WORK"]"#, "PJ_A", "../a.pdf")] {
+            let text = format!(r#"{{"folder": {folder}, "projects": [{{"name": "{project}", "files": ["{file}"], "owner": null, "created": null}}]}}"#);
+            fs::write(undo_file(dir.path()), text).unwrap();
+            let err = undo_project_sort(dir.path()).unwrap_err();
+            assert!(matches!(err, FmError::InvalidPath { .. } | FmError::InvalidName { .. }), "{folder} {project} {file}: {err:?}");
+            assert!(can_undo_project_sort(dir.path()));
+        }
+        assert_eq!(crate::test_support::names(&review), before);
     }
 
     #[test]

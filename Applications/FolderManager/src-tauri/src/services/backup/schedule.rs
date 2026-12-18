@@ -1,4 +1,4 @@
-// When an automatic backup is due, and the Windows scheduled task that runs it while the app is closed.
+// When an automatic backup is due, and the OS scheduled task that runs it while the app is closed.
 use std::path::Path;
 
 use crate::domain::error::{FmError, R};

@@ -6,6 +6,7 @@ mod tests;
 mod transfer;
 mod worknode;
 
+pub(crate) use plain::belongs_to_app;
 pub(super) use transfer::copy_tree;
 pub(crate) use target::landing;
 pub(crate) use transfer::copy_whole;
@@ -19,7 +20,7 @@ use super::{exactly_on_disk, finish, load_synced_at, locate, register_ids, scope
 use crate::domain::error::{FmError, R};
 use crate::domain::names::is_worknode_name;
 use crate::domain::tree_types::{child_entries, type_base};
-use crate::infra::fs_safe::{io_err, resolve, Journal, StorageLock};
+use crate::infra::fs_safe::{io_err, recheck_links, resolve, Journal, StorageLock};
 use crate::services::tree::tree_node::is_reserved;
 use crate::services::tree::tree_store::{self, get_node};
 use crate::services::tree::{depth, review_links};
@@ -140,8 +141,10 @@ fn place_all(
     // A worknode sits directly in the node it was dropped on, unlike files, which go to its review folder.
     let node_dir = resolve(root, target)?;
     let boards = WorknodeDrop { root, dest_rel: target, dest: &node_dir, copy, inside: placement == Placement::MoveUntracked, recycle };
+    // Each placement re-walks its destination, since a folder can turn into a link while earlier items move.
+    let recheck = |dir: &Path| recheck_links(root, dir).map_err(|e| e.to_string());
     for src in folders {
-        match boards.place(&mut data, src, replace.contains(src), &mut journal) {
+        match recheck(&node_dir).and_then(|()| boards.place(&mut data, src, replace.contains(src), &mut journal)) {
             Ok(Worknode::Placed(name, note)) => {
                 moved_worknode = true;
                 if let Some(note) = note {
@@ -155,7 +158,7 @@ fn place_all(
     }
     // Any other folder lands as it is; the format validation then asks what it becomes.
     for src in plain {
-        match place_folder(&storage, &node_dir, src, placement, recycle, &mut journal) {
+        match recheck(&node_dir).and_then(|()| place_folder(&storage, &node_dir, src, placement, recycle, &mut journal)) {
             Ok((name, note)) => {
                 if let Some(note) = note {
                     warnings.push(format!("{}: {note}", src.display()));
@@ -179,7 +182,7 @@ fn place_all(
         recycle,
     };
     for src in files {
-        match place.one(&mut journal, src) {
+        match recheck(&dest).and_then(|()| place.one(&mut journal, src)) {
             Ok(Outcome::Placed(name, note)) => {
                 if let Some(note) = note {
                     warnings.push(format!("{}: {note}", src.display()));

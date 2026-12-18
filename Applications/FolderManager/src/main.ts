@@ -2,7 +2,7 @@
 import "./styles/index.css";
 import { createMainWindow } from "./components/windows/main-window";
 import { openSettings } from "./components/windows/settings";
-import { onDownloadsChanged, onDownloadsDictionary, onFileDrag, onReviewIndex, onStorageChanged, onUiRequest, onWindowFocus } from "./services/ipc/events";
+import { onDownloadsChanged, onDownloadsDictionary, onFileDrag, onNodeSaved, onReviewIndex, onStorageChanged, onUiRequest, onWindowFocus } from "./services/ipc/events";
 import { flushNotify, flushSelection, rememberSelection, state, subscribe } from "./services/store/state";
 import { clearStatus, currentOperationStatus, setStatus, reportError } from "./components/organisms/bars/status-line";
 import { init, refresh, relistLevels } from "./hooks/ops";
@@ -150,6 +150,8 @@ onStorageChanged((e) => {
 }).catch((e) =>
   reportError("warning", e, "Live storage updates unavailable"),
 );
+
+onNodeSaved((relParts) => void relistLevels([relParts.slice(0, -1)])).catch((e) => reportError("warning", e, "Properties window updates unavailable"));
 
 onFileDrag(handleFileDrag).catch((e) => reportError("warning", e, "File drop unavailable"));
 

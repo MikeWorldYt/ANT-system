@@ -2,7 +2,7 @@
 import { el } from "../../dom";
 import { keyOf, notify, setColumnSort, sortOf } from "../../../services/store/state";
 import { folderSizeOf } from "../../../services/store/folder-size";
-import { fileTypeName, ownerOf, statusLabel, typeName } from "../../../services/store/node-info";
+import { fileTypeName, ownersOf, statusLabel, typeName } from "../../../services/store/node-info";
 import { COLUMNS, isShown, MIN_WIDTH, moveColumn, onColumnsChange, setWidths, shownColumns, toggleColumn, widthOf, type ColumnDef, type ColumnId } from "../../../services/store/details-columns";
 import { closingItem, menuItem, separator } from "../../molecules/menu";
 import { isMenuKey, openMenuWith } from "../../organisms/menus/context-menu";
@@ -29,7 +29,7 @@ const VALUES: Record<Exclude<ColumnId, "name">, (n: TreeNode) => string> = {
   size: (n) => formatSize(n.stamps.size ?? folderSizeOf(keyOf(n.relParts))),
   created: (n) => stamp(n.stamps.created),
   status: (n) => (n.status ? statusLabel(n.status) : ""),
-  owner: (n) => (n.file ? "" : (ownerOf(n) ?? "")),
+  owner: (n) => (n.file ? "" : ownersOf(n).join(", ")),
 };
 
 const cellClass = (id: ColumnId) => `detail-cell detail-${id}`;
