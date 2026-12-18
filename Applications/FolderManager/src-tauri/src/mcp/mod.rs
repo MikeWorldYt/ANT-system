@@ -7,6 +7,9 @@ mod gate;
 mod gate_tests;
 mod guide;
 mod outcomes;
+mod placement;
+#[cfg(test)]
+mod placement_tests;
 mod progress;
 #[cfg(test)]
 mod progress_tests;

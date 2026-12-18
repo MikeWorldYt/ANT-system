@@ -6,7 +6,7 @@ pub(super) const BASE: &str = include_str!("guide/guide.md");
 const TOPICS: [(&str, &str, &str); 9] = [
     ("model", "Levels, ids, folder types and flags", include_str!("guide/model.md")),
     ("sorting", "The route a file takes from intake to its place", include_str!("guide/sorting.md")),
-    ("worknodes", "Worknodes, statuses, output, Outcomes and plain folders", include_str!("guide/worknodes.md")),
+    ("worknodes", "Creating worknodes, statuses, output, Outcomes and plain folders", include_str!("guide/worknodes.md")),
     ("review", "Review folders and where files land", include_str!("guide/review.md")),
     ("automations", "Automations: plan, show, ask, apply", include_str!("guide/automations.md")),
     ("dictionary", "The .ant/dictionary.md grouping format", include_str!("guide/dictionary.md")),

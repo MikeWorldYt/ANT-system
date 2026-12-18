@@ -47,7 +47,9 @@ pub(super) fn add_node() -> (Value, Value) {
 
 pub(super) fn add_worknode() -> (Value, Value) {
     let template = text("A folder name in ANT.TEMPLATES whose contents are copied in, on top of the node's Outcomes default template");
-    let input = object(json!({ "parent": rel_parts(1), "name": text(NAME), "template": template }), &["parent", "name"]);
+    let owner = json!({ "type": "string", "minLength": 1, "maxLength": 100,
+        "description": "Who the work is for, as set_owner takes it; several are separated by commas. Left out, it keeps the node's Outcomes default owner, else \"unknown\"" });
+    let input = object(json!({ "parent": rel_parts(1), "name": text(NAME), "template": template, "owner": owner }), &["parent", "name"]);
     (input, change())
 }
 

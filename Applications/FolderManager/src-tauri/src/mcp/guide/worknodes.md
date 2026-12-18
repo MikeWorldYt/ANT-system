@@ -6,6 +6,11 @@
 - A worknode moved into another folder continues that folder's count.
 - `set_type` makes a folder a NODE or a WKB.
 
+## Creating one
+- When the user names a project but not its folder ("a school project called Fireball"), call `suggest_worknode_parent` with the name and the user's words as `hint`. It changes nothing and answers up to 3 parent nodes with a reason each, the owner the hint names (or `unknown`) and the owners the storage already uses.
+- Show the picks and the owner to the user and wait for their choice; never create on a guess. A new client the storage does not know yet is fine: use the name the user gives.
+- Then `add_worknode` with the chosen `parent`, the `name` and, if the user gave one, `owner`. Without `owner` it keeps the node's Outcomes default owner, else `unknown`.
+
 ## Details
 - `set_status`: `in-progress` (the default when unset), `for-review`, `hold`, `done`. It only writes the status; it does not deliver the output (see Closing).
 - `set_owner`: who the work is for, up to 100 characters.

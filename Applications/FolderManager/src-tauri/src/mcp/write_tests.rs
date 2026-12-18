@@ -44,7 +44,7 @@ fn write_tools_declare_what_they_do() {
     let dir = work("mcp-w-list");
     let replies = exchange(&server(dir.path()), request(1, "tools/list", json!({})).as_bytes());
     let tools = replies[0]["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 62);
+    assert_eq!(tools.len(), 63);
     let hints = |name: &str| {
         let a = &tools.iter().find(|t| t["name"] == name).unwrap()["annotations"];
         (a["readOnlyHint"].clone(), a["destructiveHint"].clone(), a["idempotentHint"].clone())
@@ -216,6 +216,8 @@ fn metadata_tools_write_info_and_flags_and_repeat_safely() {
     assert_eq!(owned["relParts"], json!(["100.WORK", "02.B"]));
     let text = info(dir.path(), "100.WORK/02.B");
     assert!(text.contains("\"status\": \"done\"") && text.contains("\"owner\": \"Ana\""), "{text}");
+    ok(&call(&s, "set_owner", json!({ "relParts": ["100.WORK", "02.B"], "owner": "Ana, Bo" })));
+    assert!(info(dir.path(), "100.WORK/02.B").contains("\"owner\": [\"Ana\", \"Bo\"]"));
     for _ in 0..2 {
         ok(&call(&s, "set_favorite", json!({ "relParts": ["100.WORK", "04.Wkb"], "on": true })));
     }
