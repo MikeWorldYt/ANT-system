@@ -102,9 +102,14 @@ pub fn follow(root: &Path, rels: &[Vec<String>], rescan: bool) -> R<()> {
         _ => return Ok(()),
     }
     let _scope = ListingScope::open();
-    let updated = tree_cache::write_beside(root, |store| {
-        let change = plan(root, store, &dirs)?;
-        if change.is_empty() { Ok(()) } else { store.change_files(&change) }
+    // The disk walk runs on its own connection, so the kept one is held only for the short write.
+    let updated = Store::open_existing(root).and_then(|store| match store {
+        Some(store) => {
+            let change = plan(root, &store, &dirs)?;
+            drop(store);
+            if change.is_empty() { Ok(()) } else { tree_cache::write_beside(root, |kept| kept.change_files(&change)) }
+        }
+        None => Ok(()),
     });
     if updated.is_err() {
         forget(root);
