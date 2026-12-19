@@ -62,7 +62,13 @@ fn shell_command(c: &Custom, folder: &Path) -> R<Command> {
     let mut cmd = Command::new(builtin::find("cmd").ok_or_else(|| fail("cmd.exe was not found".to_string()))?);
     // The folder travels in the environment, so the text cmd parses never holds it.
     let line = c.command.replace(commandline::PATH_TOKEN, "\"%ANT_PATH%\"");
-    let line = if c.own_window { format!("start \"\" /D \"%ANT_PATH%\" cmd.exe /k {line}") } else { line };
+    // The line rides in a variable too: expanded here it would hold the folder, and the new window's cmd would read its % a second time.
+    let line = if c.own_window {
+        cmd.env("ANT_LINE", &line);
+        "start \"\" /D \"%ANT_PATH%\" cmd.exe /k %ANT_LINE%".to_string()
+    } else {
+        line
+    };
     cmd.arg("/c").raw_arg(line).env("ANT_PATH", folder).creation_flags(crate::platform::windows::powershell::CREATE_NO_WINDOW);
     cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     Ok(cmd)
