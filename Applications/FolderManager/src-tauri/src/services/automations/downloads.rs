@@ -86,9 +86,15 @@ fn send_to_node(storage: &Path, (base, dir): (&Path, &Path), row: &PlannedFile, 
         move_to(base, &dir.join(&row.file), &dir.join(&row.name))?;
     }
     // Downloads and the storage often sit on different drives, where a move is a copy checked against the original; the original is then gone, not binned, since the file lives on in the storage.
-    let remove = |p: &Path| fs::remove_file(p).map_err(|e| e.to_string());
+    let remove = |p: &Path| remove_original(base, p);
     let outcome = mutations::drop_files(storage, &target, &[dir.join(&row.name)], false, &[], &remove)?;
     Ok(outcome.placed.into_iter().next().map(|p| (p.folder, p.name)))
+}
+
+// The copy into the storage can outlast the check, so the original's folders are walked again before it goes.
+fn remove_original(base: &Path, path: &Path) -> Result<(), String> {
+    recheck_links(base, path).map_err(|e| e.to_string())?;
+    fs::remove_file(path).map_err(|e| e.to_string())
 }
 
 fn subfolder(row: &PlannedFile) -> Option<&str> {
@@ -183,6 +189,24 @@ mod tests {
         assert!(matches!(err, FmError::InvalidPath { .. }), "{err:?}");
         assert!(dir.path().join("b.txt").is_file());
         assert!(crate::test_support::names(outside.path()).is_empty());
+        fs::remove_dir(&link).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_original_behind_a_link_is_not_removed_after_the_copy() {
+        let dir = TempDir::new("downloads-original");
+        let outside = TempDir::new("downloads-original-outside");
+        fs::write(outside.path().join("a.txt"), "a").unwrap();
+        fs::write(dir.path().join("b.txt"), "b").unwrap();
+        assert!(remove_original(dir.path(), &dir.path().join("b.txt")).is_ok() && !dir.path().join("b.txt").exists());
+        let link = dir.path().join("Docs");
+        if !crate::test_support::junction(&link, outside.path()) {
+            eprintln!("skipped: could not create a junction");
+            return;
+        }
+        assert!(remove_original(dir.path(), &link.join("a.txt")).is_err());
+        assert!(outside.path().join("a.txt").is_file());
         fs::remove_dir(&link).unwrap();
     }
 

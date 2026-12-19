@@ -4,7 +4,6 @@ use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use serde_yaml::Mapping;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 use super::{locked, off_thread};
@@ -14,7 +13,7 @@ use crate::infra::fs_safe::resolve;
 use crate::platform::volume::cluster_size;
 use crate::services::downloads;
 use crate::services::properties::{self, Facts, Totals};
-use crate::services::tree::{review_links, tree_store};
+use crate::services::tree::review_links;
 
 const PREFIX: &str = "properties-";
 const EVENT: &str = "fm://properties-totals";
@@ -42,9 +41,7 @@ async fn target(app: &AppHandle, rel_parts: Vec<String>) -> R<PathBuf> {
             return path;
         }
         locked(&app.state::<Storage>(), |root| {
-            // Only a 998.Review link needs the tree to find its owner.
-            let data = if review_links::is_link_path(&rel_parts) { tree_store::load(root)? } else { Mapping::new() };
-            match review_links::link_folder(root, &data, &rel_parts)? {
+            match review_links::link_folder(root, &rel_parts)? {
                 Some(dir) => Ok(dir),
                 None => resolve(root, &rel_parts),
             }

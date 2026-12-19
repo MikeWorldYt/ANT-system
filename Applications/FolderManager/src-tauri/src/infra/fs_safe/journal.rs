@@ -3,7 +3,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use super::io_err;
+use super::{io_err, recheck_links};
 #[cfg(not(windows))]
 use super::same_name;
 use crate::domain::error::{FmError, R};
@@ -33,6 +33,12 @@ impl Journal {
         fs::create_dir(path).map_err(|e| io_err("create folder", path, &e))?;
         self.steps.push(Step::Created(path.to_path_buf()));
         Ok(())
+    }
+
+    // The parent chain is walked again right before the folder is made, so one swapped for a link since `resolve` is refused.
+    pub fn mkdir_in(&mut self, root: &Path, path: &Path) -> R<()> {
+        recheck_links(root, path)?;
+        self.mkdir(path)
     }
 
     // Created folders are removed non-recursively so an undo can never take user files with it.
@@ -135,6 +141,25 @@ mod tests {
         assert!(p("b").is_dir() && p("c").is_dir() && !p("a").exists());
         assert!(journal.rollback().is_empty());
         assert!(p("a").is_dir() && !p("b").exists() && !p("c").exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn mkdir_in_refuses_a_parent_swapped_for_a_junction() {
+        let dir = TempDir::new("journal-mkdir-link");
+        let outside = TempDir::new("journal-mkdir-link-outside");
+        let link = dir.path().join("linked");
+        if !crate::test_support::junction(&link, outside.path()) {
+            eprintln!("skipped: could not create a junction");
+            return;
+        }
+        let mut journal = Journal::new();
+        let err = journal.mkdir_in(dir.path(), &link.join("new")).unwrap_err();
+        assert!(matches!(err, FmError::InvalidPath { .. }), "{err:?}");
+        assert!(crate::test_support::names(outside.path()).is_empty());
+        journal.mkdir_in(dir.path(), &dir.path().join("plain")).unwrap();
+        assert!(dir.path().join("plain").is_dir());
+        fs::remove_dir(&link).unwrap();
     }
 
     #[test]

@@ -157,21 +157,21 @@ fn copy_beside(from: &Path, target: &Path, tag: &str, swaps: &mut Vec<Swap>) -> 
     fs::copy(from, &tmp).map(|_| ()).map_err(|e| io_err("copy file", &tmp, &e))
 }
 
-fn make_dirs(dir: &Path, made: &mut Journal) -> R<()> {
+fn make_dirs(root: &Path, dir: &Path, made: &mut Journal) -> R<()> {
     if real_dir(dir) {
         return Ok(());
     }
     if let Some(parent) = dir.parent() {
-        make_dirs(parent, made)?;
+        make_dirs(root, parent, made)?;
     }
-    made.mkdir(dir)
+    made.mkdir_in(root, dir)
 }
 
 // Folders that are gone since the backup are skipped, so a restore never recreates the tree.
 fn destination(root: &Path, file: &Path, made: &mut Journal) -> R<Option<PathBuf>> {
     // Older zips also hold the rest of 999.Settings, which a restore must not write over the user's files.
     if file.parent().is_some_and(|p| p == Path::new(SETTINGS_FOLDER).join(CORE_FOLDER)) {
-        make_dirs(root.join(file).parent().unwrap_or(root), made)?;
+        make_dirs(root, root.join(file).parent().unwrap_or(root), made)?;
         return Ok(Some(root.join(file)));
     }
     let Some(data) = file.parent().filter(|p| p.file_name().is_some_and(|n| n == DATA_DIR)) else { return Ok(None) };
@@ -181,7 +181,7 @@ fn destination(root: &Path, file: &Path, made: &mut Journal) -> R<Option<PathBuf
     }
     let data_dir = folder.join(DATA_DIR);
     if !data_dir.is_dir() {
-        made.mkdir(&data_dir)?;
+        made.mkdir_in(root, &data_dir)?;
         hide(&data_dir);
     }
     Ok(Some(root.join(file)))
@@ -252,4 +252,26 @@ pub(super) fn apply_tagged(root: &Path, stage: &Path, tag: &str) -> R<()> {
         made.commit();
     }
     result
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use crate::test_support::{names, TempDir};
+
+    #[test]
+    fn a_settings_folder_turned_into_a_junction_gets_no_folder_made_through_it() {
+        let dir = TempDir::new("stage-junction");
+        let outside = TempDir::new("stage-junction-outside");
+        let link = dir.path().join(SETTINGS_FOLDER);
+        if !crate::test_support::junction(&link, outside.path()) {
+            eprintln!("skipped: could not create a junction");
+            return;
+        }
+        let file = Path::new(SETTINGS_FOLDER).join(CORE_FOLDER).join("config.yaml");
+        let err = destination(dir.path(), &file, &mut Journal::new()).unwrap_err();
+        assert!(matches!(err, FmError::InvalidPath { .. }), "{err:?}");
+        assert!(names(outside.path()).is_empty());
+        fs::remove_dir(&link).unwrap();
+    }
 }

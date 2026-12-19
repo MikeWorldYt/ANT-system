@@ -121,19 +121,31 @@ fn pump() -> bool {
     true
 }
 
-// The GUI is the same exe started without `--watch`, opening the given storage; detached so closing it never touches this watcher.
+// The same exe with other arguments, detached so ending this process never ends the child.
+fn spawn_self<I, A>(args: I) -> std::io::Result<()>
+where
+    I: IntoIterator<Item = A>,
+    A: AsRef<std::ffi::OsStr>,
+{
+    Command::new(std::env::current_exe()?)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
+        .spawn()
+        .map(|_| ())
+}
+
+// A second watcher on a root that already has one fails the guard and exits, so calling this twice is harmless.
+pub fn start_headless(flag: &str, root: &Path) -> std::io::Result<()> {
+    spawn_self([flag.as_ref(), root.as_os_str()])
+}
+
+// The GUI is the same exe started without `--watch`, opening the given storage.
 fn open_gui(root: Option<&Path>) {
-    let started = std::env::current_exe().and_then(|exe| {
-        Command::new(exe)
-            .args(root)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
-            .spawn()
-    });
-    match started {
-        Ok(_) => log("info", "Watch: opened FolderManager from the tray"),
+    match spawn_self(root) {
+        Ok(()) => log("info", "Watch: opened FolderManager from the tray"),
         Err(e) => log("error", &format!("Watch: could not open FolderManager: {e}")),
     }
 }

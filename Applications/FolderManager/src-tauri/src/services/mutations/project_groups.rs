@@ -129,7 +129,7 @@ pub(crate) fn add_untracked(root: &Path, parent: &[String], plan: &ProjectPlan) 
     let name = free_name(&to.abs, get_node(&data, parent), &plan.name)?;
     let dir = to.abs.join(&name);
     let mut journal = Journal::new();
-    journal.mkdir(&dir)?;
+    journal.mkdir_in(root, &dir)?;
     if let Err(e) = fill_project(&dir, plan, &parent.join("/")).and_then(|()| list_project(root, &mut data, parent, &name)) {
         return Err(journal.abort(OP, e));
     }
@@ -159,7 +159,7 @@ pub fn apply_project_groups(root: &Path, folder: &[String], plans: &[ProjectPlan
             let wanted = if numbered { numbered_name(&to.abs, get_node(&data, folder), &plan.name)? } else { plan.name.clone() };
             let name = free_name(&to.abs, get_node(&data, folder), &wanted)?;
             let dir = to.abs.join(&name);
-            journal.mkdir(&dir)?;
+            journal.mkdir_in(root, &dir)?;
             for file in &plan.files {
                 validate_component(file)?;
                 recheck_links(root, &dir)?;

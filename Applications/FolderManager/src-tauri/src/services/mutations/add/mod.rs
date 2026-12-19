@@ -16,7 +16,7 @@ use crate::services::backup::stamp::local_date;
 use crate::domain::config::{NewKind, DATA_DIR, DATA_FLAG, OWNER_KEYS, REVIEW_PREFIX};
 use crate::domain::error::{FmError, R};
 use crate::domain::support_rules::support_folder_name;
-use crate::infra::fs_safe::{io_err, resolve, validate_component, Journal, StorageLock};
+use crate::infra::fs_safe::{io_err, recheck_links, resolve, validate_component, Journal, StorageLock};
 use crate::infra::naming::free_name;
 use crate::services::tree::tree_node::is_reserved;
 use crate::services::tree::tree_store;
@@ -90,7 +90,7 @@ pub fn add_node_named(root: &Path, parent: &[String], kind: NewKind, name: Optio
 
     let new_abs = target.abs.join(&new_name);
     let mut journal = Journal::new();
-    journal.mkdir(&new_abs)?;
+    journal.mkdir_in(root, &new_abs)?;
     let level = child_depth + 1;
     let mut entry = Mapping::new();
     entry.insert("type".into(), format!("{}-L{level}", if worknode { "WKB" } else { "NODE" }).into());
@@ -100,7 +100,7 @@ pub fn add_node_named(root: &Path, parent: &[String], kind: NewKind, name: Optio
     let mut warnings = Vec::new();
     let rev_name = format!("{REVIEW_PREFIX}{}", editable_part(&new_name));
     // A worknode keeps its review shortcuts out of its own folder.
-    match if worknode { Ok(()) } else { journal.mkdir(&new_abs.join(&rev_name)) } {
+    match if worknode { Ok(()) } else { journal.mkdir_in(root, &new_abs.join(&rev_name)) } {
         // The deepest level keeps its review folder on disk only, as the tree stops at the depth limit.
         Ok(()) if level < limit && !worknode => {
             entry.insert(rev_name.into(), support_entry("REV", level));
@@ -112,7 +112,7 @@ pub fn add_node_named(root: &Path, parent: &[String], kind: NewKind, name: Optio
     if level == 2 && level < limit && !worknode {
         for kind in ["REC", "SS"] {
             let Some(name) = support_folder_name(kind, &new_name, level) else { continue };
-            match journal.mkdir(&new_abs.join(&name)) {
+            match journal.mkdir_in(root, &new_abs.join(&name)) {
                 Ok(()) => {
                     entry.insert(name.into(), support_entry(kind, level));
                 }
@@ -182,6 +182,7 @@ fn add_past_limit(root: &Path, parent: &[String], kind: NewKind, editable: Optio
     validate_component(&name)?;
     ensure_free(&dir, None, &name, &[])?;
     let abs = dir.join(&name);
+    recheck_links(root, &abs)?;
     fs::create_dir(&abs).map_err(|e| io_err("create folder", &abs, &e))?;
     let mut warnings = Vec::new();
     if worknode {

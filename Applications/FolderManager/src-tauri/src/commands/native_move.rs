@@ -80,7 +80,7 @@ fn place_all(from: &[PathBuf], dir: &Path, copy: bool, guard: &Guard) -> NativeO
         }
         let made = free_name(dir, &name, path.is_file());
         let to = dir.join(&made);
-        match guard.check(path, dir, copy).and_then(|()| place_pasted(path, &to, copy)) {
+        match guard.check(path, dir, copy).and_then(|()| place_pasted(path, &to, copy, (guard.base, &guard.roots))) {
             Ok(()) => outcome.placed.push(NativePlaced { source, name: made, path: to.to_string_lossy().into_owned() }),
             Err(e) => outcome.failures.push(e.to_string()),
         }
