@@ -2,6 +2,7 @@
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf, Prefix};
 
+use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
 use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
 use windows_sys::Win32::UI::Shell::{SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING, FO_DELETE, SHFILEOPSTRUCTW};
 
@@ -62,7 +63,23 @@ fn recyclable(path: &Path) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+// The shell expects an apartment-threaded COM thread, which a worker of the app's pool is not, so it gets a thread of its own.
 fn shell_delete(paths: &[PathBuf]) -> Result<(), String> {
+    std::thread::scope(|scope| scope.spawn(|| in_apartment(paths)).join().unwrap_or_else(|_| Err("the Recycle Bin thread panicked".to_string())))
+}
+
+fn in_apartment(paths: &[PathBuf]) -> Result<(), String> {
+    // SAFETY: balanced by CoUninitialize below when it succeeded, on this same thread.
+    let started = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
+    let done = delete_items(paths);
+    if started {
+        // SAFETY: pairs the successful CoInitializeEx above.
+        unsafe { CoUninitialize() };
+    }
+    done
+}
+
+fn delete_items(paths: &[PathBuf]) -> Result<(), String> {
     let list = path_list(paths);
     let mut op = SHFILEOPSTRUCTW { wFunc: FO_DELETE, pFrom: list.as_ptr(), fFlags: FLAGS, ..Default::default() };
     // SAFETY: pFrom points at a double-null-terminated list that outlives the call, and every other pointer is null.
