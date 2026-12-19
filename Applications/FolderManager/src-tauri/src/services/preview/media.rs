@@ -13,8 +13,11 @@ pub const SCHEME: &str = "fmmedia";
 // Larger ranges are cut, so a seek never reads a whole video into memory.
 const MAX_CHUNK: u64 = 4 * 1024 * 1024;
 
-// A plain request, as for a picture, gets the whole file up to this size; a bigger one gets a first partial chunk, so a huge file never fills the memory.
+// A plain request for audio or video gets the whole file up to this size; a bigger one gets a first partial chunk, since players ask again with a range.
 const MAX_WHOLE: u64 = 32 * 1024 * 1024;
+
+// A picture cannot be shown from a part, so it is sent whole up to this size and refused past it.
+const MAX_PICTURE: u64 = 256 * 1024 * 1024;
 
 const TYPES: &[(&str, &str)] = &[
     ("png", "image/png"), ("jpg", "image/jpeg"), ("jpeg", "image/jpeg"), ("jfif", "image/jpeg"), ("gif", "image/gif"), ("webp", "image/webp"), ("bmp", "image/bmp"), ("svg", "image/svg+xml"), ("avif", "image/avif"),
@@ -43,7 +46,11 @@ fn serve(root: Option<&Path>, system: &dyn Fn(&str) -> Option<PathBuf>, request:
     let mut file = File::open(&path).map_err(|_| StatusCode::NOT_FOUND)?;
     let size = file.metadata().map_err(|_| StatusCode::NOT_FOUND)?.len();
     let range = request.headers().get("range").and_then(|v| v.to_str().ok()).and_then(|v| parse_range(v, size));
-    let (start, end) = body_span(range, size);
+    let picture = mime.starts_with("image/");
+    if picture && range.is_none() && size > MAX_PICTURE {
+        return Err(StatusCode::PAYLOAD_TOO_LARGE);
+    }
+    let (start, end) = body_span(range, size, if picture { MAX_PICTURE } else { MAX_WHOLE });
     let mut body = vec![0; if size == 0 { 0 } else { (end - start + 1) as usize }];
     file.seek(SeekFrom::Start(start)).and_then(|_| file.read_exact(&mut body)).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let builder = Response::builder().header("Content-Type", mime).header("Accept-Ranges", "bytes").header("Content-Length", body.len().to_string());
@@ -55,8 +62,8 @@ fn serve(root: Option<&Path>, system: &dyn Fn(&str) -> Option<PathBuf>, request:
     builder.body(body).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
-fn body_span(range: Option<(u64, u64)>, size: u64) -> (u64, u64) {
-    let (start, end) = range.map_or((0, MAX_WHOLE - 1), |(start, end)| (start, end.min(start + MAX_CHUNK - 1)));
+fn body_span(range: Option<(u64, u64)>, size: u64, whole: u64) -> (u64, u64) {
+    let (start, end) = range.map_or((0, whole - 1), |(start, end)| (start, end.min(start + MAX_CHUNK - 1)));
     (start, end.min(size.saturating_sub(1)))
 }
 
@@ -104,11 +111,12 @@ mod tests {
 
     #[test]
     fn a_body_never_exceeds_its_cap() {
-        assert_eq!(body_span(None, 10), (0, 9));
-        assert_eq!(body_span(None, 0), (0, 0));
-        assert_eq!(body_span(None, 5 * MAX_WHOLE), (0, MAX_WHOLE - 1));
-        assert_eq!(body_span(Some((4, 9)), 10), (4, 9));
-        assert_eq!(body_span(Some((0, 5 * MAX_CHUNK)), 10 * MAX_CHUNK), (0, MAX_CHUNK - 1));
+        assert_eq!(body_span(None, 10, MAX_WHOLE), (0, 9));
+        assert_eq!(body_span(None, 0, MAX_WHOLE), (0, 0));
+        assert_eq!(body_span(None, 5 * MAX_WHOLE, MAX_WHOLE), (0, MAX_WHOLE - 1));
+        assert_eq!(body_span(None, 2 * MAX_WHOLE, MAX_PICTURE), (0, 2 * MAX_WHOLE - 1));
+        assert_eq!(body_span(Some((4, 9)), 10, MAX_WHOLE), (4, 9));
+        assert_eq!(body_span(Some((0, 5 * MAX_CHUNK)), 10 * MAX_CHUNK, MAX_WHOLE), (0, MAX_CHUNK - 1));
     }
 
     proptest! {
