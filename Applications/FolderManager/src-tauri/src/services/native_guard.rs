@@ -4,7 +4,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use crate::domain::error::{FmError, R};
-use crate::infra::fs_safe::{io_err, recheck_links};
+use crate::infra::fs_safe::{io_err, pin_above, pin_links, LinkPin};
 use crate::services::downloads::path_of;
 use crate::services::mutations::belongs_to_app;
 
@@ -44,21 +44,23 @@ fn guard(storage: Option<&Path>, path: &Path, source: bool) -> R<()> {
     Ok(())
 }
 
-// A source is walked again from the deepest of these folders holding it; one from another app is that app's to guard.
-pub fn recheck_inside(roots: &[PathBuf], path: &Path) -> R<()> {
-    let Some(parent) = path.parent() else { return Ok(()) };
+// A source is walked again and its folders held from the deepest of these folders holding it; one from another app is that app's to guard.
+pub(crate) fn pin_inside(roots: &[PathBuf], path: &Path) -> R<LinkPin> {
+    let Some(parent) = path.parent() else { return Ok(LinkPin::default()) };
     match roots.iter().filter(|root| parent.starts_with(root)).max_by_key(|root| root.components().count()) {
-        Some(root) => recheck_links(root, parent),
-        None => Ok(()),
+        Some(root) => pin_above(root, path),
+        None => Ok(LinkPin::default()),
     }
 }
 
-// Sizing a large batch takes a while, so each item is walked again right before the Recycle Bin gets the batch.
+// Sizing a large batch takes a while, so each item is walked again right before the Recycle Bin gets the batch, and the folders above it stay held until the shell is done.
 pub fn recycle_checked(base: &Path, paths: &[PathBuf], recycle: impl FnOnce(&[PathBuf]) -> Vec<Result<(), String>>) -> Vec<Result<(), String>> {
-    let checks: Vec<Result<(), String>> = paths.iter().map(|p| recheck_links(base, p).map_err(|e| e.to_string())).collect();
+    // An item inside another of the batch is only checked, since holding the folders above it would keep the outer one from going.
+    let nested = |p: &PathBuf| paths.iter().any(|q| q != p && p.starts_with(q));
+    let checks: Vec<Result<LinkPin, String>> = paths.iter().map(|p| pin_links(base, p).map(|pin| if nested(p) { LinkPin::default() } else { pin }).map_err(|e| e.to_string())).collect();
     let fit: Vec<PathBuf> = paths.iter().zip(&checks).filter(|(_, c)| c.is_ok()).map(|(p, _)| p.clone()).collect();
     let mut sent = recycle(&fit).into_iter();
-    checks.into_iter().map(|c| c.and_then(|()| sent.next().unwrap_or_else(|| Err("the Recycle Bin gave no answer".to_string())))).collect()
+    checks.into_iter().map(|c| c.and_then(|_pin| sent.next().unwrap_or_else(|| Err("the Recycle Bin gave no answer".to_string())))).collect()
 }
 
 #[cfg(test)]
@@ -114,9 +116,26 @@ mod tests {
             return;
         }
         let roots = [dir.path().to_path_buf()];
-        assert!(matches!(recheck_inside(&roots, &link.join("a.txt")), Err(FmError::InvalidPath { .. })));
-        assert!(recheck_inside(&roots, &dir.path().join("a.txt")).is_ok());
-        assert!(recheck_inside(&roots, &outside.path().join("a.txt")).is_ok());
+        assert!(matches!(pin_inside(&roots, &link.join("a.txt")), Err(FmError::InvalidPath { .. })));
+        assert!(pin_inside(&roots, &dir.path().join("a.txt")).is_ok());
+        assert!(pin_inside(&roots, &outside.path().join("a.txt")).is_ok());
+        assert!(pin_inside(&roots, &link).is_ok());
         fs::remove_dir(&link).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_folders_above_a_batch_stay_held_while_the_recycle_bin_runs_and_nested_items_still_go() {
+        let dir = TempDir::new("native-recycle-held");
+        dir.mkdir("a/b/c");
+        let p = |n: &str| dir.path().join(n);
+        let paths = [p("a/b"), p("a/b/c")];
+        let results = recycle_checked(dir.path(), &paths, |batch| {
+            assert!(fs::rename(p("a"), p("swapped")).is_err());
+            batch.iter().map(|path| fs::remove_dir_all(path).or_else(|e| if path.exists() { Err(e) } else { Ok(()) }).map_err(|e| e.to_string())).collect()
+        });
+        assert!(results.iter().all(Result::is_ok), "{results:?}");
+        assert!(!p("a/b").exists());
+        fs::rename(p("a"), p("swapped")).unwrap();
     }
 }

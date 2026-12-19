@@ -10,7 +10,7 @@ use crate::domain::config::{is_hidden_dir, AUTO_ADD_DATE_FLAG, AUTO_GROUP_FLAG, 
 use crate::domain::error::{FmError, R};
 use crate::domain::names::sanitize_train_case;
 use crate::domain::tree_types::{child_entries, flags_in, runs_automations, type_base};
-use crate::infra::fs_safe::{io_err, recheck_links, redirects, resolve, validate_component, StorageLock};
+use crate::infra::fs_safe::{io_err, pin_links, redirects, resolve, validate_component, StorageLock};
 use crate::infra::footprint_file::mirror_flags;
 use crate::infra::storage::info::{field_of, read_info, write_info, NodeInfo};
 use crate::services::tree::tree_store::{self, get_node, get_node_mut, set_flag};
@@ -172,16 +172,15 @@ pub fn create_template(root: &Path, identifier: Option<&str>, name: &str, descri
     validate_component(&folder)?;
     let _lock = StorageLock::acquire(root)?;
     let home = root.join(TEMPLATES_ROOT);
-    recheck_links(root, &home)?;
-    fs::create_dir_all(&home).map_err(|e| io_err("create folder", &home, &e))?;
+    pin_links(root, &home).and_then(|_pin| fs::create_dir_all(&home).map_err(|e| io_err("create folder", &home, &e)))?;
     let dir = home.join(&folder);
     if dir.exists() {
         return Err(FmError::AlreadyExists { name: folder });
     }
-    recheck_links(root, &dir)?;
+    let _pin = pin_links(root, &dir)?;
     fs::create_dir(&dir).map_err(|e| io_err("create folder", &dir, &e))?;
     if let Some((_, abs)) = &source {
-        if let Err(e) = recheck_links(root, abs).and_then(|()| copy_into(abs, &dir)) {
+        if let Err(e) = pin_links(root, abs).and_then(|_from| copy_into(abs, &dir)) {
             if let Err(cleanup) = fs::remove_dir_all(&dir) {
                 eprintln!("Could not remove the partial template {}: {cleanup}", dir.display());
             }
@@ -264,8 +263,7 @@ pub(super) fn apply_defaults(root: &Path, parent_dir: &Path, parent_yaml: &Mappi
         }
         if !parts.is_empty() {
             let dir = resolve(worknode, &parts)?;
-            recheck_links(root, &dir)?;
-            fs::create_dir_all(&dir).map_err(|e| io_err("create output folder", &dir, &e))?;
+            pin_links(root, &dir).and_then(|_pin| fs::create_dir_all(&dir).map_err(|e| io_err("create output folder", &dir, &e)))?;
         }
     }
     if updates.is_empty() {

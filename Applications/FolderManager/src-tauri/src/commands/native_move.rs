@@ -8,7 +8,7 @@ use super::downloads::{base_of, free_name, known_roots, open_storage, place_past
 use super::drag_out::leaving;
 use super::off_thread;
 use crate::domain::error::{FmError, R};
-use crate::infra::fs_safe::recheck_links;
+use crate::infra::fs_safe::{pin_links, LinkPin};
 use crate::services::{downloads, native_guard, ops_log};
 
 #[derive(Debug, Serialize)]
@@ -60,12 +60,11 @@ struct Guard<'a> {
 }
 
 impl Guard<'_> {
-    fn check(&self, path: &Path, dir: &Path, copy: bool) -> R<()> {
+    fn check(&self, path: &Path, to: &Path, copy: bool) -> R<(LinkPin, LinkPin)> {
         if !copy {
             native_guard::guard_source(self.storage.as_deref(), path)?;
         }
-        recheck_links(self.base, dir)?;
-        native_guard::recheck_inside(&self.roots, path)
+        Ok((pin_links(self.base, to)?, native_guard::pin_inside(&self.roots, path)?))
     }
 }
 
@@ -80,7 +79,7 @@ fn place_all(from: &[PathBuf], dir: &Path, copy: bool, guard: &Guard) -> NativeO
         }
         let made = free_name(dir, &name, path.is_file());
         let to = dir.join(&made);
-        match guard.check(path, dir, copy).and_then(|()| place_pasted(path, &to, copy, (guard.base, &guard.roots))) {
+        match guard.check(path, &to, copy).and_then(|_pins| place_pasted(path, &to, copy, (guard.base, &guard.roots))) {
             Ok(()) => outcome.placed.push(NativePlaced { source, name: made, path: to.to_string_lossy().into_owned() }),
             Err(e) => outcome.failures.push(e.to_string()),
         }

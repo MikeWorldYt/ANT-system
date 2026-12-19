@@ -2,6 +2,7 @@
 mod journal;
 mod lock;
 mod lock_os;
+mod pin;
 mod recheck;
 mod validate;
 
@@ -11,6 +12,7 @@ use crate::domain::error::{FmError, R};
 
 pub(crate) use journal::{rename_no_replace, Journal};
 pub(crate) use lock::{clear_stale, is_busy, StorageLock, LOCK_FILE};
+pub(crate) use pin::{pin_above, pin_links, LinkPin};
 pub(crate) use recheck::recheck_links;
 pub(crate) use validate::{
     is_link, join_rel, redirects, resolve, same_name, validate_component,

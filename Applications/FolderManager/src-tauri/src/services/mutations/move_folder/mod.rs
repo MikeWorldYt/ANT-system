@@ -15,7 +15,7 @@ use super::{child_rel, ensure_free, finish, load_synced_at, locate, parent_of, p
 use crate::domain::names::{same_slot, with_next_slot};
 use crate::domain::tree_types::child_entries;
 use crate::domain::error::{FmError, R};
-use crate::infra::fs_safe::{recheck_links, Journal, StorageLock};
+use crate::infra::fs_safe::{Journal, StorageLock};
 use crate::infra::scan::visible_folders;
 use crate::services::tree::depth;
 use crate::services::tree::tree_store::{self, delete_key, get_node, get_node_mut};
@@ -77,10 +77,8 @@ pub fn move_folder_as(root: &Path, source: &[String], destination: &[String], co
         return copy::copy_folder(root, data, (&from.abs, &new_abs), (&new_rel, select), entry, (synced, warnings));
     }
     let before = subtrees(&data, &[source.to_vec()]);
-    recheck_links(root, &from.abs)?;
-    recheck_links(root, &new_abs)?;
     let mut journal = Journal::new();
-    journal.rename(&from.abs, &new_abs)?;
+    journal.rename_in(root, &from.abs, &new_abs)?;
     delete_key(&mut data, parent, source_name);
     if let Err(e) = insert(root, &mut data, &new_rel, entry, limit) {
         return Err(journal.abort("move folder", e));
