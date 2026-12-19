@@ -5,6 +5,8 @@ export interface Place {
   virtual: VirtualId | null;
   via: string | null;
   key: string | null;
+  // The folder on screen, kept apart from the selection; undefined when the view has none or nobody read it.
+  shown?: string | null;
 }
 
 export const currentPlace = (): Place => ({ virtual: state.virtual, via: state.via, key: state.selectedKey });

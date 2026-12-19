@@ -3,9 +3,10 @@ import { el } from "../dom";
 import { textButton } from "../atoms/button";
 import { textInput } from "../atoms/text-input";
 import { statusPicker } from "../molecules/status-picker";
-import { tagInput, tagList } from "../molecules/tag-input";
-import { describeError, listAllChildren, setNodeDetails, setNodeOutput, setNodeTags } from "../../services/ipc/api";
-import { isWorknode, nodeDetails, outputOf, ownerOf, tagsOf, UNKNOWN } from "../../services/store/node-info";
+import { OWNER_CHIPS, tagInput, tagList } from "../molecules/tag-input";
+import { describeError, listAllChildren, setNodeDetails, setNodeOutput, setNodeTags, suggestSearch } from "../../services/ipc/api";
+import { isWorknode, knownOwners, nodeDetails, outputOf, ownersOf, tagsOf, UNKNOWN } from "../../services/store/node-info";
+import { shareNodeSaved } from "../../services/ipc/events";
 import type { TreeNode, WkbStatus } from "../../services/ipc/types";
 
 // Rows the General tab already shows from the item facts.
@@ -18,55 +19,53 @@ export interface WorknodeEdit {
   apply(): Promise<string | null>;
   // Discards an open edit and returns to read mode; false when nothing was being edited.
   cancel(): boolean;
+  editing(): boolean;
 }
 
 const termId = (label: string) => `prop-term-${label.toLowerCase()}`;
 const labelled = (label: string) => ({ id: `prop-field-${label.toLowerCase()}`, "aria-labelledby": termId(label) });
-const row = (key: string, content: Node | string) =>
-  el("div", { class: "prop-row" }, el("dt", { id: termId(key) }, `${key}:`), el("dd", { class: "prop-value" }, content));
+const row = (key: string, content: Node | string) => el("div", { class: "prop-row" }, el("dt", { id: termId(key) }, `${key}:`), el("dd", { class: "prop-value" }, content));
 
 // Same rule as the details panel: a broken info.json blocks these fields.
 const canEditFields = (n: TreeNode) => !n.ghost && n.actions.changeType && !n.info?.error;
 
-function editors(node: TreeNode, onChange: () => void): { fields: Record<string, HTMLElement>; read: Record<string, () => Node | string>; edit: Omit<WorknodeEdit, "element" | "cancel"> & { reset(): void } } {
+function editors(node: TreeNode, onChange: () => void): { fields: Record<string, HTMLElement>; read: Record<string, () => Node | string>; edit: Omit<WorknodeEdit, "element" | "cancel" | "editing"> & { reset(): void } } {
   let output = outputOf(node) ?? "";
   let status = node.status ?? "";
-  let owner = ownerOf(node) ?? "";
+  let owners = ownersOf(node);
   let tags = tagsOf(node);
   const outputField = textInput({ class: "details-input", ...labelled("Output"), placeholder: UNKNOWN });
   outputField.value = output;
   const statusField = statusPicker(node.status ?? null, labelled("Status"));
-  const ownerField = textInput({ class: "details-input", ...labelled("Owner"), placeholder: UNKNOWN });
-  ownerField.value = owner;
-  const tagsField = tagInput(tags, labelled("Tags"));
+  const ownersField = tagInput(owners, labelled("Owner"), async (prefix) => knownOwners((await suggestSearch("owner", prefix)).map((s) => s.value)), OWNER_CHIPS);
+  const tagsField = tagInput(tags, labelled("Tags"), async (prefix) => (await suggestSearch("tag", prefix)).map((s) => s.value));
   outputField.addEventListener("input", onChange);
-  ownerField.addEventListener("input", onChange);
   // Closing the picked list hands focus back to the button, which is the only signal of a new choice.
   statusField.button.addEventListener("focus", onChange);
-  for (const type of ["input", "keyup", "click"]) tagsField.element.addEventListener(type, onChange);
+  for (const field of [ownersField, tagsField]) for (const type of ["input", "keyup", "click"]) field.element.addEventListener(type, onChange);
 
-  const sameTags = (a: string[], b: string[]) => a.join(", ") === b.join(", ");
+  const sameList = (a: string[], b: string[]) => a.join(", ") === b.join(", ");
   const outputChanged = () => outputField.value.trim() !== output;
   const statusChanged = () => statusField.value !== "" && statusField.value !== status;
-  const ownerChanged = () => ownerField.value.trim() !== owner;
-  const tagsChanged = () => !sameTags(tagsField.current(), tags);
+  const ownersChanged = () => !sameList(ownersField.current(), owners);
+  const tagsChanged = () => !sameList(tagsField.current(), tags);
 
   return {
-    fields: { Output: outputField, Status: statusField.button, Owner: ownerField, Tags: tagsField.element },
+    fields: { Output: outputField, Status: statusField.button, Owner: ownersField.element, Tags: tagsField.element },
     read: {
       Output: () => output || UNKNOWN,
       Status: () => statusField.button.textContent ?? UNKNOWN,
-      Owner: () => owner || UNKNOWN,
+      Owner: () => owners.join(", ") || UNKNOWN,
       Tags: () => (tags.length > 0 ? tagList(tags) : UNKNOWN),
     },
     edit: {
       reset() {
         outputField.value = output;
-        ownerField.value = owner;
+        ownersField.reset(owners);
         statusField.set((status || null) as WkbStatus | null);
         tagsField.reset(tags);
       },
-      changed: () => outputChanged() || statusChanged() || ownerChanged() || tagsChanged(),
+      changed: () => outputChanged() || statusChanged() || ownersChanged() || tagsChanged(),
       async apply() {
         try {
           if (outputChanged()) {
@@ -75,15 +74,15 @@ function editors(node: TreeNode, onChange: () => void): { fields: Record<string,
             output = next;
           }
           const nextTags = tagsField.commit();
-          if (!sameTags(nextTags, tags)) {
+          if (!sameList(nextTags, tags)) {
             await setNodeTags(node.relParts, nextTags);
             tags = nextTags;
           }
-          if (statusChanged() || ownerChanged()) {
-            const nextOwner = ownerField.value.trim();
-            await setNodeDetails(node.relParts, (statusField.value || null) as WkbStatus | null, nextOwner || UNKNOWN);
+          const nextOwners = ownersField.commit();
+          if (statusChanged() || !sameList(nextOwners, owners)) {
+            await setNodeDetails(node.relParts, (statusField.value || null) as WkbStatus | null, sameList(nextOwners, owners) ? null : nextOwners.join(", ") || UNKNOWN);
             status = statusField.value;
-            owner = nextOwner;
+            owners = nextOwners;
           }
           return null;
         } catch (e) {
@@ -121,6 +120,7 @@ export function worknodeGroup(node: TreeNode | null, onChange: () => void): Work
   return {
     element: group,
     changed: () => live?.edit.changed() ?? false,
+    editing: () => !!live && edit.hidden === true,
     cancel() {
       if (!live || !edit.hidden) return false;
       live.edit.reset();
@@ -131,11 +131,13 @@ export function worknodeGroup(node: TreeNode | null, onChange: () => void): Work
     },
     async apply() {
       const failure = (await live?.edit.apply()) ?? null;
+      // A failed save may still have written some fields, so the main window reads the node again either way.
+      const told = await shareNodeSaved(node.relParts).then(() => null, (e: unknown) => `Could not update the main window: ${describeError(e)}`);
       if (!failure && live && edit.hidden) {
         for (const [key, cell] of cells) cell.replaceChildren(live.read[key]());
         edit.hidden = false;
       }
-      return failure;
+      return failure ?? told;
     },
   };
 }

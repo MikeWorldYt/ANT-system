@@ -1,36 +1,54 @@
-/* The transfer window is glass over the desktop: blue for data, the user's accent for files. */
+/* The transfer window is glass over the desktop: blue for data, the user's accent for files. Each card is 108px compact or 236px expanded (220px on a narrow work area), as the window's native side adds them up; the details row takes what the expanded card adds. */
 html.transfer-window, html.transfer-window body, html.transfer-window #app { background: transparent; overflow: hidden; }
+.transfer-list { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; scrollbar-width: none; }
 .transfer-panel {
   --transfer-blue: #2f8cff;
-  box-sizing: border-box; height: 100vh;
-  display: grid; grid-template-columns: 1fr 380px; overflow: hidden;
-  background: rgba(8, 14, 26, 0.62); backdrop-filter: blur(8px);
+  --transfer-muted: #c9d6ee;
+  position: relative; box-sizing: border-box; flex: none; height: 108px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 24px 16px 6px minmax(0, 1fr) 28px;
+  row-gap: 4px; padding: 8px 12px; overflow: hidden;
+  background: rgba(8, 14, 26, 0.86); backdrop-filter: blur(8px);
   border: 1px solid rgba(47, 140, 255, 0.45); border-radius: var(--radius-md);
   box-shadow: 0 0 24px rgba(47, 140, 255, 0.25), inset 0 0 18px rgba(47, 140, 255, 0.08);
-  color: #e6efff;
+  color: #e6efff; font-size: var(--fs-label);
 }
-.transfer-graph { position: relative; cursor: move; min-height: 150px; border-right: 1px solid rgba(47, 140, 255, 0.25); }
+.transfer-head { grid-column: 1 / -1; grid-row: 1; display: flex; align-items: center; gap: 8px; min-width: 0; padding-right: 32px; }
+.transfer-head > * { pointer-events: none; }
+.transfer-title { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); font-weight: 600; line-height: 24px; }
+.transfer-percent { color: var(--transfer-blue); font-size: var(--fs-body); font-weight: 600; }
+.transfer-icon-btn { grid-column: 2; grid-row: 1; align-self: center; width: var(--ctl-xs); height: var(--ctl-xs); padding: 0; border: 0; border-radius: var(--radius-xs); background: transparent; color: inherit; font: var(--icon-xs) "Segoe MDL2 Assets"; cursor: pointer; }
+.transfer-icon-btn:hover { background: rgba(47, 140, 255, 0.18); }
+.transfer-icon-btn.close:hover { background: rgba(255, 90, 90, 0.3); }
+.transfer-icon-btn.minimize::before { content: "\E921"; }
+.transfer-icon-btn.close::before { content: "\E8BB"; }
+.transfer-route, .transfer-current { grid-column: 1 / -1; margin: 0; min-width: 0; color: var(--transfer-muted); line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.transfer-progress { grid-column: 1 / -1; width: 100%; height: 6px; appearance: none; border: 0; border-radius: var(--radius-xs); background: rgba(255, 255, 255, 0.12); }
+.transfer-progress::-webkit-progress-bar { background: rgba(255, 255, 255, 0.12); border-radius: var(--radius-xs); }
+.transfer-progress::-webkit-progress-value { background: var(--transfer-blue); border-radius: var(--radius-xs); box-shadow: 0 0 8px var(--transfer-blue); }
+.transfer-details { grid-column: 1 / -1; grid-row: 4; display: grid; grid-template-rows: minmax(0, 1fr) auto 16px; gap: 4px; min-height: 0; overflow: hidden; }
+.transfer-graph { position: relative; min-height: 0; cursor: move; border: 1px solid rgba(47, 140, 255, 0.25); border-radius: var(--radius-xs); }
 .transfer-chart { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .transfer-bars rect { fill: var(--transfer-blue); opacity: 0.75; }
 .transfer-line { fill: none; stroke: var(--accent); stroke-width: 2.5; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 4px var(--accent)); }
-.transfer-legend { pointer-events: none; position: absolute; left: 10px; top: 8px; display: flex; gap: 12px; font-size: var(--fs-caption); letter-spacing: 0.06em; text-transform: uppercase; }
+.transfer-legend { pointer-events: none; position: absolute; left: 8px; top: 2px; display: flex; gap: 12px; color: var(--transfer-muted); letter-spacing: 0.06em; text-transform: uppercase; }
 .legend-bars::before, .legend-line::before { content: ""; display: inline-block; width: 10px; margin-right: 5px; vertical-align: middle; }
 .legend-bars::before { height: 10px; background: var(--transfer-blue); }
 .legend-line::before { height: 2px; background: var(--accent); }
-.transfer-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 16px 18px; }
-.transfer-title { margin: 0; font-size: 17px; }
-.transfer-route, .transfer-current { margin: 0; font-size: var(--fs-label); opacity: 0.8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.transfer-stats { display: grid; grid-template-columns: repeat(4, minmax(0, auto)); justify-content: space-between; gap: 10px; margin-top: 4px; }
-.transfer-stat { display: grid; gap: 2px; min-width: 0; }
-.transfer-stat-value { font-size: var(--fs-body); white-space: nowrap; }
-.transfer-stat-label { font-size: var(--fs-caption); letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.7; }
-.transfer-row { display: flex; justify-content: space-between; font-size: var(--fs-label); }
-.transfer-percent { color: var(--transfer-blue); font-weight: 600; }
-.transfer-progress { width: 100%; height: 6px; appearance: none; border: 0; border-radius: var(--radius-xs); background: rgba(255, 255, 255, 0.12); }
-.transfer-progress::-webkit-progress-bar { background: rgba(255, 255, 255, 0.12); border-radius: var(--radius-xs); }
-.transfer-progress::-webkit-progress-value { background: var(--transfer-blue); border-radius: var(--radius-xs); box-shadow: 0 0 8px var(--transfer-blue); }
-.transfer-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: auto; }
-.transfer-btn { padding: 4px 12px; border: 1px solid rgba(47, 140, 255, 0.6); border-radius: var(--radius-sm); background: rgba(47, 140, 255, 0.18); color: inherit; cursor: pointer; }
+.transfer-stats { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, auto); justify-content: space-between; gap: 10px; }
+.transfer-stat { display: grid; min-width: 0; line-height: 14px; }
+.transfer-stat-label { color: var(--transfer-muted); letter-spacing: 0.06em; text-transform: uppercase; }
+.transfer-stat-value { font-size: var(--fs-body); line-height: 16px; white-space: nowrap; }
+.transfer-panel.expanded { height: 236px; }
+.transfer-list.narrow .transfer-panel.expanded { height: 220px; }
+.transfer-list.narrow .transfer-stat.extra { display: none; }
+.transfer-foot { grid-column: 1 / -1; grid-row: 5; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.transfer-eta { min-width: 0; color: var(--transfer-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.transfer-actions { display: flex; flex: none; gap: 6px; }
+.transfer-btn { min-height: 28px; padding: 0 12px; border: 1px solid rgba(47, 140, 255, 0.6); border-radius: var(--radius-sm); background: rgba(47, 140, 255, 0.18); color: inherit; font-size: var(--fs-label); cursor: pointer; }
 .transfer-btn.danger { border-color: rgba(255, 90, 90, 0.6); background: rgba(255, 90, 90, 0.15); }
-.transfer-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.transfer-btn:hover { background: rgba(47, 140, 255, 0.32); }
+.transfer-btn.danger:hover { background: rgba(255, 90, 90, 0.3); }
+.transfer-btn:active { background: rgba(47, 140, 255, 0.45); }
+.transfer-btn.danger:active { background: rgba(255, 90, 90, 0.45); }
+.transfer-btn:focus-visible, .transfer-icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .transfer-panel.finished .transfer-title { color: var(--accent); }

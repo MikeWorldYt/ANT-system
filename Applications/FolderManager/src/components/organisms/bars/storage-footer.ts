@@ -90,9 +90,7 @@ export function createStorageFooter(): StorageFooter {
         ev.preventDefault();
       } else rove(items, ev);
     });
-    menu.addEventListener("focusout", (ev) => {
-      if (!menu.contains(ev.relatedTarget as Node | null)) close(false);
-    });
+    menu.addEventListener("focusout", (ev) => { if (!menu.contains(ev.relatedTarget as Node | null)) close(false); });
     // Keeps a press on the menu padding from blurring the focused item, which would close the menu.
     menu.addEventListener("mousedown", (ev) => ev.preventDefault());
     const r = button.getBoundingClientRect();

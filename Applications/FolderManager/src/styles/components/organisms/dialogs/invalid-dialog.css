@@ -4,10 +4,6 @@
 .invalid-path:hover { color: var(--accent); }
 .invalid-trail { color: var(--muted); font-size: var(--fs-label); }
 .project-list { max-height: 50vh; overflow-y: auto; margin: 10px 0; }
-.project-row { padding: 8px 0; border-top: 1px solid var(--disabled-text); }
-.project-head { display: flex; align-items: center; gap: 8px; }
-.project-summary { margin-left: auto; color: var(--muted); font-size: var(--fs-label); }
-.project-files { margin: 4px 0 0 26px; padding: 0; list-style: none; color: var(--muted); font-size: var(--fs-label); }
 /* One segmented control per row; the radios stay in the tab order and keep arrow-key moves, only their dot is hidden. */
 .dialog-table td.invalid-action { text-align: left; white-space: nowrap; }
 .invalid-choices { display: inline-flex; gap: 2px; padding: 2px; vertical-align: middle; background: var(--field-bg); border-radius: var(--radius-sm); }

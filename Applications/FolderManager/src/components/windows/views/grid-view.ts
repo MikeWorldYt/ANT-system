@@ -1,5 +1,5 @@
 // Grid, List, Details and Cards views: the contents of one folder as large icons, plain rows, rows with columns or icons with details, entered with double click or Enter.
-import { folderContextMenu, isMenuKey, nodeContextMenu, nodeMenuFromKey } from "../../organisms/menus/context-menu";
+import { folderContextMenu, menuKey, nodeContextMenu } from "../../organisms/menus/context-menu";
 import { el } from "../../dom";
 import { guiIcon } from "../../atoms/gui-icons";
 import { folderIcon } from "../../atoms/icons";
@@ -12,20 +12,24 @@ import { expand } from "../../../hooks/ops";
 import { isManagedFolder, manageBox, manageHeader, managedNodes, manageSnapshot, sameManage, type ManageSnapshot } from "../../molecules/manage-row";
 import { findNode, keyOf, listed, select, selectedNode, notify, SEARCH_SORT_KEY, sortOf, startEdit, state, virtualRoot, type VirtualId } from "../../../services/store/state";
 import { virtualNodes } from "../../../services/store/virtual";
+import { activeScope, clearFilter, filterNodes, filterQuery, filterSearching } from "../../../services/store/scope-filter";
+import { isRenderingOther } from "../../../hooks/split";
 import { isListing, partialRows } from "../../../services/store/listing";
 import { isMainCategory } from "../../../services/store/node-info";
 import { openVirtual } from "../../../hooks/virtual-nav";
 import { isTail } from "../../../services/store/sort";
-import { entryType, openEntry, placeEntries, rootEntries, virtualEntries, type VirtualEntry } from "../../molecules/virtual-entry";
-import { markNodeItem, onItemClick, openOnDouble } from "../../molecules/node-item";
+import { emptyLine, entryType, openEntry, placeEntries, rootEntries, virtualEntries, type VirtualEntry } from "../../molecules/virtual-entry";
+import { keepRows, markNodeItem, onItemClick, openOnDouble } from "../../molecules/node-item";
 import type { TreeNode } from "../../../services/ipc/types";
 import { openFolder } from "../../../hooks/path-actions";
 import { openTab, tabEntering, takeFreshTab } from "../../../hooks/tabs";
 import { isTemplatesHome, newTemplateItem } from "../../molecules/new-template-item";
+import { emptyFolder, emptyState, settleRole } from "../../molecules/empty-state";
 import type { ViewMode } from "./view-mode";
 import { requestFolderSizes } from "../../../hooks/folder-sizes";
 import { focusItem, isLanding, refocusSelection } from "../../../hooks/focus-return";
 import { detailCells, detailsHeader, entryCells, detailTemplate, fileKind } from "./details-cells";
+import { shownColumns } from "../../../services/store/details-columns";
 import { createGridWindow, WINDOW_FROM } from "./grid-window";
 import { beginEntry, enterFromRight, entering } from "../../../services/motion";
 
@@ -34,10 +38,13 @@ const ENTRY_HINTS: Record<string, string> = { favorites: "Pinned folders", downl
 const ROOT_HINTS: Record<string, string> = { REC: "Screen recordings", SS: "Captures", TPL: "Worknode templates" };
 const rootHint = (n: TreeNode): string | null => (n.file ? null : (ROOT_HINTS[n.nodeType?.base ?? ""] ?? (isMainCategory(n) ? "Your area" : null)));
 // In Details an entry lines up as a row: its icon and label take the Name column and its kind the Type column.
-function asDetailRow(entry: HTMLElement): HTMLElement {
-  entry.replaceChildren(el("span", { class: "detail-lead" }, ...entry.childNodes), ...entryCells(entryType(entry.dataset.entry as VirtualId)));
+function asDetailRow(entry: HTMLElement, type = entryType(entry.dataset.entry as VirtualId)): HTMLElement {
+  entry.replaceChildren(el("span", { class: "detail-lead", role: "gridcell" }, ...entry.childNodes), ...entryCells(type));
   return entry;
 }
+
+// A line that is no item, such as the empty message, takes a row of its own so the grid holds only rows.
+const soloRow = (line: HTMLElement): HTMLElement => el("div", { role: "row" }, el("div", { role: "gridcell" }, line));
 
 // The child of `to` on the way down to `from`, when `from` lies inside it.
 function childToward(from: string | null, to: string | null): string | null {
@@ -48,11 +55,16 @@ function childToward(from: string | null, to: string | null): string | null {
 const hintLine = (text: string) => el("span", { class: "tile-hint" }, text);
 
 function createFolderView(id: string, label: string, rootClass: string, detail?: (n: TreeNode) => string, columns = false): ViewMode {
-  const root = el("div", { class: rootClass, role: "listbox", "aria-label": "Folder contents" });
+  // Details has columns under a header, so it is a grid of rows; the other views are plain lists of options.
+  const rowRole = columns ? "row" : "option";
+  const root = el("div", { class: rootClass, role: columns ? "grid" : "listbox", "aria-label": "Folder contents" });
   const loading = new Set<string>();
   // Key of the folder being shown; null is the Storage root.
   let folder: string | null = null;
   let shownFolder: string | null = null;
+  // The folder's scroll from before search hits took the place of its contents, which comes back with them.
+  let scrollBeforeHits = 0;
+  let showedHits = false;
   let revealed: string | null = null;
   let sliding: string | null = null;
   let shownKey: string | null = null;
@@ -90,7 +102,15 @@ function createFolderView(id: string, label: string, rootClass: string, detail?:
   }
 
   // Selecting inside the folder keeps it; any other selection (breadcrumb, back, search) moves the grid there.
+  // The hits of a search typed after the folder's chip take the place of its contents.
+  const hitsShown = (): boolean => !isRenderingOther() && activeScope() !== null && activeScope() === folder;
+
   function syncFolder(): void {
+    const scope = isRenderingOther() ? null : activeScope();
+    if (scope !== null) {
+      folder = scope;
+      return;
+    }
     const key = state.selectedKey;
     // An open virtual list is shown until one of its entries is entered; below it the grid moves as in any folder.
     if (key === null || (state.virtual !== null && folder === null && state.virtualKeys.includes(key))) {
@@ -125,6 +145,7 @@ function createFolderView(id: string, label: string, rootClass: string, detail?:
   }
 
   function shownNodes(): TreeNode[] {
+    if (hitsShown()) return sortedForColumns(listed(filterNodes()), sortOf(folder ?? ""), state.settings.pinFavorites);
     if (state.virtual !== null && folder === null) return virtualNodes();
     const open = folderNode();
     const base = folder === null ? (state.tree?.nodes ?? []) : (open?.children ?? partialRows(folder) ?? []);
@@ -142,6 +163,7 @@ function createFolderView(id: string, label: string, rootClass: string, detail?:
 
   function enter(n: TreeNode): void {
     if (n.file) return;
+    if (hitsShown()) clearFilter();
     // Opening a hit in place would leave the search, so it opens in its own tab.
     if (state.virtual === "search" && folder === null) {
       void openTab(n.relParts);
@@ -168,9 +190,9 @@ function createFolderView(id: string, label: string, rootClass: string, detail?:
     }
     const lead = [...hideBox(n), art, detail ? el("div", { class: "card-text" }, nameCell(n, false), el("span", { class: "card-detail" }, detail(n))) : nameCell(n, columns, false, !columns)];
     // In Details the icon, its marks and the name share the Name column, so every row lines up under the header.
-    const leadBox = columns ? el("span", { class: "detail-lead" }, ...lead) : null;
-    const item = el("div", { class: "grid-item", role: "option", tabindex: tabbable ? "0" : "-1" }, ...(leadBox ? [leadBox] : lead));
-    if (columns) item.append(...detailCells(n));
+    const leadBox = columns ? el("span", { class: "detail-lead", role: "gridcell" }, ...lead) : null;
+    const item = el("div", { class: "grid-item", role: rowRole, tabindex: tabbable ? "0" : "-1" }, ...(leadBox ? [leadBox] : lead));
+    if (columns) item.append(...detailCells(n, true));
     markNodeItem(item, n);
     // Card names truncate, so the tooltip leads with the full one.
     if (detail) item.title = `${n.name}
@@ -216,12 +238,10 @@ ${item.title}`;
   function onKey(ev: KeyboardEvent): void {
     // Modified arrows belong to the global shortcuts (Ctrl+Right, Alt+Down, Alt+Up).
     if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
+    // The empty-state button keeps its own Enter and Space.
+    if (ev.target instanceof Element && ev.target.closest(".empty-state")) return;
     const n = selectedNode();
-    if (isMenuKey(ev)) {
-      if (n) nodeMenuFromKey(root, n, root.querySelector(".grid-item.selected"));
-      ev.preventDefault();
-      return;
-    }
+    if (menuKey(ev, root, n, ".grid-item.selected")) return;
     // Entries sit between the folders, so the arrows walk the tiles in the order they are drawn.
     const nodes = shownNodes();
     const i = order.findIndex((o) => (o.entry ? o.entry === state.marked : o.key !== undefined && state.selectedKeys.includes(o.key)));
@@ -234,27 +254,13 @@ ${item.title}`;
       if (target) select(target.relParts);
     };
     switch (ev.key) {
-      case "ArrowRight":
-        go(i + 1);
-        break;
-      case "ArrowLeft":
-        go(i < 0 ? 0 : i - 1);
-        break;
-      case "ArrowDown":
-        go(i < 0 ? 0 : i + perRow());
-        break;
-      case "ArrowUp":
-        go(i < 0 ? 0 : i - perRow());
-        break;
-      case "Home":
-        go(0);
-        break;
-      case "End":
-        go(order.length - 1);
-        break;
-      case "F2":
-        if (n) startEdit(n.relParts);
-        break;
+      case "ArrowRight": go(i + 1); break;
+      case "ArrowLeft": go(i < 0 ? 0 : i - 1); break;
+      case "ArrowDown": go(i < 0 ? 0 : i + perRow()); break;
+      case "ArrowUp": go(i < 0 ? 0 : i - perRow()); break;
+      case "Home": go(0); break;
+      case "End": go(order.length - 1); break;
+      case "F2": if (n) startEdit(n.relParts); break;
       case "Enter":
         if (state.marked && state.selectedKey === null) void openVirtual(state.marked);
         else if (i < 0) go(0);
@@ -312,20 +318,24 @@ ${item.title}`;
       const entryTabbable = leadEntries().length > 0 && state.selectedKey === null;
       const tabbable = entryTabbable ? undefined : (nodes.find((n) => keyOf(n.relParts) === state.selectedKey) ?? nodes[0]);
       const open = folderNode();
-      const empty = nodes.length === 0 && open !== null && open.children !== null;
-      // A folder still being read shows the rows that arrived, closed by a quiet line instead of "Empty"; a quick one shows nothing until done.
+      const hits = hitsShown();
+      const empty = !hits && nodes.length === 0 && open !== null && open.children !== null;
+      // A folder still being read shows the rows that arrived, closed by a quiet line instead of its empty state; a quick one shows nothing until done.
       const loadingKey = listing ? virtualRoot(state.virtual) : folder;
       const busy = loadingKey !== null && isListing(loadingKey);
       const painted = loadingKey !== null && partialRows(loadingKey) !== undefined;
-      const legend = busy ? (painted ? "Loading…" : null) : listing && nodes.length === 0 ? listing.empty : empty ? "Empty" : null;
+      const legend = busy ? (painted ? emptyState("grid-legend", "Loading…") : null) : listing && nodes.length === 0 ? emptyState("grid-legend", emptyLine(listing)) : hits && nodes.length === 0 ? emptyState("grid-legend", filterSearching() ? "Searching…" : "No matches") : empty && open !== null ? emptyFolder("grid-legend") : null;
       root.setAttribute("aria-busy", String(busy));
       const columnKey = folder ?? virtualRoot(state.virtual) ?? (state.virtual === "search" ? SEARCH_SORT_KEY : "");
       if (columns) root.style.setProperty("--detail-cols", detailTemplate(columnKey));
-      const header = [...(isManagedFolder(folder ?? "") ? [manageHeader("manage-bar")] : []), ...(columns ? [detailsHeader(columnKey)] : [])];
-      const creator = !listing && isTemplatesHome(open) ? [newTemplateItem(open, "grid-item", "option")] : [];
-      const legendLine = legend && creator.length === 0 ? [el("p", { class: "grid-legend" }, legend)] : [];
+      const manage = !hits && isManagedFolder(folder ?? "") ? [manageHeader("manage-bar")] : [];
+      const header = [...(columns ? manage.map(soloRow) : manage), ...(columns ? [detailsHeader(columnKey)] : [])];
+      const creator = !listing && !hits && isTemplatesHome(open) ? [newTemplateItem(open, "grid-item", rowRole)].map((c) => (columns ? asDetailRow(c, "") : c)) : [];
+      const legendLine = legend && creator.length === 0 ? [columns ? soloRow(legend) : legend] : [];
       // Rebuilding empties the list for a moment, which would drop the scroll back to the top.
-      const keepScroll = moved ? 0 : root.scrollTop;
+      if (hits && !showedHits) scrollBeforeHits = root.scrollTop;
+      const keepScroll = moved ? 0 : hits === showedHits ? root.scrollTop : hits ? 0 : scrollBeforeHits;
+      showedHits = hits;
       shownFolder = place;
       tabbableAt = tabbable ? nodes.indexOf(tabbable) : -1;
       // A big folder or native list builds only the rows in view; the Storage root, with its entries, is always small.
@@ -334,17 +344,23 @@ ${item.title}`;
         const build = (i: number): HTMLElement => {
           const n = nodes[i] as TreeNode;
           const item = buildItem(n, n === tabbable);
-          item.setAttribute("aria-setsize", String(nodes.length));
-          item.setAttribute("aria-posinset", String(i + 1));
+          // The header is the grid's first row, so the rows count from the second.
+          if (columns) item.setAttribute("aria-rowindex", String(i + 2));
+          else {
+            item.setAttribute("aria-setsize", String(nodes.length));
+            item.setAttribute("aria-posinset", String(i + 1));
+          }
           return item;
         };
+        if (columns) root.setAttribute("aria-rowcount", String(nodes.length + 1));
         gridWindow.paint({ total: nodes.length, build, head: header, tail: legendLine }, keepScroll);
-      } else {
+      } else if (!keepRows(root, !moved && sliding === null && !gridWindow.isOn(), [nodes, place, open, state.editing, state.hidingLinks, busy, painted, empty, columnKey, JSON.stringify(sortOf(columnKey)), root.style.getPropertyValue("--detail-cols"), filterQuery()], tabbable ? keyOf(tabbable.relParts) : null)) {
         gridWindow.off();
+        root.removeAttribute("aria-rowcount");
         const entryOptions = { tabbable: entryTabbable, mark: markEntry };
         const items = nodes.map((n) => buildItem(n, n === tabbable));
         const tail = nodes.findIndex((n) => !n.file && isTail(n.name));
-        const placed = listing ? items : folder === null ? placeEntries(virtualEntries("grid-item", "option", entryOptions).map((e) => (columns ? asDetailRow(e) : e)), items, tail < 0 ? items.length : tail) : items;
+        const placed = listing ? items : folder === null ? placeEntries(virtualEntries("grid-item", rowRole, entryOptions).map((e) => (columns ? asDetailRow(e) : e)), items, tail < 0 ? items.length : tail) : items;
         if (id === "grid" && folder === null && !listing) {
           for (const tile of placed) {
             const node = tile.dataset.key ? findNode(tile.dataset.key.split("/")) : null;
@@ -356,6 +372,8 @@ ${item.title}`;
         root.replaceChildren(...header, ...creator, ...placed, ...legendLine);
         root.scrollTop = keepScroll;
       }
+      if (columns) root.setAttribute("aria-colcount", String(shownColumns().length));
+      else settleRole(root);
       // Each newly opened place slides in, folders and files alike; a repaint during the slide resumes it.
       const fresh = state.tree !== null && takeFreshTab();
       if (state.tree !== null && (fresh || moved) && tabEntering()) {

@@ -4,13 +4,13 @@ use std::path::Path;
 use serde::Serialize;
 use serde_yaml::Mapping;
 
-use super::{child_rel, editable_target, finish, scope, guard_frozen, load_synced_at, locate, parent_of, Mutation};
+use super::{editable_target, finish, scope, load_synced_at, parent_of, Mutation};
 use crate::infra::footprint_file;
-use crate::infra::scan::list_subdirs;
-use crate::domain::tree_types::{flags_in, META_KEYS};
-use crate::domain::config::{is_hidden_dir, FOOTPRINT_FILENAME, HIDDEN_FLAG};
+use crate::domain::config::{FOOTPRINT_FILENAME, HIDDEN_FLAG, LINK_HIDDEN_FILENAME};
 use crate::domain::error::{FmError, R};
 use crate::infra::fs_safe::StorageLock;
+use crate::infra::link_list;
+use crate::services::tree::review_links;
 use crate::services::tree::tree_node::{is_reserved, managed_children, TreeNode};
 use crate::services::tree::tree_store::{self, get_node_mut, get_type, is_locked_type, set_flag};
 
@@ -36,36 +36,6 @@ pub fn set_hidden(root: &Path, rel: &[String], on: bool, recursive: bool) -> R<M
     Ok(finish(root, &data, true, parent_selection(rel), warnings, scope(&synced, vec![rel.to_vec()])))
 }
 
-// `hidden` names the children of `parent` that stay hidden; the others are shown again. Reserved and locked folders are left as they are.
-pub fn set_hidden_children(root: &Path, parent: &[String], hidden: &[String], recursive: bool) -> R<Mutation> {
-    let _lock = StorageLock::acquire(root)?;
-    let (mut data, synced) = load_synced_at(root, parent)?;
-    let dir = if parent.is_empty() {
-        root.to_path_buf()
-    } else {
-        let target = locate(root, &data, parent)?;
-        guard_frozen(parent, &target.node_type)?;
-        target.abs
-    };
-    let mut warnings = Vec::new();
-    for name in list_subdirs(&dir)?.into_iter().filter(|n| listable(n)) {
-        let rel = child_rel(parent, &name);
-        if is_fixed(&data, &rel) {
-            continue;
-        }
-        if let Some(node) = get_node_mut(&mut data, &rel) {
-            let on = hidden.contains(&name);
-            let was = flags_in(node).iter().any(|f| f == HIDDEN_FLAG);
-            set_flag(node, HIDDEN_FLAG, on);
-            if was != on {
-                warnings.extend(mirror(&dir.join(&name), on, recursive));
-            }
-        }
-    }
-    tree_store::save(root, &data)?;
-    Ok(finish(root, &data, true, parent_selection(parent), warnings, scope(&synced, vec![parent.to_vec()])))
-}
-
 // Every folder a level holds, with whether it is hidden, so the manage dialog can show them all.
 pub fn hidden_choices(root: &Path, parent: &[String]) -> R<Vec<HiddenChoice>> {
     let data = tree_store::load(root)?;
@@ -77,10 +47,6 @@ pub fn hidden_choices(root: &Path, parent: &[String]) -> R<Vec<HiddenChoice>> {
             HiddenChoice { node, hidden, fixed }
         })
         .collect())
-}
-
-fn listable(name: &str) -> bool {
-    !META_KEYS.contains(&name) && !is_hidden_dir(name)
 }
 
 fn is_fixed(data: &Mapping, rel: &[String]) -> bool {
@@ -105,9 +71,22 @@ fn parent_selection(rel: &[String]) -> Option<Vec<String>> {
     (!parent.is_empty()).then(|| parent.to_vec())
 }
 
+// Hidden review links are listed in the app's data folder like starred ones, so the owner folder is never touched.
+pub fn set_link_hidden(root: &Path, rel: &[String], on: bool) -> R<Mutation> {
+    let _lock = StorageLock::acquire(root)?;
+    let (data, synced) = load_synced_at(root, parent_of(rel))?;
+    let link = match rel {
+        [_, link] if review_links::linked_owner(root, &data, rel)?.is_some() => link,
+        _ => return Err(FmError::InvalidPath { rel_parts: rel.to_vec(), reason: "only review links can be hidden".to_string() }),
+    };
+    link_list::set(root, LINK_HIDDEN_FILENAME, link, on)?;
+    Ok(finish(root, &data, false, Some(rel.to_vec()), Vec::new(), scope(&synced, vec![rel.to_vec()])))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::tree_types::flags_in;
     use crate::domain::model::Copies;
     use crate::test_support::*;
 
@@ -158,9 +137,9 @@ mod tests {
         assert!(choices.iter().any(|c| c.node.name == "02.Bio" && c.hidden));
         set_hidden(dir.path(), &bio, false, false).unwrap();
         assert!(!os_hidden_of(&dir, "100.ACADEMIC/02.Bio"));
-        set_hidden_children(dir.path(), &rel(&["100.ACADEMIC"]), &["02.Bio".to_string()], false).unwrap();
+        set_hidden(dir.path(), &rel(&["100.ACADEMIC", "02.Bio"]), true, false).unwrap();
         assert!(os_hidden_of(&dir, "100.ACADEMIC/02.Bio") && !os_hidden_of(&dir, "100.ACADEMIC/01.Math"));
-        set_hidden_children(dir.path(), &rel(&["100.ACADEMIC"]), &[], false).unwrap();
+        set_hidden(dir.path(), &rel(&["100.ACADEMIC", "02.Bio"]), false, false).unwrap();
         assert!(!os_hidden_of(&dir, "100.ACADEMIC/02.Bio"));
     }
 
@@ -190,13 +169,30 @@ mod tests {
     #[test]
     fn the_manage_list_marks_hidden_folders_and_leaves_reserved_ones_alone() {
         let dir = academic("hidden-choices");
-        set_hidden_children(dir.path(), &rel(&["100.ACADEMIC"]), &["02.Bio".to_string()], false).unwrap();
+        set_hidden(dir.path(), &rel(&["100.ACADEMIC", "02.Bio"]), true, false).unwrap();
         let choices = hidden_choices(dir.path(), &rel(&["100.ACADEMIC"])).unwrap();
         let bio = choices.iter().find(|c| c.node.name == "02.Bio").unwrap();
         assert!(bio.hidden && !bio.fixed);
         let math = choices.iter().find(|c| c.node.name == "01.Math").unwrap();
         assert!(!math.hidden);
-        set_hidden_children(dir.path(), &rel(&["100.ACADEMIC"]), &[], false).unwrap();
+        set_hidden(dir.path(), &rel(&["100.ACADEMIC", "02.Bio"]), false, false).unwrap();
         assert!(hidden_choices(dir.path(), &rel(&["100.ACADEMIC"])).unwrap().iter().all(|c| !c.hidden));
+    }
+
+    #[test]
+    fn a_review_link_is_listed_in_the_link_hidden_file_until_shown_again() {
+        let dir = storage("link-hidden", &["998.Review", "100.A/98.A"], "100.A: {type: NODE-L1}\n");
+        std::fs::write(dir.path().join("998.Review/100.A.lnk"), "").unwrap();
+        let link = rel(&["998.Review", "100.A"]);
+        set_link_hidden(dir.path(), &link, true).unwrap();
+        assert_eq!(crate::infra::link_list::read(dir.path(), LINK_HIDDEN_FILENAME).unwrap(), ["100.A"]);
+        set_link_hidden(dir.path(), &link, false).unwrap();
+        assert!(crate::infra::link_list::read(dir.path(), LINK_HIDDEN_FILENAME).unwrap().is_empty());
+    }
+
+    #[test]
+    fn only_review_links_can_be_hidden() {
+        let dir = academic("link-hidden-folder");
+        assert!(set_link_hidden(dir.path(), &rel(&["100.ACADEMIC", "02.Bio"]), true).is_err());
     }
 }

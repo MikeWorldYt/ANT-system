@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::Server;
-use crate::commands::transfer::recycle_tracked;
+use crate::commands::transfer::{recycle_tracked, recycle_tracked_all};
 use crate::domain::error::{FmError, R};
 use crate::services::bridge::{client, UiCall};
 use crate::services::transfer;
@@ -19,6 +19,8 @@ const CANCELLED: &str = "The user cancelled this transfer in the Folder Manager 
 struct Link {
     file: PathBuf,
     root: PathBuf,
+    // The id the app gave the card; this process's own id for the same job names the numbers.
+    shown: u64,
 }
 
 impl Link {
@@ -27,13 +29,13 @@ impl Link {
     }
 
     // The reply says what the user pressed, which then acts on this process's copy.
-    fn tick(&self, cancelled: &AtomicBool) -> Result<(), String> {
-        let Some(progress) = transfer::snapshot() else { return Ok(()) };
-        let state = self.send(UiCall::TransferTick { progress })?;
-        transfer::set_paused(state["paused"] == true);
+    fn tick(&self, job: u64, cancelled: &AtomicBool) -> Result<(), String> {
+        let Some(progress) = transfer::snapshot(job) else { return Ok(()) };
+        let state = self.send(UiCall::TransferTick { id: self.shown, progress })?;
+        transfer::set_paused(job, state["paused"] == true);
         if state["cancelled"] == true {
             cancelled.store(true, Ordering::Relaxed);
-            transfer::cancel();
+            transfer::cancel(job);
         }
         Ok(())
     }
@@ -41,28 +43,29 @@ impl Link {
 
 struct Window {
     link: Arc<Link>,
+    job: u64,
     cancelled: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
     ticker: JoinHandle<()>,
 }
 
 impl Window {
-    fn open(link: Link) -> Self {
+    fn open(link: Link, job: u64) -> Self {
         let link = Arc::new(link);
         let (cancelled, stop) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
         let (sender, flag, done) = (link.clone(), cancelled.clone(), stop.clone());
         let ticker = thread::spawn(move || {
             while !done.load(Ordering::Relaxed) {
-                if let Err(e) = sender.tick(&flag) {
+                if let Err(e) = sender.tick(job, &flag) {
                     eprintln!("MCP: the transfer window stopped answering: {e}");
                     // A pause nobody can lift any more must not hold the work.
-                    transfer::set_paused(false);
+                    transfer::set_paused(job, false);
                     return;
                 }
                 thread::park_timeout(TICK);
             }
         });
-        Self { link, cancelled, stop, ticker }
+        Self { link, job, cancelled, stop, ticker }
     }
 
     // True when the user cancelled; the last numbers go before the end, so the window closes on what was done.
@@ -72,10 +75,10 @@ impl Window {
         if self.ticker.join().is_err() {
             eprintln!("MCP: the transfer window thread failed");
         }
-        if let Err(e) = self.link.tick(&self.cancelled) {
+        if let Err(e) = self.link.tick(self.job, &self.cancelled) {
             eprintln!("MCP: the transfer window missed the last numbers: {e}");
         }
-        if let Err(e) = self.link.send(UiCall::TransferEnd) {
+        if let Err(e) = self.link.send(UiCall::TransferEnd { id: self.link.shown }) {
             eprintln!("MCP: the transfer window was not told the end: {e}");
         }
         self.cancelled.load(Ordering::Relaxed)
@@ -95,18 +98,26 @@ impl Server {
         recycle_tracked(path, self.recycle)
     }
 
+    pub(super) fn recycle_tracked_all(&self, base: &Path, paths: &[PathBuf]) -> Result<(), String> {
+        recycle_tracked_all(paths, |batch| crate::services::native_guard::recycle_checked(base, batch, self.recycle_all))
+    }
+
     // Without the app running the work goes on silently; with it, a cancel in the window stops the work and comes back as a refusal.
     pub(super) fn transferring<T>(&self, root: &Path, verb: &str, sources: &[PathBuf], to: &str, per_item: bool, run: impl FnOnce() -> R<T>) -> R<T> {
         let Ok(file) = self.bridge.as_ref() else { return run() };
-        let link = Link { file: file.clone(), root: root.to_path_buf() };
-        if let Err(e) = link.send(UiCall::TransferStart { verb: verb.to_string(), to: to.to_string() }) {
-            if e != client::NOT_RUNNING {
-                eprintln!("MCP: no transfer window: {e}");
+        let started = client::send(file, root, UiCall::TransferStart { verb: verb.to_string(), to: to.to_string() }).and_then(|reply| reply["id"].as_u64().ok_or_else(|| "the app named no card for it".to_string()));
+        let shown = match started {
+            Ok(id) => id,
+            Err(e) => {
+                if e != client::NOT_RUNNING {
+                    eprintln!("MCP: no transfer window: {e}");
+                }
+                return run();
             }
-            return run();
-        }
-        let job = transfer::begin_as(verb, sources, to, per_item);
-        let window = Window::open(link);
+        };
+        let link = Link { file: file.clone(), root: root.to_path_buf(), shown };
+        let job = transfer::begin_as(verb, sources, to, per_item).bind();
+        let window = Window::open(link, job.id());
         let result = run();
         let cancelled = window.close();
         drop(job);

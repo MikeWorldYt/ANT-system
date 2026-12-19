@@ -5,11 +5,11 @@ use serde_yaml::{Mapping, Value};
 
 use super::{child_rel, editable_target, ensure_free, finish, load_synced_at, persist, scope, split, subtrees, Mutation};
 use crate::domain::names::{compose_name, editable_part, is_legacy_support, name_parts, sanitize_train_case, sanitize_upper};
-use crate::infra::scan::list_subdirs;
+use crate::infra::scan::visible_folders;
 use crate::domain::tree_types::type_base;
 use crate::domain::config::{MEDIA_NODES, SUPPORT_NODES};
 use crate::domain::error::{FmError, R};
-use crate::infra::fs_safe::{join_rel, same_name, validate_component, Journal, StorageLock};
+use crate::infra::fs_safe::{join_rel, recheck_links, same_name, validate_component, Journal, StorageLock};
 use crate::services::tree::tree_store::{self, get_node, get_node_mut, rename_key};
 
 pub fn rename_node(root: &Path, rel: &[String], new_editable: &str) -> R<Mutation> {
@@ -43,6 +43,8 @@ pub fn rename_node(root: &Path, rel: &[String], new_editable: &str) -> R<Mutatio
     ensure_free(&parent_abs, get_node(&data, parent), &new_name, &[old_name.as_str()])?;
 
     let new_abs = parent_abs.join(&new_name);
+    recheck_links(root, &target.abs)?;
+    recheck_links(root, &new_abs)?;
     let mut journal = Journal::new();
     journal.rename(&target.abs, &new_abs)?;
     rename_key(&mut data, parent, old_name, &new_name);
@@ -71,7 +73,7 @@ pub(super) fn cascade_linked(
     if old_ed == new_ed {
         return Vec::new();
     }
-    let existing = match list_subdirs(node_abs) {
+    let existing = match visible_folders(node_abs) {
         Ok(names) => names,
         Err(e) => return vec![format!("Linked folders not renamed: {e}")],
     };

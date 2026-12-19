@@ -49,7 +49,8 @@ async function relistLevel(parent: string[]): Promise<{ added: boolean; changed:
   const known = new Set(loaded.map((n) => n.name));
   const added = children.some((n) => !known.has(n.name));
   const changed = added || children.length !== loaded.length;
-  const patched = patchLevels([{ parent, hasChildren: children.length > 0, children }], onScreen);
+  // A folder that lists is on disk, so it keeps opening even when empty, as the backend patches say.
+  const patched = patchLevels([{ parent, hasChildren: true, children }], onScreen);
   if (patched) await hydrate(patched[0]);
   return { added, changed };
 }

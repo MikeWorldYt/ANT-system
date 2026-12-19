@@ -4,7 +4,7 @@ import { goToReal } from "../../../hooks/virtual-nav";
 import { BOARD_COLUMNS } from "../../../services/store/board";
 import { importantLabel } from "../../../services/store/node-info";
 import { guiIcon } from "../../atoms/gui-icons";
-import { closingItem, menuItem, separator, submenu } from "../../molecules/menu";
+import { closingItem, deleteItem, menuItem, separator, submenu } from "../../molecules/menu";
 import { copyPath, openFolder } from "../../../hooks/path-actions";
 import type { MenuParts } from "./board-menu";
 import type { BoardColumn, TreeNode } from "../../../services/ipc/types";
@@ -39,11 +39,7 @@ export function boardCardMenu(node: TreeNode, at: BoardColumn, act: CardActions,
   const move = submenu("Move to", columns, true);
   const hide = action("Hide element", a.hide, () => void hideNode(node));
   hide.prepend(guiIcon("hide"));
-  const del = menuItem("Delete", "menuitem", a.delete, () => {
-    close();
-    void remove(node);
-  }, "ctx-item danger");
-  del.prepend(guiIcon("trash"));
+  const del = deleteItem(close, a.delete, () => void remove(node));
   return {
     items: [open, location, copy, edit, important, move.trigger, hide, del],
     subs: [move],

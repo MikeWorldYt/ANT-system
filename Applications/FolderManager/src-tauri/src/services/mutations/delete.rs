@@ -4,11 +4,10 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use super::recycle::move_to_bin;
 use super::{finish, load_synced_at, locate, parent_of, persist, scope, split, subtrees, Mutation, Target};
 use crate::domain::config::is_meta_dir;
 use crate::domain::error::{FmError, R};
-use crate::infra::fs_safe::{dir_entries, io_err, redirects, Journal, StorageLock};
+use crate::infra::fs_safe::{dir_entries, io_err, recheck_links, redirects, Journal, StorageLock};
 use crate::services::tree::tree_node::is_reserved;
 use crate::services::tree::tree_store::{self, delete_key, is_locked_type};
 
@@ -59,6 +58,7 @@ pub fn delete_node(
     if files + dirs > 0 && !confirm_non_empty {
         return Err(FmError::NeedsConfirmation { files, dirs });
     }
+    recheck_links(root, &target.abs)?;
     move_to_bin(&target.abs, recycle)?;
     delete_key(&mut data, parent, name);
     persist(root, &data, Journal::new(), "delete", &scope(&synced, vec![rel.to_vec()]))?;
@@ -66,6 +66,11 @@ pub fn delete_node(
 }
 
 // A locked ghost is only a stale record, so it may go; a locked real folder may not.
+// A failed recycle leaves the item where it is, so the caller changes nothing else.
+pub(crate) fn move_to_bin(path: &Path, recycle: impl FnOnce(&Path) -> Result<(), String>) -> R<()> {
+    recycle(path).map_err(|message| FmError::Io { op: "send to the Recycle Bin".to_string(), path: path.display().to_string(), message, os_code: None })
+}
+
 fn guard_delete(rel: &[String], target: &Target) -> R<()> {
     if is_reserved(rel) {
         return Err(FmError::Reserved { rel_parts: rel.to_vec() });
@@ -221,13 +226,7 @@ mod tests {
         let outside = crate::test_support::TempDir::new("count-outside");
         fs::write(outside.path().join("secret.txt"), "x").unwrap();
         let link = dir.path().join("100.WORK/02.B/j");
-        let made = std::process::Command::new("cmd")
-            .args(["/C", "mklink", "/J"])
-            .arg(&link)
-            .arg(outside.path())
-            .output()
-            .is_ok_and(|o| o.status.success());
-        if !made {
+        if !crate::test_support::junction(&link, outside.path()) {
             eprintln!("skipped: could not create a junction");
             return;
         }

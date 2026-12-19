@@ -8,10 +8,16 @@ use crate::services::ai_clients::{headless_cli, internal, list, AiClient};
 // The prompt goes through stdin: a long text with quotes and line breaks cannot pass as an argument of a `.cmd` shim.
 const ASK: &str = "Follow the instructions given on standard input.";
 const FILE_ASK: &str = "Follow the instructions in the file prompt.md in the current folder and reply with only the dictionary markdown.";
-// No MCP servers and no shell or edits: the file names it reads are the user's data and must not be able to steer it into the storage.
-const CLAUDE_ARGS: [&str; 13] = ["-p", ASK, "--output-format", "text", "--strict-mcp-config", "--allowedTools", "WebFetch(domain:ant.mikeworld.dev)", "Read", "--disallowedTools", "Bash", "Edit", "Write", "NotebookEdit"];
-const CODEX_ARGS: [&str; 7] = ["exec", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never", "--output-last-message"];
-const OPENCODE_PERMISSION: &str = r#"{"edit":"deny","bash":"deny"}"#;
+// The file names in the prompt are the user's data, so no client gets a tool that could read the storage or other files on their say-so.
+const CLAUDE_ARGS: [&str; 9] = ["-p", ASK, "--output-format", "text", "--strict-mcp-config", "--tools", "WebFetch", "--allowedTools", "WebFetch(domain:ant.mikeworld.dev)"];
+// Codex's read-only sandbox still reads the whole disk and config.toml adds MCP servers, so the config and the reading tools go.
+const CODEX_ARGS: [&str; 18] = [
+    "exec", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never", "--ignore-user-config",
+    "--disable", "shell_tool", "--disable", "view_image", "--disable", "code_mode_host", "--disable", "apps", "--disable", "plugins",
+    "--output-last-message",
+];
+// Not OPENCODE_PERMISSION, which OpenCode 2 ignores; "*" stays first because the last matching rule wins.
+const OPENCODE_CONFIG: &str = r#"{"permission":{"*":"deny","read":"allow","webfetch":"allow","external_directory":"deny"}}"#;
 const NONE: &str = "Connect an AI client (Claude Code, Codex or OpenCode) in Connect with your AI Client to build dictionaries with AI.";
 
 pub(super) const PROMPT_FILE: &str = "prompt.md";
@@ -60,7 +66,7 @@ impl Runner {
 
     pub(super) fn env(self) -> &'static [(&'static str, &'static str)] {
         match self {
-            Runner::OpenCode => &[("OPENCODE_PERMISSION", OPENCODE_PERMISSION)],
+            Runner::OpenCode => &[("OPENCODE_CONFIG_CONTENT", OPENCODE_CONFIG)],
             _ => &[],
         }
     }
@@ -121,6 +127,19 @@ mod tests {
         assert_eq!(Runner::OpenCode.args(answer)[0], "run");
         assert!(Runner::OpenCode.prompt_in_file() && !Runner::Claude.prompt_in_file() && !Runner::Codex.prompt_in_file());
         assert!(Runner::Codex.answer_in_file() && !Runner::Claude.answer_in_file());
+    }
+
+    #[test]
+    fn dictionary_ai_keeps_every_client_away_from_other_files() {
+        let line = |r: Runner| r.args(Path::new("out.md")).iter().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" ");
+        assert!(line(Runner::Claude).contains("--strict-mcp-config --tools WebFetch --allowedTools"));
+        let codex = line(Runner::Codex);
+        for flag in ["--ignore-user-config", "--disable shell_tool", "--disable view_image", "--disable code_mode_host"] {
+            assert!(codex.contains(flag), "{codex}");
+        }
+        let (key, config) = Runner::OpenCode.env()[0];
+        let rules: serde_json::Value = serde_json::from_str(config).expect("OpenCode config is JSON");
+        assert_eq!((key, rules["permission"]["*"].as_str(), rules["permission"]["external_directory"].as_str()), ("OPENCODE_CONFIG_CONTENT", Some("deny"), Some("deny")));
     }
 
     #[test]

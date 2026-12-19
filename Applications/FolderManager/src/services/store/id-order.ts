@@ -15,12 +15,10 @@ export const trackerOf = (name: string, kind: IdKind): string => (kind === "work
 export const idOf = (name: string, kind: IdKind): string => (kind === "worknode" ? TRACK.exec(name)?.[2] : NODE_ID.exec(name)?.[1]) ?? "";
 
 // The name with its id, and for a worknode its tracker, replaced; the title stays.
-export const withId = (name: string, kind: IdKind, id: string, tracker = trackerOf(name, kind)): string =>
-  tracker + id + name.slice(trackerOf(name, kind).length + idOf(name, kind).length);
+export const withId = (name: string, kind: IdKind, id: string, tracker = trackerOf(name, kind)): string => tracker + id + name.slice(trackerOf(name, kind).length + idOf(name, kind).length);
 
 // A node id pads to 2 digits, a worknode number to at least 3; a main category keeps its plain number.
-export const padId = (digits: string, kind: IdKind, root: boolean): string =>
-  root && kind === "node" ? String(Number(digits)) : String(Number(digits)).padStart(kind === "worknode" ? 3 : 2, "0");
+export const padId = (digits: string, kind: IdKind, root: boolean): string => root && kind === "node" ? String(Number(digits)) : String(Number(digits)).padStart(kind === "worknode" ? 3 : 2, "0");
 
 // Why digits cannot be an id, or null.
 export function idProblem(digits: string, kind: IdKind, root: boolean): string | null {

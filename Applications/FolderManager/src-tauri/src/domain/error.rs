@@ -60,4 +60,8 @@ impl std::fmt::Display for FmError {
     }
 }
 
+pub fn internal(e: impl std::fmt::Display) -> FmError {
+    FmError::Internal { message: e.to_string() }
+}
+
 pub type R<T> = Result<T, FmError>;

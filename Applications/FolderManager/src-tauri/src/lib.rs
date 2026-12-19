@@ -72,7 +72,7 @@ pub fn run() {
                 let mut older_than = None;
                 loop {
                     if let Ok(root) = held.state::<Storage>().root() {
-                        for failure in services::held_trash::flush(&root, older_than, platform::recycle::send_to_recycle_bin) {
+                        for failure in services::held_trash::flush(&root, older_than, platform::recycle::send_many_to_recycle_bin) {
                             eprintln!("Could not send a held deletion to the Recycle Bin: {failure}");
                         }
                     }
@@ -136,7 +136,7 @@ pub fn run() {
             commands::set_node_type,
             commands::add_node,
             commands::add_child,
-            commands::move_node,
+            commands::add_plain_folder,
             commands::reorder_plan,
             commands::reorder_ids,
             commands::move_folder,
@@ -153,7 +153,6 @@ pub fn run() {
             commands::deliver_output,
             commands::restore_output,
             commands::set_node_hidden,
-            commands::set_hidden_nodes,
             commands::set_review_automation,
             commands::plan_automations,
             commands::open_properties_window,
@@ -175,6 +174,7 @@ pub fn run() {
             commands::check_dictionary,
             commands::save_dictionary,
             commands::build_dictionary_ai,
+            commands::cancel_dictionary_build,
             commands::apply_automations,
             commands::list_hidden_choices,
             commands::set_favorite,
@@ -203,6 +203,8 @@ pub fn run() {
             commands::move_files_in,
             commands::cancel_transfer,
             commands::pause_transfer,
+            commands::fit_transfer_window,
+            commands::dismiss_transfer_window,
             commands::begin_delete,
             commands::pdf_page,
             commands::undo_delete,
@@ -276,6 +278,10 @@ pub fn run() {
             commands::create_shortcut_in,
             commands::answer_ui_request,
             commands::ai_clients,
+            commands::console_names,
+            commands::get_custom_commands,
+            commands::set_custom_commands,
+            commands::run_console_command,
             commands::ai_connect,
             commands::ai_disconnect,
             commands::ai_restart_client,
@@ -294,7 +300,7 @@ pub fn run() {
                 }
                 // Closing the app ends the undo window: everything held goes to the Recycle Bin now.
                 if let Ok(root) = app.state::<Storage>().root() {
-                    for failure in services::held_trash::flush(&root, None, platform::recycle::send_to_recycle_bin) {
+                    for failure in services::held_trash::flush(&root, None, platform::recycle::send_many_to_recycle_bin) {
                         eprintln!("Could not send a held deletion to the Recycle Bin: {failure}");
                     }
                 }

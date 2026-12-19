@@ -99,7 +99,8 @@ pub async fn save_dictionary(app: AppHandle, folder: Vec<String>, text: String) 
 
 // The AI client may work for minutes, so no storage lock is held meanwhile; the editor saves the answer as it saves typing.
 #[tauri::command]
-pub async fn build_dictionary_ai(app: AppHandle, folder: Vec<String>, text: String) -> R<String> {
+pub async fn build_dictionary_ai(app: AppHandle, folder: Vec<String>, text: String) -> R<Option<String>> {
+    let job = dictionary_ai::Job::begin(&folder)?;
     let work = dictionary_ai::work_dir(&folder, super::downloads::below_downloads(&folder).is_some());
     let (dir, title) = match super::downloads::below_downloads(&folder) {
         Some(sub) => (crate::services::downloads::path_of(&super::downloads::base(&app)?, sub)?, "Downloads".to_string()),
@@ -108,7 +109,13 @@ pub async fn build_dictionary_ai(app: AppHandle, folder: Vec<String>, text: Stri
             (run_unlocked(app, move |_, root| dictionary_ai::review_dir(root, &at)).await?, folder.last().cloned().unwrap_or_else(|| "the storage".to_string()))
         }
     };
-    let result = off_thread(move || dictionary_ai::build(&dir, &work, &title, &text)).await?;
+    let result = off_thread(move || dictionary_ai::build(&dir, &work, &title, &text, &|| job.cancelled())).await?;
     log_failure(&result);
     result
+}
+
+// Stops the build running for this folder; it answers `None` and leaves the dictionary as it was.
+#[tauri::command]
+pub fn cancel_dictionary_build(folder: Vec<String>) -> bool {
+    dictionary_ai::cancel(&folder)
 }

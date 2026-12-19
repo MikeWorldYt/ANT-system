@@ -1,10 +1,13 @@
 // Builds a folder's dictionary with the connected AI client from the names of the files waiting in its review folder, for the editor window and the MCP.
 mod agent;
+mod cancel;
 mod runner;
 mod scan;
 
 use std::fs;
 use std::path::{Path, PathBuf};
+
+pub use cancel::{cancel, Job};
 
 use crate::domain::error::{FmError, R};
 use crate::infra::fs_safe::{dir_entries, io_err, resolve, write_atomic};
@@ -78,8 +81,8 @@ fn checked(raw: &str) -> R<String> {
     Ok(format!("{text}\n"))
 }
 
-// Blocks for as long as the AI client works, up to its timeout; callers run it off the UI thread and without the storage lock.
-pub fn build(dir: &Path, work: &Path, title: &str, current: &str) -> R<String> {
+// Blocks for as long as the AI client works, up to its timeout; callers run it off the UI thread and without the storage lock. `None` means `cancelled` turned true and the client was stopped.
+pub fn build(dir: &Path, work: &Path, title: &str, current: &str, cancelled: &dyn Fn() -> bool) -> R<Option<String>> {
     let (client, cli) = runner::choose()?;
     let names = file_names(dir)?;
     if names.len() < 2 {
@@ -93,5 +96,8 @@ pub fn build(dir: &Path, work: &Path, title: &str, current: &str) -> R<String> {
     fs::create_dir_all(work).map_err(|e| io_err("create the dictionary build folder", work, &e))?;
     let path = work.join(SCAN_FILE);
     write_atomic(&path, listing.as_bytes())?;
-    checked(&agent::ask(client, &cli, work, agent::prompt(title, current, &listing, &path))?)
+    match agent::ask(client, &cli, work, agent::prompt(title, current, &listing, &path), cancelled)? {
+        Some(raw) => checked(&raw).map(Some),
+        None => Ok(None),
+    }
 }

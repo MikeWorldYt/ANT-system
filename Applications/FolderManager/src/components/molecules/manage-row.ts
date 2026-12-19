@@ -25,8 +25,7 @@ export function managedNodes(): TreeNode[] | null {
 // Records what the list was built from, so a render with the same choices and selection keeps the rows in place.
 export const manageSnapshot = (): ManageSnapshot | null => (state.managing === null ? null : { choices: state.hiddenChoices, selected: state.selectedKey });
 
-export const sameManage = (built: ManageSnapshot | null): boolean =>
-  built !== null && manageSnapshot() !== null && built.choices === state.hiddenChoices && built.selected === state.selectedKey;
+export const sameManage = (built: ManageSnapshot | null): boolean => built !== null && manageSnapshot() !== null && built.choices === state.hiddenChoices && built.selected === state.selectedKey;
 
 // A row of the managed folder gets its checkbox; toggling it updates that row only.
 export function manageBox(n: TreeNode, row: HTMLElement): HTMLElement[] {

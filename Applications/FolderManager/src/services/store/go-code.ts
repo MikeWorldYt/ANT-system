@@ -19,6 +19,9 @@ const WORK = /^([A-Za-z]+)\.(\d+)_/;
 
 export const isCommand = (text: string): boolean => /^\s*>/.test(text);
 
+// What follows the `>`, trimmed: a command name, or `go <code>`.
+export const commandWordOf = (text: string): string => text.replace(/^\s*>\s*/, "").trim();
+
 // The code after `go`, "" when there is none yet, null when the text is not a go command.
 export function goCodeOf(text: string): string | null {
   const match = COMMAND.exec(text);

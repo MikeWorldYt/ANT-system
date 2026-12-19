@@ -7,9 +7,7 @@ let landing = false;
 
 export function trackFieldFocus(focusActiveView: () => void): void {
   focusView = focusActiveView;
-  document.addEventListener("focusin", (ev) => {
-    lastField = isField(ev.target) && ev.target instanceof HTMLElement ? ev.target : null;
-  });
+  document.addEventListener("focusin", (ev) => { lastField = isField(ev.target) && ev.target instanceof HTMLElement ? ev.target : null; });
 }
 
 // Focus fell to the page itself, as after a click on a view's empty background or the removal of the focused control.

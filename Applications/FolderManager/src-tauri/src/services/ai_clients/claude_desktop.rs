@@ -2,13 +2,14 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 
-use super::shared::{io_err, read_text, same_exe, write_checked};
+use super::shared::{add_server, read_json, remove_server, same_exe};
 use super::{exe_path, internal, server_entry, AiClient, SERVER_NAME};
-use crate::domain::error::{FmError, R};
+use crate::domain::error::R;
 
 const FILE: &str = "claude_desktop_config.json";
+const LAYOUT: (&str, &str) = ("mcpServers", "valid");
 
 fn first_dir(parent: &Path, prefix: &str, sub: &[&str]) -> Option<PathBuf> {
     fs::read_dir(parent).ok()?.flatten().filter(|e| e.file_name().to_string_lossy().starts_with(prefix)).map(|e| sub.iter().fold(e.path(), |p, s| p.join(s))).find(|p| p.is_dir())
@@ -26,49 +27,16 @@ fn current_dir() -> Option<PathBuf> {
     config_dir(local.as_deref(), roaming.as_deref()).filter(|d| d.is_dir())
 }
 
-// Returns the text it parsed too, so a write can tell whether Claude Desktop changed the file meanwhile.
-fn read_config(file: &Path) -> R<(Map<String, Value>, Option<String>)> {
-    let text = read_text(file)?;
-    let Some(body) = text.as_deref().filter(|t| !t.trim().is_empty()) else { return Ok((Map::new(), text)) };
-    match serde_json::from_str::<Value>(body) {
-        Ok(Value::Object(map)) => Ok((map, text)),
-        Ok(_) => Err(internal(format!("{} is not a JSON object; it was left untouched", file.display()))),
-        Err(e) => Err(internal(format!("{} is not valid JSON ({e}); it was left untouched", file.display()))),
-    }
-}
-
-pub(super) fn write_config(file: &Path, read: Option<&str>, config: &Map<String, Value>) -> R<()> {
-    write_checked(file, read, &serde_json::to_string_pretty(config).map_err(|e| internal(e.to_string()))?)
-}
-
-fn not_object(file: &Path) -> FmError {
-    internal(format!("\"mcpServers\" in {} is not an object; it was left untouched", file.display()))
-}
-
 pub(crate) fn connect_in(dir: &Path, exe: &str) -> R<()> {
-    let file = dir.join(FILE);
-    let (mut config, read) = read_config(&file)?;
-    let Value::Object(servers) = config.entry("mcpServers").or_insert_with(|| Value::Object(Map::new())) else {
-        return Err(not_object(&file));
-    };
-    servers.insert(SERVER_NAME.into(), server_entry(exe));
-    fs::create_dir_all(dir).map_err(|e| io_err("create", dir, e))?;
-    write_config(&file, read.as_deref(), &config)
+    add_server(dir, &dir.join(FILE), LAYOUT, server_entry(exe))
 }
 
 pub(crate) fn disconnect_in(dir: &Path) -> R<()> {
-    let file = dir.join(FILE);
-    let (mut config, read) = read_config(&file)?;
-    let removed = match config.get_mut("mcpServers") {
-        None => false,
-        Some(Value::Object(servers)) => servers.remove(SERVER_NAME).is_some(),
-        Some(_) => return Err(not_object(&file)),
-    };
-    if removed { write_config(&file, read.as_deref(), &config) } else { Ok(()) }
+    remove_server(&dir.join(FILE), LAYOUT)
 }
 
 pub(crate) fn is_connected_in(dir: &Path, exe: &str) -> R<bool> {
-    let (config, _) = read_config(&dir.join(FILE))?;
+    let (config, _) = read_json(&dir.join(FILE), LAYOUT.1)?;
     let command = config.get("mcpServers").and_then(|s| s.get(SERVER_NAME)).and_then(|e| e.get("command")).and_then(Value::as_str);
     Ok(command.is_some_and(|c| same_exe(c, exe)))
 }

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 const UPPER_LAYERS: [&str; 5] = ["crate::app", "crate::commands", "crate::infra", "crate::platform", "crate::services"];
 
-fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
+pub(crate) fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     let entries = fs::read_dir(dir).unwrap_or_else(|e| panic!("Could not list {}: {e}", dir.display()));
     for entry in entries {
         let path = entry.unwrap_or_else(|e| panic!("Could not list {}: {e}", dir.display())).path();

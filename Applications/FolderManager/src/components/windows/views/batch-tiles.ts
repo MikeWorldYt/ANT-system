@@ -43,9 +43,7 @@ function tile(row: BatchRow, folder: string[], detail: "none" | "kind" | "column
   // Explorer's slow double click: a click on the name of the only selected tile, held apart from a double click, renames it.
   let wasOnly = false;
   let slow: number | undefined;
-  item.addEventListener("pointerdown", () => {
-    wasOnly = state.selectedKeys.length === 1 && state.selectedKeys[0] === key;
-  });
+  item.addEventListener("pointerdown", () => { wasOnly = state.selectedKeys.length === 1 && state.selectedKeys[0] === key; });
   item.addEventListener("dblclick", () => window.clearTimeout(slow));
   item.addEventListener("click", (ev) => {
     window.clearTimeout(slow);

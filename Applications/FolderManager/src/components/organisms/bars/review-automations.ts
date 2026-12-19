@@ -8,7 +8,7 @@ import { confirmRun } from "../dialogs/action-dialog/run-warning";
 import { AUTOMATIONS, autoKinds, batch, closeBatch, labelsOf, openBatchFrom, replanBatch, runBatch, savePicks, setAuto } from "../../../hooks/automations/batch";
 import { isDownloads, reviewScope, type ReviewScope } from "../../../hooks/automations/scope/review-scope";
 import { iconButton } from "../../atoms/icon-button";
-import { buildDictionaryAi, openDictionaryWindow, readDictionary, saveDictionary } from "../../../services/ipc/api";
+import { buildDictionaryAi, cancelDictionaryBuild, openDictionaryWindow, readDictionary, saveDictionary } from "../../../services/ipc/api";
 import { reportError, setStatus } from "./status-line";
 import { readPref, savePref } from "../../../services/store/prefs";
 import { state } from "../../../services/store/state";
@@ -48,9 +48,7 @@ export function createReviewAutomations(): { element: HTMLElement; render(): voi
   const autoState = el("strong", { class: "automation-auto-state" }, "Auto:");
   const autoList = el("ul", { class: "automation-auto-list" });
   const stop = textButton("Stop", "side-action automation-auto-stop", () => void switchAuto([]));
-  const editAuto = textButton("Edit", "side-action", () => {
-    if (scope?.review) void openBatchFrom(scope);
-  });
+  const editAuto = textButton("Edit", "side-action", () => { if (scope?.review) void openBatchFrom(scope); });
   const autoBox = el("div", { class: "automation-auto", role: "group", "aria-label": "Automatic run" }, autoState, autoList, el("div", { class: "automation-auto-actions" }, stop, editAuto));
 
 
@@ -92,21 +90,33 @@ export function createReviewAutomations(): { element: HTMLElement; render(): voi
     const folder = dictFolder();
     if (folder) openDictionaryWindow(folder).catch((e: unknown) => reportError("error", e, "Dictionary window"));
   });
-  // The same build as the editor's sparkles button, saved straight away since no editor is open to review it.
+  // The same build as the editor's sparkles button, saved straight away since no editor is open to review it; while it runs, the button cancels it.
   const build = iconButton("Build dictionary with AI", "sparkles", () => void buildHere());
   build.classList.add("automation-build");
   async function buildHere(): Promise<void> {
     const folder = dictFolder();
-    if (!folder || build.getAttribute("aria-busy") === "true") return;
+    if (!folder) return;
+    if (build.getAttribute("aria-busy") === "true") {
+      build.setAttribute("aria-label", "Cancelling…");
+      cancelDictionaryBuild(folder).catch((e: unknown) => reportError("error", e, "Dictionary build"));
+      return;
+    }
     build.setAttribute("aria-busy", "true");
-    setStatus("info", "Building the dictionary with AI…");
+    for (const attr of ["aria-label", "title"]) build.setAttribute(attr, "Cancel the dictionary build");
+    setStatus("info", "Building the dictionary with AI, this can take a few minutes. Click the button again to cancel.");
     try {
-      await saveDictionary(folder, await buildDictionaryAi(folder, await readDictionary(folder)));
-      setStatus("info", "Dictionary built with AI");
+      const built = await buildDictionaryAi(folder, await readDictionary(folder));
+      if (built === null) {
+        setStatus("info", "Dictionary build cancelled, nothing was changed");
+      } else {
+        await saveDictionary(folder, built);
+        setStatus("info", "Dictionary built with AI");
+      }
     } catch (e) {
       reportError("error", e, "Dictionary build");
     } finally {
       build.removeAttribute("aria-busy");
+      for (const attr of ["aria-label", "title"]) build.setAttribute(attr, "Build dictionary with AI");
     }
   }
   // The picks and the run buttons sit in one bordered box, so it reads which automations a run applies.

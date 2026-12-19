@@ -3,7 +3,6 @@ export type TypeBase = "NODE" | "WKB" | "OUT" | "REV" | "RES" | "TPL" | "CFG" | 
 export type EditableType = "NODE" | "WKB";
 export type NewKind = "node" | "worknode";
 export type WkbStatus = "in-progress" | "for-review" | "hold" | "done";
-export type MoveDirection = "up" | "down";
 export type BoardColumn = "backlog" | "todo" | "progress" | "done";
 
 export interface NodeType {
@@ -357,6 +356,13 @@ export function isFmError(e: unknown): e is FmError {
 }
 
 export type AiClientId = "claudeDesktop" | "claudeCode" | "codex" | "opencode";
+
+export interface CustomCommand {
+  name: string;
+  command: string;
+  ownWindow: boolean;
+  shell: boolean;
+}
 
 export interface AiClient {
   id: AiClientId;

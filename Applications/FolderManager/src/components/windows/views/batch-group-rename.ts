@@ -53,9 +53,7 @@ export function groupEditor(scope: HTMLElement): GroupEditor {
       finish(ev.key === "Enter");
       focusToggle(group.key);
     });
-    input.addEventListener("blur", () => {
-      if (!moving) finish(true);
-    });
+    input.addEventListener("blur", () => { if (!moving) finish(true); });
     input.addEventListener("contextmenu", (ev) => ev.stopPropagation());
     keepClicks(input);
     edit = { group, input, finish };

@@ -51,9 +51,7 @@ export function createFilterHelp(onPick: (key: string, value: string) => void, s
     const within = scope();
     for (const key of SAMPLED_KEYS) {
       sampled(key, key === "in" ? within : undefined)
-        .then((values) => {
-          if (mine === latest && values.length > 0) fill(key, values);
-        })
+        .then((values) => { if (mine === latest && values.length > 0) fill(key, values); })
         .catch((e: unknown) => console.warn("Filter examples lookup failed", e));
     }
   }

@@ -2,7 +2,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::shared::{home_dir, io_err, on_path, read_text, same_exe, write_checked};
+use super::shared::{home_dir, on_path, read_text, same_exe, write_checked};
 use super::{exe_path, internal, AiClient, SERVER_NAME};
 use crate::domain::error::{FmError, R};
 
@@ -138,7 +138,7 @@ fn apply(dir: &Path, edit: impl FnOnce(&str) -> Result<String, &'static str>) ->
     let read = read_text(&file)?;
     let next = edit(read.as_deref().unwrap_or("")).map_err(|reason| refused(&file, reason))?;
     if read.as_deref().unwrap_or("") == next { return Ok(()); }
-    fs::create_dir_all(dir).map_err(|e| io_err("create", dir, e))?;
+    fs::create_dir_all(dir).map_err(|e| crate::infra::fs_safe::io_err("create", dir, &e))?;
     write_checked(&file, read.as_deref(), &next)
 }
 

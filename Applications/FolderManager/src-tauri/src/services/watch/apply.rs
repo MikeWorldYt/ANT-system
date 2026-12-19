@@ -38,8 +38,7 @@ pub(super) fn apply(root: &Path, changed: &[PathBuf], rescan: Option<&str>) -> R
         return Ok(report);
     }
     // The unlocked pass keeps a batch that changes nothing from taking the lock or writing ant.db.
-    let base = tree_store::load(root)?;
-    let mut data = base.clone();
+    let (mut data, mark) = tree_store::load_marked(root)?;
     let (dirty, mut touched) = sync(root, &mut data, &rels, report.full)?;
     report.full = touched.is_none();
     if !dirty {
@@ -50,9 +49,8 @@ pub(super) fn apply(root: &Path, changed: &[PathBuf], rescan: Option<&str>) -> R
     if let Some(report) = skip_without_db(root, changed.len()) {
         return Ok(report);
     }
-    let fresh = tree_store::load(root)?;
     // An untouched db means the unlocked pass already holds the synced tree, so the disk walk is not repeated.
-    if fresh != base {
+    if let Some(fresh) = tree_store::reload_changed(root, &mark)? {
         data = fresh;
         touched = sync(root, &mut data, &rels, report.full)?.1;
     }

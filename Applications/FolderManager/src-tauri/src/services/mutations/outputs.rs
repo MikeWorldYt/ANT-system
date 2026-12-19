@@ -8,11 +8,11 @@ use super::file_drop::copy_tree;
 use super::{child_rel, editable_target, finish, scope, guard_frozen, load_synced_at, locate, parent_of, Mutation};
 use crate::domain::config::is_hidden_dir;
 use crate::domain::names::title_of;
-use crate::infra::scan::list_subdirs;
+use crate::infra::scan::visible_folders;
 use crate::platform::shortcuts::create_shortcuts;
 use crate::domain::tree_types::type_base;
 use crate::domain::error::{FmError, R};
-use crate::infra::fs_safe::{dir_entries, io_err, join_rel, resolve, validate_component, Journal, StorageLock};
+use crate::infra::fs_safe::{dir_entries, io_err, join_rel, recheck_links, resolve, validate_component, Journal, StorageLock};
 use crate::infra::storage::info::{field_of, read_info, write_info};
 use crate::services::tree::tree_store::{self, delete_key, get_type};
 
@@ -54,11 +54,13 @@ pub fn deliver(root: &Path, rel: &[String], date: &str, all: bool) -> R<Mutation
     let sources = if all { children_of(&target.abs)? } else { output_sources(rel, &target.abs)? };
     let title = title_of(rel.last().map_or("", String::as_str));
     let (dest, name) = free_name(&outcomes, &format!("({date})_{title}"));
+    recheck_links(root, &dest)?;
     fs::create_dir(&dest).map_err(|e| io_err("create outcome", &dest, &e))?;
     let mut journal = Journal::new();
     for src in &sources {
-        let Some(file) = src.file_name() else { continue };
-        if let Err(error) = journal.rename(src, &dest.join(file)) {
+        let (Some(file), Some(from)) = (src.file_name(), src.parent()) else { continue };
+        let moved = recheck_links(root, from).and_then(|()| recheck_links(root, &dest)).and_then(|()| journal.rename(src, &dest.join(file)));
+        if let Err(error) = moved {
             return Err(journal.abort("deliver output", error));
         }
         if src.parent() == Some(target.abs.as_path()) {
@@ -100,6 +102,7 @@ pub fn restore(root: &Path, rel: &[String]) -> R<Mutation> {
                 warnings.push(format!("{} already exists, the delivered copy was not restored", name.to_string_lossy()));
                 continue;
             }
+            recheck_links(root, &dir)?;
             if file.is_dir() {
                 copy_tree(&file, &to).map_err(|message| FmError::Internal { message })?;
             } else {
@@ -107,6 +110,7 @@ pub fn restore(root: &Path, rel: &[String]) -> R<Mutation> {
             }
         }
         let link_path = dir.join(&link);
+        recheck_links(root, &dir)?;
         fs::remove_file(&link_path).map_err(|e| io_err("remove link", &link_path, &e))?;
     }
     tree_store::sync_branch(root, &mut data, rel)?;
@@ -185,7 +189,7 @@ fn link_dir(rel: &[String], worknode: &Path, all: bool) -> PathBuf {
 fn outcomes_beside(root: &Path, data: &serde_yaml::Mapping, rel: &[String]) -> R<PathBuf> {
     let parent = parent_of(rel);
     let parent_abs = join_rel(root, parent);
-    for name in list_subdirs(&parent_abs)? {
+    for name in visible_folders(&parent_abs)? {
         let sibling = child_rel(parent, &name);
         if type_base(&get_type(data, &sibling)) == "OUT" {
             return Ok(parent_abs.join(name));
@@ -207,8 +211,7 @@ fn free_name(outcomes: &Path, base: &str) -> (PathBuf, String) {
 
 // The app's own folders stay with the folder they describe: `.ant` holds its status, owner and lasting id.
 fn children_of(dir: &Path) -> R<Vec<PathBuf>> {
-    let entries = fs::read_dir(dir).map_err(|e| io_err("list folder", dir, &e))?;
-    let paths = entries.map(|e| e.map(|e| e.path()).map_err(|e| io_err("list folder", dir, &e))).collect::<R<Vec<PathBuf>>>()?;
+    let paths = dir_entries(dir, "list folder")?.map(|e| e.map(|e| e.path())).collect::<R<Vec<PathBuf>>>()?;
     Ok(paths.into_iter().filter(|p| !p.file_name().is_some_and(|n| is_hidden_dir(&n.to_string_lossy()))).collect())
 }
 

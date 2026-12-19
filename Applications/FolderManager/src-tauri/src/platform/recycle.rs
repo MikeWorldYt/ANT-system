@@ -1,13 +1,18 @@
 // The Recycle Bin the delete commands pass to the mutations: the Windows shell's, or the desktop trash elsewhere.
 #[cfg(not(windows))]
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[cfg(windows)]
-pub(crate) use crate::platform::windows::recycle::send_to_recycle_bin;
+pub(crate) use crate::platform::windows::recycle::{send_many_to_recycle_bin, send_to_recycle_bin};
 
 #[cfg(not(windows))]
 pub(crate) fn send_to_recycle_bin(path: &Path) -> Result<(), String> {
     super::unix_trash::send(path)
+}
+
+#[cfg(not(windows))]
+pub(crate) fn send_many_to_recycle_bin(paths: &[PathBuf]) -> Vec<Result<(), String>> {
+    paths.iter().map(|p| send_to_recycle_bin(p)).collect()
 }
 
 #[cfg(test)]
@@ -19,16 +24,15 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    #[ignore = "starts PowerShell"]
     fn recycle_reports_a_missing_folder_as_an_error() {
         let dir = work("recycle-missing");
         let err = send_to_recycle_bin(&dir.path().join("does-not-exist")).unwrap_err();
-        assert!(err.contains("PowerShell failed") && err.contains("does-not-exist"), "{err}");
+        assert!(err.contains("missing") && err.contains("does-not-exist"), "{err}");
     }
 
     #[cfg(windows)]
     #[test]
-    #[ignore = "sends a temp file to the real Recycle Bin through PowerShell"]
+    #[ignore = "sends a temp file to the real Recycle Bin"]
     fn delete_sends_the_file_to_the_recycle_bin() {
         let dir = work("delete-real-file");
         let file = dir.path().join("100.WORK/loose.txt");
@@ -40,7 +44,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    #[ignore = "sends a temp folder to the real Recycle Bin through PowerShell"]
+    #[ignore = "sends a temp folder to the real Recycle Bin"]
     fn delete_sends_the_folder_to_the_recycle_bin() {
         let dir = work("delete-real");
         let m = delete_node(dir.path(), &rel(&["100.WORK", "02.B"]), false, false, send_to_recycle_bin).unwrap();
@@ -50,7 +54,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    #[ignore = "sends a temp file to the real Recycle Bin through PowerShell"]
+    #[ignore = "sends a temp file to the real Recycle Bin"]
     fn a_canonical_path_reaches_the_recycle_bin() {
         let dir = work("recycle-canonical");
         let file = dir.path().join("100.WORK/loose.txt");

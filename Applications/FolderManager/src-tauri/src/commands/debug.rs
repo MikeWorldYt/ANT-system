@@ -1,7 +1,7 @@
 // Commands of the Advanced settings page: the debug log, its folder and the webview devtools.
 use tauri::{AppHandle, Manager};
 
-use super::open::launcher;
+use super::open::{launcher, start};
 use super::{locked, off_thread, run_locked};
 use crate::app::storage_session::Storage;
 use crate::services::debug_log::{self, sysinfo};
@@ -34,10 +34,7 @@ pub async fn open_logs_folder(app: AppHandle) -> R<()> {
         let dir = debug_log::logs_dir();
         std::fs::create_dir_all(&dir)
             .map_err(|e| FmError::Internal { message: format!("Could not create {}: {e}", dir.display()) })?;
-        launcher(&dir)
-            .spawn()
-            .map(|_| ())
-            .map_err(|e| FmError::Internal { message: format!("Could not open the folder: {e}") })
+        start(&mut launcher(&dir), "open the folder")
     })
     .await
 }

@@ -19,7 +19,7 @@ dialog.picker-dialog form { padding: 0; }
 .picker-row-path { display: block; overflow: hidden; direction: rtl; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .picker-tag { flex: none; padding: 1px 8px; border-radius: var(--radius-full); background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); font-size: var(--fs-caption); font-weight: 600; }
 .picker-tag-warn { background: color-mix(in srgb, var(--delete-hover) 18%, transparent); color: var(--delete-hover); }
-.picker-more { flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin-right: 6px; padding: 0; background: none; border: none; color: var(--muted); cursor: pointer; border-radius: var(--radius-sm); font-size: 14pt; line-height: 1; }
+.picker-more { flex: none; display: grid; place-items: center; width: var(--ctl-sm); height: var(--ctl-sm); margin-right: 6px; padding: 0; background: none; border: none; color: var(--muted); cursor: pointer; border-radius: var(--radius-sm); font-size: var(--icon-lg); line-height: 1; }
 .picker-more:hover, .picker-more:focus-visible, .picker-more[aria-expanded="true"] { color: var(--title); background: var(--state-press); }
 .picker-more:focus-visible { outline: 2px solid var(--button); outline-offset: 1px; }
 .picker-empty { color: var(--muted); padding: 8px 10px; font-size: var(--fs-label); }

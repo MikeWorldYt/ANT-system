@@ -6,7 +6,7 @@ use crate::domain::names::{is_movable_node, numeric_id};
 use crate::domain::tree_types::type_base;
 use crate::services::tree::tree_store::is_locked_type;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NodeActions {
     pub rename: bool,
@@ -29,46 +29,12 @@ pub struct NodeActions {
 
 // Files carry no tree entry, so only what acts on the disk applies.
 pub(super) fn file_actions() -> NodeActions {
-    NodeActions {
-        rename: true,
-        change_type: false,
-        add_next: false,
-        add_child: false,
-        add_folder: false,
-        move_up: false,
-        move_down: false,
-        delete: true,
-        copy_path: true,
-        open: true,
-        favorite: false,
-        important: false,
-        edit_details: false,
-        edit_flags: false,
-        hide_link: false,
-        hide: false,
-    }
+    NodeActions { rename: true, delete: true, copy_path: true, open: true, ..Default::default() }
 }
 
 // A review link only opens its owner folder; files reach the owner through the drop target instead.
 pub(super) fn link_actions() -> NodeActions {
-    NodeActions {
-        rename: false,
-        change_type: false,
-        add_next: false,
-        add_child: false,
-        add_folder: false,
-        move_up: false,
-        move_down: false,
-        delete: false,
-        copy_path: true,
-        open: true,
-        favorite: true,
-        important: false,
-        edit_details: false,
-        edit_flags: false,
-        hide_link: true,
-        hide: false,
-    }
+    NodeActions { copy_path: true, open: true, favorite: true, hide_link: true, ..Default::default() }
 }
 
 // The only place that decides what a node allows; move flags are filled in by `mark_moves`.

@@ -33,9 +33,7 @@ function kindOf(n: TreeNode | undefined): Kind | null {
 // Starts muted unless the user turned the sound on in the last minutes; turning it on or off sets that window.
 function withSound(media: HTMLMediaElement): void {
   media.muted = Date.now() > soundUntil;
-  media.addEventListener("volumechange", () => {
-    soundUntil = media.muted ? 0 : Date.now() + SOUND_MS;
-  });
+  media.addEventListener("volumechange", () => { soundUntil = media.muted ? 0 : Date.now() + SOUND_MS; });
 }
 
 export function createPreviewPanel(): PreviewPanel {

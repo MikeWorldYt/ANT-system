@@ -7,13 +7,15 @@ import { textButton } from "../atoms/button";
 import { textInput } from "../atoms/text-input";
 import { describeError, itemProperties, itemTotals, outcomeDefaults, setNodeHidden, supportNodes } from "../../services/ipc/api";
 import { hideScopeDialog } from "../organisms/dialogs/info-dialog/hide-scope-dialog";
-import { onItemTotals } from "../../services/ipc/events";
+import { onStatus } from "../organisms/bars/status-line";
+import { createTitleBar } from "../organisms/bars/title-bar";
+import { followAppearance } from "../../hooks/appearance";
+import { onItemTotals, onNodeSaved } from "../../services/ipc/events";
 import { customise } from "./properties-customise";
 import type { Customise } from "./properties-customise";
-import { count, formatBytes, formatStamp } from "./properties-format";
 import { tabs } from "./properties-tabs";
 import { findNode, worknodeGroup } from "./properties-details";
-import { openWindow, playReveal, revealItems, valuesOf, visibleValues } from "./properties-intro";
+import { fitToTextSize, openWindow, playReveal, revealItems, valuesOf, visibleValues } from "./properties-intro";
 import type { WorknodeEdit } from "./properties-details";
 import { antTypeName } from "../../services/store/node-info";
 import { inSystem } from "../../services/ipc/types";
@@ -37,6 +39,11 @@ const flag = (label: string): [HTMLElement, HTMLInputElement] => {
 export async function mountPropertiesWindow(target: PropertiesTarget): Promise<void> {
   const app = document.querySelector<HTMLDivElement>("#app");
   if (!app) throw new Error("Missing #app mount point");
+  // The look comes first, so the title bar is never seen in the default theme.
+  const lookFailure = await followAppearance(fitToTextSize).then(
+    () => "",
+    (e: unknown) => `Could not read the appearance settings: ${describeError(e)}`,
+  );
   const name = textInput({ class: "prop-name", readonly: "", "aria-label": "Name" });
   const [kindRow, kind] = field("Type:");
   const [levelRow, level] = field("Level:");
@@ -55,7 +62,11 @@ export async function mountPropertiesWindow(target: PropertiesTarget): Promise<v
   const [hiddenLabel, hidden] = flag("Hidden");
   const worknode = el("div", { class: "prop-worknode" });
   const sizes = el("dl", { class: "prop-group" }, sizeRow, diskRow, containsRow);
-  const error = el("p", { class: "prop-error", role: "alert" });
+  const error = el("p", { class: "prop-error", role: "alert" }, lookFailure);
+  // This window has no status line, so failures of the shared title bar and window effect show here.
+  onStatus((_level, text) => {
+    error.textContent = text;
+  });
   const close = (): void => {
     getCurrentWindow().close().catch((e: unknown) => {
       error.textContent = `Could not close the window: ${describeError(e)}`;
@@ -120,7 +131,7 @@ export async function mountPropertiesWindow(target: PropertiesTarget): Promise<v
   );
   const pages = tabs("Properties");
   const main = el("main", { class: "prop-window prop-pending" }, pages.list, general, error, el("footer", { class: "prop-actions" }, ok, cancel, apply));
-  app.replaceChildren(main);
+  app.replaceChildren(...createTitleBar(false), main);
   pages.add("General", general);
   const grown = openWindow().catch((e: unknown) => {
     error.textContent = `Could not open the window: ${describeError(e)}`;
@@ -159,6 +170,22 @@ export async function mountPropertiesWindow(target: PropertiesTarget): Promise<v
     if (!details) return;
     worknode.replaceChildren(details.element);
     revealItems(valuesOf(details.element), shown);
+  };
+
+  // A save in the main window reaches this copy of the node, unless an edit is open here.
+  const followSaves = (): void => {
+    onNodeSaved((relParts) => {
+      if (relParts.join("/") !== target.relParts.join("/") || busy || details?.editing()) return;
+      void read("storage type", () => findNode(target.relParts)).then((fresh) => {
+        if (!fresh || busy || details?.editing()) return;
+        antNode = fresh;
+        details = worknodeGroup(fresh, sync);
+        worknode.replaceChildren(...(details ? [details.element] : []));
+        sync();
+      });
+    }).catch((e: unknown) => {
+      error.textContent = `Could not follow changes from the main window: ${describeError(e)}`;
+    });
   };
 
   let shown = 0;
@@ -205,7 +232,10 @@ export async function mountPropertiesWindow(target: PropertiesTarget): Promise<v
   revealItems([readOnlyLabel], shown + 2);
   revealItems([hiddenLabel], shown + 5);
   void grown.then(() => playReveal(main));
-  if (facts.folder && !inSystem(target.relParts)) attachWorknode();
+  if (facts.folder && !inSystem(target.relParts)) {
+    attachWorknode();
+    followSaves();
+  }
   if (facts.folder) void attachCustomise();
   if (!facts.folder) return;
   sizes.setAttribute("aria-busy", "true");
@@ -227,4 +257,27 @@ export async function mountPropertiesWindow(target: PropertiesTarget): Promise<v
     stop?.();
     sizes.removeAttribute("aria-busy");
   }
+}
+
+const UNITS = ["KB", "MB", "GB", "TB"];
+
+const count = (n: number): string => n.toLocaleString("en-US");
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${count(bytes)} bytes`;
+  let unit = -1;
+  let value = bytes;
+  while (value >= 1024 && unit < UNITS.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  const shown = value < 10 ? value.toFixed(2) : value < 100 ? value.toFixed(1) : value.toFixed(0);
+  return `${shown} ${UNITS[unit]} (${count(bytes)} bytes)`;
+}
+
+function formatStamp(ms: number | null): string {
+  if (ms === null) return "Unavailable";
+  const at = new Date(ms);
+  const day = at.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+  return `${day}, ${at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit" })}`;
 }

@@ -19,13 +19,13 @@ use crate::domain::model::Copied;
 use crate::domain::names::{is_system_root_name, is_worknode_name, name_parts};
 use crate::domain::tree_types::{flags_in, type_base, type_level, META_KEYS};
 use crate::infra::fs_safe::join_rel;
-use crate::infra::scan::list_subdirs;
+use crate::infra::scan::visible_folders;
 use crate::infra::storage::info::{field_of, read_info, NodeInfo};
 use crate::services::tree::depth;
 use crate::services::tree::review_links;
 use crate::services::tree::tree_store::{get_node, is_locked_type};
 use actions::{compute_actions, file_actions, link_actions, mark_moves};
-use entries::{is_untracked_review, level_entries, lists_folders, Entry};
+use entries::{is_untracked_review, level_entries, probe, Entry};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -35,7 +35,7 @@ pub struct NodeType {
     pub level: Option<u32>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TreeNode {
     pub name: String,
@@ -121,7 +121,7 @@ pub(crate) fn managed_children(root: &Path, data: &Mapping, parent: &[String]) -
     }
     let limit = depth::limit(root)?;
     let mut nodes = Vec::new();
-    for name in list_subdirs(&dir)?.into_iter().filter(|n| !META_KEYS.contains(&n.as_str()) && !is_hidden_dir(n)) {
+    for name in visible_folders(&dir)?.into_iter().filter(|n| !META_KEYS.contains(&n.as_str()) && !is_hidden_dir(n)) {
         let mut rel = parent.to_vec();
         rel.push(name.clone());
         let in_yaml = get_node(data, &rel).is_some();
@@ -137,7 +137,7 @@ pub fn fill_children(root: &Path, data: &Mapping, nodes: &mut [TreeNode]) -> R<(
 
 fn children_at(root: &Path, data: &Mapping, parent: &[String], limit: usize) -> R<Vec<TreeNode>> {
     let mut nodes = Vec::new();
-    for entry in level_entries(root, data, parent, limit)? {
+    for entry in level_entries(root, data, parent, limit, &|| false)?.unwrap_or_default() {
         nodes.push(node_of(root, data, parent, entry, limit)?);
     }
     mark_moves(&mut nodes);
@@ -164,9 +164,6 @@ fn fill_at(root: &Path, data: &Mapping, nodes: &mut [TreeNode], limit: usize) ->
     Ok(())
 }
 
-// Any of these inside a folder means it holds a git project.
-const GIT_MARKERS: [&str; 3] = [".git", ".github", ".gitignore"];
-
 // Every folder lists the files inside it, except the app's own reserved folders and what they hold.
 pub(crate) fn lists_files(rel: &[String]) -> bool {
     !rel.first().is_some_and(|top| is_reserved(std::slice::from_ref(top)))
@@ -182,30 +179,12 @@ fn file_node(root: &Path, parent: &[String], name: String, concealed: bool, stam
         abs_path: abs.to_string_lossy().into_owned(),
         rel_parts,
         depth: parent.len(),
-        ghost: false,
-        in_yaml: false,
-        node_type: None,
-        status: None,
-        status_raw: None,
-        locked: false,
-        reserved: false,
-        linked: false,
-        link_path: None,
-        flags: Vec::new(),
-        has_children: false,
-        has_folders: false,
-        is_git: false,
-        fixed_prefix: String::new(),
         editable_name: name.clone(),
-        favorite: false,
-        important: false,
-        hidden: false,
         concealed,
         file: true,
-        info: None,
-        children: None,
         actions: file_actions(),
         name,
+        ..Default::default()
     }
 }
 
@@ -243,8 +222,7 @@ fn make_node(root: &Path, data: &Mapping, parent: &[String], entry: Entry, limit
     let reserved = is_reserved(&rel_parts);
     // Every real folder opens, even when empty or past the depth limit, where its children are read from disk on demand.
     let has_children = !ghost && !linked;
-    let has_folders = has_children && lists_folders(&abs_path, data, &rel_parts, limit);
-    let is_git = !ghost && !linked && GIT_MARKERS.iter().any(|m| abs_path.join(m).exists());
+    let (has_folders, is_git) = if has_children { probe(&abs_path, data, &rel_parts, limit) } else { (false, false) };
 
     let info_broken = info.as_ref().is_some_and(|i| i.error.is_some());
 

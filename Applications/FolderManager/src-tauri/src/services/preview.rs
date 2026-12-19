@@ -1,4 +1,4 @@
-// File images for the file icons and the grid: the Windows shell on Windows, and plain image files elsewhere.
+// File images for the file icons and the grid: the Windows shell on Windows, and platform tools elsewhere.
 use std::path::Path;
 
 use crate::domain::error::R;
@@ -101,28 +101,18 @@ pub fn preview_image(path: &Path) -> R<Option<String>> {
     file_image(path, true)
 }
 
-// Images are read as they are; other types go to a platform tool, and the small icons stay generic.
+// The webview draws these straight from the file through fmmedia, so no copy of them crosses IPC; other types go to a platform tool, and the small icons stay generic.
 #[cfg(not(windows))]
 pub fn file_image(path: &Path, large: bool) -> R<Option<String>> {
-    if !large {
+    if !large || webview_draws(path) {
         return Ok(None);
     }
-    let Some(mime) = image_mime(path) else { return external::thumbnail(path) };
-    let bytes = std::fs::read(path).map_err(|e| crate::infra::fs_safe::io_err("read the image", path, &e))?;
-    Ok(Some(format!("data:{mime};base64,{}", base64(&bytes))))
+    external::thumbnail(path)
 }
 
-#[cfg(not(windows))]
-fn image_mime(path: &Path) -> Option<&'static str> {
-    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-    match ext.as_str() {
-        "png" => Some("image/png"),
-        "jpg" | "jpeg" | "jfif" => Some("image/jpeg"),
-        "gif" => Some("image/gif"),
-        "webp" => Some("image/webp"),
-        "bmp" => Some("image/bmp"),
-        _ => None,
-    }
+#[cfg(any(not(windows), test))]
+fn webview_draws(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| ["png", "jpg", "jpeg", "jfif", "gif", "webp", "bmp"].contains(&e.to_ascii_lowercase().as_str()))
 }
 
 // Pixels are RGBA, row by row, top to bottom; stored deflate blocks keep the encoder small.
@@ -218,6 +208,16 @@ mod tests {
         assert_eq!(base64(b"Ma"), "TWE=");
         assert_eq!(base64(b"M"), "TQ==");
         assert_eq!(base64(b""), "");
+    }
+
+    #[test]
+    fn pictures_the_webview_draws_get_no_backend_copy() {
+        for name in ["a.png", "a.JPG", "a.jpeg", "a.jfif", "a.gif", "a.webp", "a.bmp"] {
+            assert!(webview_draws(Path::new(name)), "{name}");
+        }
+        for name in ["a.pdf", "a.mp4", "a.svg", "png", "a."] {
+            assert!(!webview_draws(Path::new(name)), "{name}");
+        }
     }
 
     #[test]

@@ -2,14 +2,14 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::recycle::move_to_bin;
+use super::delete::move_to_bin;
 use super::{finish, scope, load_synced_at, locate, parent_of, Mutation};
 
 use crate::domain::config::is_hidden_dir;
 use crate::domain::error::{FmError, R};
 use crate::domain::names::is_worknode_name;
 use crate::domain::tree_types::type_base;
-use crate::infra::fs_safe::{io_err, rename_no_replace, resolve, validate_component, StorageLock};
+use crate::infra::fs_safe::{io_err, recheck_links, rename_no_replace, resolve, validate_component, StorageLock};
 use crate::services::tree::tree_node::lists_files;
 use crate::services::tree::tree_store::get_type;
 
@@ -42,6 +42,7 @@ pub fn rename_file(root: &Path, rel: &[String], new_name: &str) -> R<Mutation> {
         return Err(FmError::InvalidName { name: new_name.to_string(), reason: "reserved name".to_string() });
     }
     let to = from.with_file_name(new_name);
+    recheck_links(root, &from)?;
     rename_no_replace("rename file", &from, &to)?;
     let parent = parent_of(rel).to_vec();
     let (data, synced) = load_synced_at(root, &parent)?;
@@ -68,8 +69,10 @@ pub fn add_folder(root: &Path, parent: &[String], path: &[String]) -> R<Mutation
         return Err(FmError::GhostNotAllowed { op: "add a folder to".to_string() });
     }
     let in_worknode = (1..=parent.len()).any(|end| type_base(&get_type(&data, &parent[..end])) == "WKB" || is_worknode_name(&parent[end - 1]));
-    if !in_worknode {
-        return Err(FmError::InvalidPath { rel_parts: parent.to_vec(), reason: "plain folders go inside a worknode; add_node makes a node here".to_string() });
+    // Review, resource and recording folders hold loose material, so a folder made there is plain too.
+    let in_support = (1..=parent.len()).any(|end| matches!(type_base(&get_type(&data, &parent[..end])), "REV" | "SS" | "REC" | "RES"));
+    if !in_worknode && !in_support {
+        return Err(FmError::InvalidPath { rel_parts: parent.to_vec(), reason: "plain folders go inside a worknode or a support folder; add_node makes a node here".to_string() });
     }
     let dir = path.iter().fold(target.abs.clone(), |dir, part| dir.join(part));
     if dir.exists() {
@@ -86,6 +89,7 @@ pub fn delete_file(root: &Path, rel: &[String], recycle: impl FnOnce(&Path) -> R
     let abs = file_path(root, rel)?;
     let parent = parent_of(rel).to_vec();
     let (data, synced) = load_synced_at(root, &parent)?;
+    recheck_links(root, &abs)?;
     move_to_bin(&abs, recycle)?;
     Ok(finish(root, &data, false, None, Vec::new(), scope(&synced, vec![parent])))
 }

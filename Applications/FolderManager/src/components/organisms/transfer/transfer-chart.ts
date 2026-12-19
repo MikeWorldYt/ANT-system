@@ -1,8 +1,10 @@
 // The transfer graph: blue bars for the data moved each second, an accent line for the files finished each second.
 const SVG = "http://www.w3.org/2000/svg";
 export const SAMPLES = 60;
-const W = 600;
-const H = 120;
+const W = 400;
+const H = 72;
+// Room above the tallest bar for the legend drawn over the graph's top edge.
+const HEADROOM = 18;
 
 export interface Sample {
   bytes: number;
@@ -27,11 +29,11 @@ export function transferChart(): { element: SVGSVGElement; draw: (samples: Sampl
     const start = SAMPLES - samples.length;
     bars.replaceChildren(
       ...samples.map((s, i) => {
-        const h = Math.max(1, (s.bytes / peak) * (H - 8));
+        const h = Math.max(1, (s.bytes / peak) * (H - HEADROOM));
         return node("rect", { x: String((start + i) * step + 1), y: String(H - h), width: String(step - 2), height: String(h) });
       }),
     );
-    line.setAttribute("points", samples.map((s, i) => `${(start + i + 0.5) * step},${H - 2 - (s.files / filesPeak) * (H - 12)}`).join(" "));
+    line.setAttribute("points", samples.map((s, i) => `${(start + i + 0.5) * step},${H - 2 - (s.files / filesPeak) * (H - HEADROOM - 2)}`).join(" "));
   }
   return { element, draw };
 }

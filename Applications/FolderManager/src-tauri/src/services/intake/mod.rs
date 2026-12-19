@@ -15,7 +15,7 @@ use crate::domain::tree_types::{child_entries, flags_in};
 use crate::domain::config::{DATA_DIR, HIDDEN_FLAG, REVIEW_PREFIX};
 use crate::domain::names::support_kind;
 use crate::domain::error::R;
-use crate::infra::fs_safe::{io_err, resolve, Journal, StorageLock};
+use crate::infra::fs_safe::{dir_entries, io_err, recheck_links, resolve, Journal, StorageLock};
 use crate::services::index::{node_names, review_folders};
 use crate::infra::naming::free_name;
 use crate::services::mutations::child_rel;
@@ -65,11 +65,11 @@ pub fn run(root: &Path) -> R<IntakeReport> {
     let _lock = StorageLock::acquire(root)?;
     let (data, _) = load_synced(root)?;
     let mut report = IntakeReport::default();
-    walk(root, &data, &[], &mut report)?;
+    walk(root, root, &data, &[], &mut report)?;
     Ok(report)
 }
 
-fn walk(dir: &Path, node: &Mapping, rel: &[String], report: &mut IntakeReport) -> R<()> {
+fn walk(root: &Path, dir: &Path, node: &Mapping, rel: &[String], report: &mut IntakeReport) -> R<()> {
     let subdirs = list_tracked_subdirs(dir)?;
     match rule(rel, node) {
         Rule::Root => report_root_loose(dir, report)?,
@@ -85,14 +85,14 @@ fn walk(dir: &Path, node: &Mapping, rel: &[String], report: &mut IntakeReport) -
                 let review = review
                     .filter(|r| subdirs.iter().any(|d| d == r))
                     .or_else(|| subdirs.iter().map(String::as_str).find(|d| support_kind(d) == Some("REV")));
-                move_to_review(dir, rel, review, report)?;
+                move_to_review(root, dir, rel, review, report)?;
             }
         }
     }
     // Tree entries missing on disk are ghosts and hold no files.
     // A hidden folder is not read, so nothing in it is moved or reported.
     for (name, child) in child_entries(node).filter(|(name, child)| subdirs.iter().any(|d| d == name) && !flags_in(child).iter().any(|f| f == HIDDEN_FLAG)) {
-        walk(&dir.join(name), child, &child_rel(rel, name), report)?;
+        walk(root, &dir.join(name), child, &child_rel(rel, name), report)?;
     }
     Ok(())
 }
@@ -135,7 +135,7 @@ fn report_loose(dir: &Path, rel: &[String], report: &mut IntakeReport) -> R<()> 
     Ok(())
 }
 
-fn move_to_review(dir: &Path, rel: &[String], review: Option<&str>, report: &mut IntakeReport) -> R<()> {
+fn move_to_review(root: &Path, dir: &Path, rel: &[String], review: Option<&str>, report: &mut IntakeReport) -> R<()> {
     let files = direct_files(dir)?;
     if files.is_empty() {
         return Ok(());
@@ -168,7 +168,7 @@ fn move_to_review(dir: &Path, rel: &[String], review: Option<&str>, report: &mut
                 continue;
             }
         };
-        match journal.rename(&dir.join(&file), &target.join(&landing)) {
+        match recheck_links(root, &target).and_then(|()| journal.rename(&dir.join(&file), &target.join(&landing))) {
             Ok(()) => count += 1,
             // A file still being copied in stays locked, so it is reported and the other files still move.
             Err(e) => report.warnings.push(format!("{node}/{shown}: not moved, {e}")),
@@ -183,10 +183,9 @@ fn move_to_review(dir: &Path, rel: &[String], review: Option<&str>, report: &mut
 }
 
 fn direct_files(dir: &Path) -> R<Vec<OsString>> {
-    let entries = fs::read_dir(dir).map_err(|e| io_err("list folder", dir, &e))?;
     let mut files = Vec::new();
-    for entry in entries {
-        let entry = entry.map_err(|e| io_err("list folder", dir, &e))?;
+    for entry in dir_entries(dir, "list folder")? {
+        let entry = entry?;
         let kind = entry.file_type().map_err(|e| io_err("inspect path", &entry.path(), &e))?;
         let name = entry.file_name();
         if kind.is_file() && !is_skipped_file(&name.to_string_lossy()) {

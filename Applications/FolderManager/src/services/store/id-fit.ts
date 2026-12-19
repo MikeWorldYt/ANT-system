@@ -14,8 +14,7 @@ export interface IdFit {
 
 const WORKNODE_MAX = 999_999;
 
-const limits = (kind: IdKind, root: boolean) =>
-  root && kind === "node" ? { min: 100, max: 800, step: 100 } : { min: 1, max: kind === "node" ? 99 : WORKNODE_MAX, step: 1 };
+const limits = (kind: IdKind, root: boolean) => root && kind === "node" ? { min: 100, max: 800, step: 100 } : { min: 1, max: kind === "node" ? 99 : WORKNODE_MAX, step: 1 };
 
 // Resolves to the ids after `block` (rows next to each other in `order`, top to bottom) reached its place; only rows that need it change.
 export function fitBlock(fit: IdFit, block: string[]): Map<string, string> {

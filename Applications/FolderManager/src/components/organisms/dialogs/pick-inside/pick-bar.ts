@@ -43,9 +43,7 @@ export function pickBar(events: BarEvents, where = "worknode"): PickBar {
     typed.hidden = true;
     crumbs.hidden = false;
   };
-  address.addEventListener("click", (ev) => {
-    if (ev.target === address || ev.target === crumbs) editPath();
-  });
+  address.addEventListener("click", (ev) => { if (ev.target === address || ev.target === crumbs) editPath(); });
   typed.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape") {
       ev.preventDefault();

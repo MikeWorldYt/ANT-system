@@ -100,6 +100,8 @@ export function createGraphView(): ViewMode {
 
   // As in Columns, a new selection or fold brings what it opened in from the right; what is left behind matters less.
   let revealed = "";
+  let follow = false;
+  let outside: string | null = null;
   function reveal(): void {
     const mark = `${state.selectedKey}|${state.expanded.size}`;
     if (mark === revealed || state.selectedKey === null) return;
@@ -279,7 +281,8 @@ export function createGraphView(): ViewMode {
 
   const kidsShown = (n: TreeNode): TreeNode[] => {
     if (!state.expanded.has(keyOf(n.relParts))) return [];
-    return n.nodeType?.base === "NODE" ? nodesOf(n.children) : (n.children ?? []).filter((c) => !c.file && !isSupport(c));
+    // Outside the node structure a folder stands as its own branch only once opened; until then it is a row in the box with the files.
+    return n.nodeType?.base === "NODE" ? nodesOf(n.children) : (n.children ?? []).filter((c) => !c.file && !isSupport(c) && state.expanded.has(keyOf(c.relParts)));
   };
 
   // Outside the node structure every folder unfolds as cards, and its files share one box beside them.
@@ -290,8 +293,9 @@ export function createGraphView(): ViewMode {
       const own = (n.children ?? []).filter((c) => c.file);
       return !loading(n) && (own.length > 0 || folders === 0) ? [fileList({ ...n, children: own })] : [];
     }
-    const files = (n.children ?? []).filter((c) => c.file);
-    return files.length > 0 || folders === 0 ? [fileList({ ...n, children: files })] : [];
+    // Folders still closed share the box with the loose files; opening one moves it out to a branch.
+    const rows = (n.children ?? []).filter((c) => c.file || (!isSupport(c) && !state.expanded.has(keyOf(c.relParts))));
+    return rows.length > 0 || folders === 0 ? [fileList({ ...n, children: rows }, true)] : [];
   }
 
   // An open folder whose contents are still on their way keeps a box in their place, under the same key, so nothing blinks out and back.
@@ -301,7 +305,8 @@ export function createGraphView(): ViewMode {
   // Files a batch just delivered, lit as if selected while the replay shows them.
   let arrived = new Set<string>();
 
-  function fileList(n: TreeNode): HTMLElement {
+  // `unfold`: a click on a folder row also opens it, as a click on its card does.
+  function fileList(n: TreeNode, unfold = false): HTMLElement {
     const entries = sortedFiles(n);
     const key = keyOf(n.relParts);
     const view = boxView(key);
@@ -311,7 +316,10 @@ export function createGraphView(): ViewMode {
       // Ctrl adds or removes one file, Shift takes the run from the last pick, as in the other views.
       row.addEventListener("click", (ev) => {
         if (ev.ctrlKey || ev.shiftKey) clickSelect(c.relParts, entries.map((e) => keyOf(e.relParts)), { ctrl: ev.ctrlKey, shift: ev.shiftKey });
-        else select(c.relParts);
+        else {
+          select(c.relParts);
+          if (unfold && !c.file) fold(c);
+        }
       });
       row.addEventListener("dblclick", () => (!c.file && inSystem(c.relParts) ? void enterSystem(c.relParts) : void openFolder(c)));
       row.addEventListener("contextmenu", (ev) => nodeContextMenu(ev, c, root));
@@ -506,21 +514,66 @@ export function createGraphView(): ViewMode {
     const key = state.selectedKey;
     if (key && inSystem(key.split("/")) && state.expanded.has(key.split("/")[0] ?? "")) return systemStep(key, dir);
     const tops = nodesOf(state.tree?.nodes);
-    const n = key && parents.has(key) ? findShown(key) : null;
+    if (key && !parents.has(key)) {
+      const row = root.querySelector<HTMLElement>(`.graph-file[data-key="${CSS.escape(key)}"]`);
+      if (row) return rowStep(row, dir);
+    }
+    const parent = parents.get(key ?? "") ?? null;
+    // Supports hang off their node's head, outside the shown branches findShown walks.
+    const n = key && parents.has(key) ? (findShown(key) ?? (parent?.children ?? []).find((c) => keyOf(c.relParts) === key) ?? null) : null;
     if (!n) {
       if (tops[0]) select(tops[0].relParts);
       return;
     }
-    const parent = parents.get(key ?? "") ?? null;
-    const siblings = parent ? kidsShown(parent) : tops;
-    const i = siblings.indexOf(n);
+    // A node stands in one column with its supports, so up and down pass through them before the next sibling.
+    const head = root.querySelector<HTMLElement>(`.graph-node-box[data-key="${CSS.escape(key ?? "")}"]`)?.closest(".graph-head");
+    const column = [...(head?.querySelectorAll<HTMLElement>(":scope > .graph-above > .graph-node-box, :scope > .graph-node-box, :scope > .graph-under > .graph-node-box") ?? [])].map((c) => c.dataset.key ?? "");
+    const ownerKey = head?.querySelector<HTMLElement>(":scope > .graph-node-box")?.dataset.key ?? key ?? "";
+    const owner = ownerKey === key ? n : findShown(ownerKey) ?? n;
+    const above = parents.get(ownerKey);
+    const siblings = above ? kidsShown(above) : tops;
+    const at = column.indexOf(key ?? "");
+    const i = siblings.indexOf(owner);
+    // A first left on a node with supports steps out of its column without leaving it, so up and down then jump straight between siblings.
+    const out = outside === key;
+    if (out && (dir === "up" || dir === "down")) {
+      const to = i >= 0 ? siblings[dir === "up" ? i - 1 : i + 1] : undefined;
+      if (to) {
+        outside = keyOf(to.relParts);
+        select(to.relParts);
+      }
+      return;
+    }
+    if (dir === "left" && !out && key === ownerKey && column.length > 1) {
+      outside = key;
+      return;
+    }
+    outside = null;
     if (dir === "left" && parent) select(parent.relParts);
     else if (dir === "right") {
       const first = kidsShown(n)[0];
+      const box = root.querySelector<HTMLElement>(`.graph-files-box[data-key="${CSS.escape(`${keyOf(n.relParts)}#files`)}"] .graph-file`);
       if (first) select(first.relParts);
-      else if (n.hasChildren) void toggleExpand(n);
-    } else if (dir === "up" && i > 0) select(siblings[i - 1]!.relParts);
-    else if (dir === "down" && i < siblings.length - 1) select(siblings[i + 1]!.relParts);
+      else if (box?.dataset.key) select(box.dataset.key.split("/"));
+      else if (!state.expanded.has(keyOf(n.relParts))) {
+        if (n.hasChildren) void toggleExpand(n);
+        else {
+          state.expanded.add(keyOf(n.relParts));
+          notify();
+        }
+      }
+    } else if (dir === "up" && at > 0) select(column[at - 1]!.split("/"));
+    else if (dir === "down" && at >= 0 && at < column.length - 1) select(column[at + 1]!.split("/"));
+    else if (dir === "up" && i > 0) select(siblings[i - 1]!.relParts);
+    else if (dir === "down" && i >= 0 && i < siblings.length - 1) select(siblings[i + 1]!.relParts);
+  }
+
+  // Inside a box the arrows walk its rows; left goes back to the folder that owns it.
+  function rowStep(row: HTMLElement, dir: "up" | "down" | "left" | "right"): void {
+    const next = dir === "up" ? row.previousElementSibling : dir === "down" ? row.nextElementSibling : null;
+    const box = row.closest<HTMLElement>(".graph-files-box")?.dataset.key?.replace(/#files$/, "");
+    if (next instanceof HTMLElement && next.dataset.key) select(next.dataset.key.split("/"));
+    else if (dir === "left" && box) select(box.split("/"));
   }
 
   function findShown(key: string): TreeNode | null {
@@ -550,7 +603,15 @@ export function createGraphView(): ViewMode {
     if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
     const moves: Record<string, "up" | "down" | "left" | "right"> = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
     const move = moves[ev.key];
-    if (move) step(move);
+    if (move) {
+      follow = true;
+      step(move);
+      // A support box left open would blur the branch the keys moved into, so it closes once the selection leaves it.
+      const sel = state.selectedKey ?? "";
+      const stale = openOverlays().filter((k) => sel !== k && !sel.startsWith(`${k}/`));
+      for (const k of stale) state.expanded.delete(k);
+      if (stale.length > 0) notify();
+    }
     else if (ev.key === "Enter" && state.selectedKey) {
       const n = findShown(state.selectedKey);
       if (n) fold(n);
@@ -884,6 +945,12 @@ export function createGraphView(): ViewMode {
         } else canvas.querySelector(`[data-key="${CSS.escape(state.selectedKey)}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
       } else root.removeAttribute("aria-activedescendant");
       top.dataset.key = "";
+      // A move by arrow keys keeps the card it lands on in sight, or the user loses where they are.
+      const landed = follow && state.selectedKey ? canvas.querySelector<HTMLElement>(`[data-key="${CSS.escape(state.selectedKey)}"]`) : null;
+      if (landed) {
+        follow = false;
+        landed.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+      }
       motionMs = play(canvas, layout);
       // The padding leaves empty room on every side, so the first frame centres what matters.
       if (fresh && state.tree) {

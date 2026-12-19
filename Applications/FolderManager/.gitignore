@@ -7,3 +7,4 @@ src-tauri/gen
 desktop.ini
 CLAUDE.md
 src-tauri/binaries/*.exe
+spec/

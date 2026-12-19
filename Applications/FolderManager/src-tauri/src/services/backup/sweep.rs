@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use super::{entries, valid_name};
 use crate::domain::error::R;
-use crate::infra::fs_safe::dir_entries;
+use crate::infra::fs_safe::{dir_entries, io_err, recheck_links};
 use crate::services::debug_log::valid_stamp;
 
 // Another process may still be writing, so only what sat untouched this long counts as a leftover.
@@ -28,13 +28,11 @@ pub(super) fn clear_leftovers(dir: &Path, stale_after: Duration) -> R<()> {
         if !meta.modified().ok().and_then(|m| m.elapsed().ok()).is_some_and(|age| age >= stale_after) {
             continue;
         }
-        let removed = if meta.is_dir() && leftover_dir(&name) {
-            fs::remove_dir_all(&path)
-        } else if meta.is_file() && leftover_part(&name) {
-            fs::remove_file(&path)
-        } else {
+        let folder = meta.is_dir() && leftover_dir(&name);
+        if !folder && !(meta.is_file() && leftover_part(&name)) {
             continue;
-        };
+        }
+        let removed = recheck_links(dir, &path).and_then(|()| (if folder { fs::remove_dir_all(&path) } else { fs::remove_file(&path) }).map_err(|e| io_err("delete leftover", &path, &e)));
         if let Err(e) = removed {
             eprintln!("Could not remove {}: {e}", path.display());
         }
@@ -45,7 +43,8 @@ pub(super) fn clear_leftovers(dir: &Path, stale_after: Duration) -> R<()> {
 // `current` is the backup just made, so it stays even when its name does not sort among the newest.
 pub(super) fn keep_newest(dir: &Path, keep: usize, current: &Path) -> R<()> {
     for old in entries(dir)?.iter().filter(|e| Path::new(&e.path) != current).skip(keep.saturating_sub(1)) {
-        if let Err(e) = fs::remove_file(&old.path) {
+        let path = Path::new(&old.path);
+        if let Err(e) = recheck_links(dir, path).and_then(|()| fs::remove_file(path).map_err(|e| io_err("delete backup", path, &e))) {
             eprintln!("Could not remove {}: {e}", old.path);
         }
     }

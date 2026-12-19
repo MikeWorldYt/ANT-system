@@ -1,8 +1,5 @@
 // Tooltips inside the menu popup window: the app's tooltip module pulls in the whole app, so each button arrives with its tip and keys.
-import { el } from "../../dom";
-
-const DELAY_MS = 400;
-const GAP = 6;
+import { el, hideTipOn, tipSpot, TIP_DELAY_MS } from "../../dom";
 
 const tip = el("div", { class: "app-tooltip", role: "tooltip", "aria-hidden": "true" });
 let owner: HTMLElement | null = null;
@@ -24,10 +21,8 @@ function show(target: HTMLElement, toStyle: (px: number) => number): void {
   const r = target.getBoundingClientRect();
   const t = tip.getBoundingClientRect();
   const view = document.documentElement.getBoundingClientRect();
-  const below = r.bottom + GAP + t.height <= view.height;
-  const top = below ? r.bottom + GAP : r.top - GAP - t.height;
-  const left = Math.min(Math.max(4, r.left + r.width / 2 - t.width / 2), view.width - t.width - 4);
-  Object.assign(tip.style, { top: `${toStyle(Math.max(4, top))}px`, left: `${toStyle(left)}px` });
+  const { top, left } = tipSpot(r, t, view.width, view.height);
+  Object.assign(tip.style, { top: `${toStyle(top)}px`, left: `${toStyle(left)}px` });
 }
 
 function enter(target: HTMLElement | null, toStyle: (px: number) => number): void {
@@ -35,7 +30,7 @@ function enter(target: HTMLElement | null, toStyle: (px: number) => number): voi
   hideTip();
   if (!target) return;
   owner = target;
-  timer = window.setTimeout(() => show(target, toStyle), DELAY_MS);
+  timer = window.setTimeout(() => show(target, toStyle), TIP_DELAY_MS);
 }
 
 export function installPopupTips(toStyle: (px: number) => number): void {
@@ -46,9 +41,5 @@ export function installPopupTips(toStyle: (px: number) => number): void {
     const t = tipped(ev.target);
     if (t?.matches(":focus-visible")) enter(t, toStyle);
   });
-  document.addEventListener("focusout", hideTip);
-  document.addEventListener("pointerdown", hideTip, true);
-  document.addEventListener("keydown", hideTip, true);
-  document.addEventListener("scroll", hideTip, true);
-  document.documentElement.addEventListener("mouseleave", hideTip);
+  hideTipOn(hideTip);
 }

@@ -70,9 +70,7 @@ function groupBody(group: BatchGroup, files: BatchRow[], collapsed: Set<string>,
     el("td", { class: "batch-check" }, box),
     el("th", { scope: "rowgroup", colspan: "2" }, el("span", { class: "batch-group-head" }, kindIcon(group.target ? "lnk" : group.project === null ? "folder" : "wkb"), ...(fresh ? [el("span", { class: "batch-new", title: "Does not exist yet; the run creates it" }, guiIcon("sparkle"))] : []), label, toggle)),
   );
-  header.addEventListener("dblclick", (ev) => {
-    if (ev.target instanceof Element && !ev.target.closest("input, .batch-group-toggle")) flip();
-  });
+  header.addEventListener("dblclick", (ev) => { if (ev.target instanceof Element && !ev.target.closest("input, .batch-group-toggle")) flip(); });
   header.addEventListener("contextmenu", (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
@@ -153,9 +151,7 @@ export function createBatchView(host: HTMLElement, right: boolean): { element: H
       const parts = [...batch.folder, file.file];
       row.tr.classList.toggle("selected", state.selectedKey === keyOf(parts));
       // A click beside the checkbox shows the file's details, as selecting it in a view does.
-      row.tr.addEventListener("click", (ev) => {
-        if (!(ev.target instanceof HTMLInputElement)) select(parts);
-      });
+      row.tr.addEventListener("click", (ev) => { if (!(ev.target instanceof HTMLInputElement)) select(parts); });
       byFile.set(file, row);
       if (!grouped) loose.push(row);
     }

@@ -11,8 +11,10 @@ import { parkBatch, unparkBatch, type ParkedBatch } from "./automations/batch";
 import { parkReplay, unparkReplay, type ParkedReplay } from "./automations/batch-replay";
 import type { ViewSwitcher } from "./view-switch";
 import { findNode, isVirtualShown, keyOf, leaveVirtual, notify, state } from "../services/store/state";
+import { friendlyQuery } from "../components/molecules/filter-parse";
 import { createSearch, currentSearch, searchTerm, showSearch, type SearchJob } from "../services/store/advanced-search";
 import { cancelListings, isCancelledListing } from "../services/store/listing";
+import { currentFilter, showFilter, type ScopeFilter } from "../services/store/scope-filter";
 
 export interface Trail {
   history: Place[];
@@ -34,6 +36,8 @@ interface Tab {
   batch?: ParkedBatch | null;
   replay?: ParkedReplay | null;
   search?: SearchJob | null;
+  // The search typed inside the folder, which each tab keeps apart from the others.
+  filter?: ScopeFilter | null;
   // The folder the view shows, which differs from the selection; undefined when the view has no single folder.
   shown?: string | null;
   // Set until the tab's view has painted the Storage root once, which is when the root slides in.
@@ -59,6 +63,13 @@ export const standingInSelection = (): boolean =>
 export const shownFolder = (): string | null | undefined => {
   const open = views?.current().openFolder?.();
   return open === undefined ? undefined : open && keyOf(open.relParts);
+};
+// Graph reports no folder of its own, so the selected folder, or the one holding the selected file, is the one a search from the bar looks in.
+const graphFolder = (): string | undefined => {
+  const parts = currentView() === "graph" ? state.selectedKey?.split("/") : undefined;
+  if (!parts) return undefined;
+  const folder = findNode(parts)?.file === false ? parts : parts.slice(0, -1);
+  return folder.length > 0 ? keyOf(folder) : undefined;
 };
 const newTab = (place: Place, expanded: Set<string>, view = currentView()): Tab => ({ place, expanded, trail: { history: [], at: -1 }, view, split: null, fresh: true });
 
@@ -96,6 +107,10 @@ interface SavedTabs {
   active: number;
 }
 
+// JSON turns undefined into null, which would read as the Storage root; [] keeps "no single folder" apart from [null].
+const packShown = (shown: string | null | undefined): [] | [string | null] => (shown === undefined ? [] : [shown]);
+const unpackShown = (v: unknown): string | null | undefined => (Array.isArray(v) ? (v.length === 0 ? undefined : ((v[0] as string | null) ?? null)) : typeof v === "string" ? v : undefined);
+
 const NO_TABS: SavedTabs = { places: [], views: [], splits: [], shown: [], active: 0 };
 
 function readSaved(): SavedTabs {
@@ -104,7 +119,7 @@ function readSaved(): SavedTabs {
   try {
     const saved = JSON.parse(raw) as Partial<SavedTabs>;
     const list = <T>(v: T[] | undefined): T[] => (Array.isArray(v) ? v : []);
-    return { places: list(saved.places), views: list(saved.views), splits: list(saved.splits), shown: list(saved.shown), active: saved.active ?? 0 };
+    return { places: list(saved.places), views: list(saved.views), splits: list(saved.splits), shown: list(saved.shown as unknown[] | undefined).map(unpackShown), active: saved.active ?? 0 };
   } catch (e) {
     console.warn("Saved tabs are unreadable", e);
     return NO_TABS;
@@ -122,12 +137,12 @@ function loadTabs(): void {
   tabs.forEach((tab, i) => {
     const split = saved.splits[usable[i]?.i ?? -1];
     if (split) tab.split = parkedSplit(split);
-    if (tab !== current) tab.shown = saved.shown[usable[i]?.i ?? -1] ?? undefined;
+    if (tab !== current) tab.shown = saved.shown[usable[i]?.i ?? -1];
   });
   restoreSplit(tabs[active]?.split ?? null);
 }
 
-const saveTabs = () => savePref(`${PREF}:${root}`, JSON.stringify({ places: tabs.map((t) => t.place), views: tabs.map((t) => t.view), splits: tabs.map((t) => savedSplit(t.split)), shown: tabs.map((t) => t.shown ?? null), active }));
+const saveTabs = () => savePref(`${PREF}:${root}`, JSON.stringify({ places: tabs.map((t) => t.place), views: tabs.map((t) => t.view), splits: tabs.map((t) => savedSplit(t.split)), shown: tabs.map((t) => packShown(t.shown)), active }));
 
 // Runs before a paint: the saved split decides which pane is the focused one, and that is the pane the paint draws.
 export function openSavedTabs(): void {
@@ -147,7 +162,7 @@ export function syncTabs(): void {
     tab.view = currentView();
     tab.split = currentSplit();
     tab.shown = shownFolder();
-    state.shownNow = tab.shown;
+    state.shownNow = tab.shown === undefined ? graphFolder() : tab.shown;
   }
   saveTabs();
 }
@@ -156,7 +171,10 @@ export function syncTabs(): void {
 function capture(arrived = true): void {
   const tab = tabs[active];
   if (!tab || !navigator) return;
-  if (arrived) tab.place = currentPlace();
+  if (arrived) {
+    tab.place = currentPlace();
+    tab.shown = shownFolder();
+  }
   tab.expanded = state.expanded;
   tab.trail = navigator.trail();
   tab.view = currentView();
@@ -164,6 +182,7 @@ function capture(arrived = true): void {
   tab.batch = parkBatch();
   tab.replay = parkReplay();
   tab.search = tab.place.virtual === "search" ? currentSearch() : null;
+  tab.filter = currentFilter();
 }
 
 async function activate(index: number): Promise<void> {
@@ -179,13 +198,20 @@ async function activate(index: number): Promise<void> {
   state.pasteKey = null;
   state.managing = null;
   state.hiddenChoices = [];
-  restoreSplit(tab.split);
-  unparkBatch(tab.batch ?? null);
-  tab.batch = null;
-  views?.switchTo(tab.view);
-  unparkReplay(tab.replay ?? null);
-  tab.replay = null;
+  // Inside the try, as a view that fails to draw must not leave the tabs locked.
+  try {
+    restoreSplit(tab.split);
+    unparkBatch(tab.batch ?? null);
+    tab.batch = null;
+    views?.switchTo(tab.view);
+    unparkReplay(tab.replay ?? null);
+    tab.replay = null;
+  } catch (e) {
+    reportError("error", e);
+  }
   showSearch(tab.search);
+  // The tab's own filter comes back once it has arrived, so the move itself never sees a filter from another tab.
+  showFilter(null);
   // A tab from an older save has no shown folder, so it shows the one around its selection.
   state.showing = tab.shown !== undefined ? tab.shown : tab.place.virtual === null && tab.place.key !== null ? (tab.place.key.split("/").slice(0, -1).join("/") || null) : undefined;
   state.entering = null;
@@ -197,6 +223,7 @@ async function activate(index: number): Promise<void> {
     if (run === activation) moving = false;
   }
   if (run !== activation) return;
+  showFilter(tab.filter);
   syncTabs();
   notify();
 }
@@ -244,6 +271,7 @@ export function duplicateTab(index = active): void {
   if (!tab) return;
   const copy = newTab(tab.place, new Set(tab.expanded), tab.view);
   copy.trail = { history: [...tab.trail.history], at: tab.trail.at };
+  copy.shown = tab.shown;
   tabs.push(copy);
   void activate(tabs.length - 1);
 }
@@ -280,10 +308,14 @@ export function joinTab(index: number): void {
   tabs.splice(index, 1);
   if (index < active) active--;
   recent = recent.filter((t) => t !== tab);
-  fillOther(tab.place, tab.expanded, tab.trail, tab.view);
+  fillOther(tab.place, tab.expanded, tab.trail, tab.view, tab.shown);
 }
 
-const searchLabel = (term: string): string => (term ? `Advanced Search: ${term}` : "Advanced Search");
+const SEARCH_LABEL_MAX = 40;
+const searchLabel = (term: string): string => {
+  const text = friendlyQuery(term, " ");
+  return text ? `Advanced Search: ${text.length > SEARCH_LABEL_MAX ? `${text.slice(0, SEARCH_LABEL_MAX - 1)}…` : text}` : "Advanced Search";
+};
 
 // Tabs are narrow, so the id prefix ("01.", "PR.051_") gives way to the title; the tooltip keeps the full name.
 const withoutId = (name: string): string => name.replace(/^(?:[A-Za-z]{2,4}\.)?\d+[._]/, "") || name;
@@ -311,12 +343,15 @@ export function labelOf(place: Place, shown?: string | null): string {
 export const tabViews = (): TabView[] =>
   tabs.map((t, i) => {
     // A search tab in the background names its own term, not the open one.
-    const label = t.place.virtual === "search" && i !== active ? searchLabel(t.search?.term ?? "") : withoutId(labelOf(t.place, t.shown));
+    const place = t.place.virtual === "search" && i !== active ? searchLabel(t.search?.term ?? "") : withoutId(labelOf(t.place, t.shown));
+    // A tab filtering its folder names the words too.
+    const query = ((i === active ? currentFilter() : t.filter)?.query ?? "").trim();
+    const label = query ? `${query} - ${place}` : place;
     const s = t.split;
-    const other = s === null || s.empty ? "" : withoutId(labelOf({ virtual: s.other.virtual, via: s.other.via, key: s.other.selectedKey }));
+    const other = s === null || s.empty ? "" : withoutId(labelOf({ virtual: s.other.virtual, via: s.other.via, key: s.other.selectedKey }, s.shown));
     const halves: [string, string] | null = s === null ? null : s.right ? [other, label] : [label, other];
     return { label, title: (t.shown === undefined ? t.place.key : t.shown) ?? labelOf(t.place, t.shown), active: i === active, split: s ? (s.right ? "right" : "left") : null, halves };
   });
 
 export const tabStates = () =>
-  tabs.map((t, i) => ({ label: labelOf(t.place), relParts: t.place.key?.split("/") ?? [], virtual: t.place.virtual, view: t.view, active: i === active }));
+  tabs.map((t, i) => ({ label: labelOf(t.place, t.shown), relParts: (t.shown === undefined ? t.place.key : t.shown)?.split("/") ?? [], virtual: t.place.virtual, view: t.view, active: i === active }));

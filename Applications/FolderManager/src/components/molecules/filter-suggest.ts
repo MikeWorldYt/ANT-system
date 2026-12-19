@@ -5,11 +5,10 @@ import { el } from "../dom";
 import { reportError } from "../organisms/bars/status-line";
 import { chipQuery, LISTS, renderChips, splitToken, type Chip } from "./search-chips";
 import { DATE_KEYS, dateLabel, datePicker, fixedChoices, mainKey } from "./filter-options";
+import { createSelectAll } from "../organisms/bars/search-select-all";
 import { attachFilterGhost } from "./filter-ghost";
+import { addChip, caretAtStart, closedFilters, DB_VALUE_KEYS, restoreEdited, unchip, type Unchipped, parseFilters, PATH_KEYS } from "./filter-parse";
 
-// Only `in:` and `exclude:` pick a path; every other picked value goes to the search as typed.
-const PATH_KEYS = ["in", "exclude"];
-const DB_VALUE_KEYS = ["status", "owner", "tag"];
 
 const DELAY_MS = 200;
 const TRAILING_COMMA = /,\s*$/;
@@ -64,6 +63,19 @@ export function attachFilterSuggest(field: HTMLElement, input: HTMLInputElement,
     mark();
   }
 
+  const query = (): string => [...chips.map(chipQuery), (closingList()?.before ?? input.value).trim()].filter(Boolean).join(" ");
+  const selectAll = createSelectAll({
+    field,
+    input,
+    chips,
+    query,
+    erase: () => {
+      chips.length = 0;
+      input.value = "";
+      close();
+      redraw();
+    },
+  });
   const ghost = attachFilterGhost(field, input, null, () => void suggest());
 
   async function suggest(): Promise<void> {
@@ -130,30 +142,67 @@ export function attachFilterSuggest(field: HTMLElement, input: HTMLInputElement,
     return token && !token.partial && chips.at(-1)?.key === token.key ? token : null;
   };
 
+  let editing: Unchipped | null = null;
+  function restore(): boolean {
+    const chip = restoreEdited(editing, input);
+    if (!chip) return false;
+    editing = null;
+    addChip(chips, chip);
+    close();
+    redraw();
+    return true;
+  }
+
+  // A filter that was turned back into text closes into its chip again.
+  function rechip(): boolean {
+    const parsed = closedFilters(input.value);
+    if (!parsed) return false;
+    parsed.chips.forEach((c) => addChip(chips, c));
+    input.value = parsed.rest;
+    close();
+    redraw();
+    return true;
+  }
+
   input.addEventListener("input", () => {
     window.clearTimeout(timer);
     if (TRAILING_COMMA.test(input.value)) {
       commaTyped();
       return;
     }
+    if (/\s$/.test(input.value) && restore()) return;
     if (confirmWithSpace()) return;
+    if (/"\s$/.test(input.value) && rechip()) return;
     timer = window.setTimeout(() => void suggest(), DELAY_MS);
   });
   input.addEventListener("keydown", (ev) => {
+    if (selectAll.key(ev)) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      return;
+    }
     const open = !list.hidden && found.length > 0;
+    if (ev.key === "Enter" && restore()) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      return;
+    }
     if (ev.key === "ArrowDown" && open) active = (active + 1) % found.length;
     else if (ev.key === "ArrowUp" && open) active = (active - 1 + found.length) % found.length;
     else if ((ev.key === "Enter" || (ev.key === "Tab" && !ev.shiftKey)) && open) {
       const s = found[active];
       if (s) pick(s);
+    } else if (ev.key === "Enter" && rechip()) {
+      // The closed filter is a chip again; the next Enter searches.
     } else if (ev.key === "Enter" && closingList()) {
       input.value = closingList()?.before.trim() ?? "";
       close();
     } else if (ev.key === "Enter" && splitToken(input.value)) commitTyped();
     else if (ev.key === "Escape" && open) close();
-    else if (ev.key === "Backspace" && input.value === "" && chips.length > 0) {
-      chips.pop();
+    else if (ev.key === "Backspace" && caretAtStart(input) && chips.length > 0) {
+      editing = unchip(chips, input);
       redraw();
+      void suggest();
     } else return;
     ev.preventDefault();
     ev.stopPropagation();
@@ -161,23 +210,29 @@ export function attachFilterSuggest(field: HTMLElement, input: HTMLInputElement,
     ghost.hide();
     mark();
   });
+  // Pasted or dropped filters become chips at once, the words go in where the selection was.
+  function takeText(ev: Event, text: string): void {
+    const { chips: found, rest } = parseFilters(text);
+    if (found.length === 0) return;
+    ev.preventDefault();
+    input.setRangeText(rest, input.selectionStart ?? input.value.length, input.selectionEnd ?? input.value.length, "end");
+    found.forEach((c) => addChip(chips, c));
+    close();
+    redraw();
+  }
+  input.addEventListener("paste", (ev) => takeText(ev, ev.clipboardData?.getData("text") ?? ""));
+  input.addEventListener("drop", (ev) => takeText(ev, ev.dataTransfer?.getData("text") ?? ""));
   // Mousedown on a suggestion would blur the input and close the list before the click lands.
   // The date picker's own controls must take focus, so only the plain rows keep it in the input.
-  list.addEventListener("mousedown", (ev) => {
-    if (!(ev.target instanceof HTMLInputElement || ev.target instanceof HTMLSelectElement)) ev.preventDefault();
-  });
-  input.addEventListener("blur", (ev) => {
-    if (!(ev.relatedTarget instanceof Node && list.contains(ev.relatedTarget))) close();
-  });
-  list.addEventListener("focusout", (ev) => {
-    if (!(ev.relatedTarget instanceof Node && (list.contains(ev.relatedTarget) || ev.relatedTarget === input))) close();
-  });
+  list.addEventListener("mousedown", (ev) => { if (!(ev.target instanceof HTMLInputElement || ev.target instanceof HTMLSelectElement)) ev.preventDefault(); });
+  input.addEventListener("blur", (ev) => { restore(); if (!(ev.relatedTarget instanceof Node && list.contains(ev.relatedTarget))) close(); });
+  list.addEventListener("focusout", (ev) => { if (!(ev.relatedTarget instanceof Node && (list.contains(ev.relatedTarget) || ev.relatedTarget === input))) close(); });
   field.addEventListener("click", () => input.focus());
 
   return {
     // A filter still waiting for its value blocks the search.
     pending: () => splitToken(input.value)?.partial === "" && !closingList(),
-    query: () => [...chips.map(chipQuery), (closingList()?.before ?? input.value).trim()].filter(Boolean).join(" "),
+    query,
     // Closes a ready-made filter into a chip, as if it had been typed and confirmed.
     insert(key, value) {
       const k = mainKey(key);
@@ -189,15 +244,8 @@ export function attachFilterSuggest(field: HTMLElement, input: HTMLInputElement,
     // A saved query turns its quoted filters back into chips, leaving the plain words in the input.
     set(text) {
       chips.length = 0;
-      const rest = text.replace(/(?:^|\s)([A-Za-z]+):"([^"]*)"/g, (_, key: string, raw: string) => {
-        const k = key.toLowerCase();
-        const path = PATH_KEYS.includes(k);
-        const picked = path ? raw.startsWith("/") : DB_VALUE_KEYS.includes(k) && raw.startsWith("=");
-        const value = picked ? raw.slice(1) : raw;
-        const label = path ? (value.split("/").pop() ?? value) : DATE_KEYS.includes(k) ? dateLabel(value) : value;
-        chips.push({ key: k, value, label, typed: !picked });
-        return " ";
-      });
+      const { chips: found, rest } = parseFilters(text);
+      chips.push(...found);
       redraw();
       input.value = rest.trim();
       close();

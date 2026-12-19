@@ -1,11 +1,10 @@
 /* Icon-only buttons; disabled ones stay focusable and only look greyed. */
 .icon-btn {
   display: inline-flex; align-items: center; justify-content: center; padding: 0;
-  width: 36px; height: 36px; border: 0; border-radius: var(--radius-sm);
-  background: var(--input-bg); color: var(--accent); font-size: 14pt; cursor: pointer;
+  width: var(--ctl-lg); height: var(--ctl-lg); border: 0; border-radius: var(--radius-sm);
+  background: var(--input-bg); color: var(--accent); font-size: var(--icon-lg); cursor: pointer;
 }
 .icon-btn:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--state-hover); }
 .icon-btn:active:not(:disabled):not([aria-disabled="true"]) { background: var(--state-press); }
-.icon-btn .gui-icon { width: 18px; height: 18px; }
-.icon-btn[hidden] { display: none; }
+.icon-btn .gui-icon { width: var(--icon-lg); height: var(--icon-lg); }
 .icon-btn:disabled, .icon-btn[aria-disabled="true"] { color: var(--disabled-text); cursor: default; }

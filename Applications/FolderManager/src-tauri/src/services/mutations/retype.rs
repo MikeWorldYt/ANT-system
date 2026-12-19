@@ -57,6 +57,22 @@ pub fn set_node_type(
     Ok(finish(root, &data, false, Some(rel.to_vec()), warnings, scope(&synced, vec![rel.to_vec()])))
 }
 
+// A comma ends an owner, as it ends a tag; one owner stays a plain string, as older info files hold it, several become a list like the tags.
+fn owners_value(raw: &str) -> Option<Value> {
+    let mut owners: Vec<String> = Vec::new();
+    for owner in raw.split(',') {
+        let owner: String = owner.trim().chars().filter(|c| !c.is_control()).take(100).collect();
+        if !owner.is_empty() && !owners.iter().any(|o| o.eq_ignore_ascii_case(&owner)) {
+            owners.push(owner);
+        }
+    }
+    match owners.len() {
+        0 => None,
+        1 => owners.pop().map(Value::String),
+        _ => Some(Value::Sequence(owners.into_iter().map(Value::String).collect())),
+    }
+}
+
 // Status and owner live in the folder's info.json; a value that is missing there is written as "unknown".
 pub fn set_details(root: &Path, rel: &[String], status: Option<WkbStatus>, owner: Option<&str>) -> R<Mutation> {
     let _lock = StorageLock::acquire(root)?;
@@ -73,11 +89,14 @@ pub fn set_details(root: &Path, rel: &[String], status: Option<WkbStatus>, owner
         .or_else(|| kept(&["status"]))
         .or(yaml_status)
         .unwrap_or_else(|| "unknown".to_string());
-    let owner = match owner.map(str::trim) {
-        Some(o) if !o.is_empty() => o.chars().filter(|c| !c.is_control()).take(100).collect(),
-        _ => kept(&OWNER_KEYS).unwrap_or_else(|| "unknown".to_string()),
-    };
-    write_info(&target.abs, &[(&["status"], "status", Some(status.into())), (&OWNER_KEYS, "owner", Some(owner.into()))])?;
+    let mut updates: Vec<(&[&str], &str, Option<Value>)> = vec![(&["status"], "status", Some(status.into()))];
+    // No owner given keeps the stored one untouched, so a list is never flattened into one string.
+    match owner.and_then(owners_value) {
+        Some(owners) => updates.push((&OWNER_KEYS, "owner", Some(owners))),
+        None if kept(&OWNER_KEYS).is_none() => updates.push((&OWNER_KEYS, "owner", Some("unknown".into()))),
+        None => {}
+    }
+    write_info(&target.abs, &updates)?;
     tree_store::save(root, &data)?;
     Ok(finish(root, &data, false, Some(rel.to_vec()), Vec::new(), scope(&synced, vec![rel.to_vec()])))
 }
@@ -100,6 +119,20 @@ mod tests {
         set_details(dir.path(), &p, Some(WkbStatus::Done), Some("  ")).unwrap();
         let info = std::fs::read_to_string(dir.path().join("100.ACADEMIC/02.Bio/.ant/info.json")).unwrap();
         assert!(info.contains("\"status\": \"done\"") && info.contains("\"owner\": \"Ana\""), "{info}");
+    }
+
+    #[test]
+    fn several_owners_are_kept_as_a_list_and_a_status_change_leaves_them() {
+        let dir = academic("owners");
+        let p = rel(&["100.ACADEMIC", "02.Bio"]);
+        let info = || std::fs::read_to_string(dir.path().join("100.ACADEMIC/02.Bio/.ant/info.json")).unwrap();
+        set_node_type(dir.path(), &p, EditableType::Wkb, Some(WkbStatus::Hold)).unwrap();
+        set_details(dir.path(), &p, None, Some(" Ana, Bo Studio,ana, ")).unwrap();
+        assert!(info().contains("\"owner\": [\"Ana\", \"Bo Studio\"]"), "{}", info());
+        set_details(dir.path(), &p, Some(WkbStatus::Done), None).unwrap();
+        assert!(info().contains("\"owner\": [\"Ana\", \"Bo Studio\"]") && info().contains("\"status\": \"done\""), "{}", info());
+        set_details(dir.path(), &p, None, Some("Bo Studio")).unwrap();
+        assert!(info().contains("\"owner\": \"Bo Studio\""), "{}", info());
     }
 
     #[test]

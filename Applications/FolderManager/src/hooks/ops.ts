@@ -1,6 +1,7 @@
 // User operations: call the backend, patch or replace the tree, report errors in the status line.
 import { noteDeleted, noteFileMoves, noteFolderMoves, noteNativeMoves } from "./undo";
 import * as api from "../services/ipc/api";
+import { shareNodeSaved } from "../services/ipc/events";
 import { showWarningsAgain } from "../services/store/prefs";
 import { choiceDialog, warningConfirmDialog } from "../components/organisms/dialogs/info-dialog/info-dialog";
 import { hideScopeDialog } from "../components/organisms/dialogs/info-dialog/hide-scope-dialog";
@@ -22,13 +23,15 @@ import { loadVirtual, virtualNodes } from "../services/store/virtual";
 import { isCancelledListing } from "../services/store/listing";
 import { invalidateSizes } from "../services/store/folder-size";
 import { saveReviewFilter } from "../services/store/review-list";
-import { outputOf } from "../services/store/node-info";
+import { outputOf, ownersOf, UNKNOWN } from "../services/store/node-info";
 import { goToPlace, toggleBoard } from "./virtual-nav";
 import { isDelivery, pickInside, todayStamp, type Delivery } from "./outputs";
 import { inSystem, isFmError, systemName } from "../services/ipc/types";
 import { noFilesMessage, takesFiles } from "../services/store/system-folders";
 import { plural } from "../services/plural";
 import { localStamp } from "../services/stamp";
+import { activeScope } from "../services/store/scope-filter";
+import { runScopeFilter } from "./scope-filter";
 import type { BoardCard, Copied, EditableType, HiddenChoice, IdTarget, LevelPatch, Mutation, NewKind, Picks, Resolution, TreeNode, TreeSnapshot, WkbStatus } from "../services/ipc/types";
 
 async function reload(snapshot?: TreeSnapshot, full = true, touched?: string[][]): Promise<void> {
@@ -225,8 +228,7 @@ async function reportTaskProblems(): Promise<void> {
   }
 }
 
-const applySupportUpgrade = (relParts: string[]) =>
-  run(async () => applyMutation(await api.applySupportUpgrade(relParts)), `Updating "${relParts[relParts.length - 1]}"…`);
+const applySupportUpgrade = (relParts: string[]) => run(async () => applyMutation(await api.applySupportUpgrade(relParts)), `Updating "${relParts[relParts.length - 1]}"…`);
 
 // The root folders change shape, so the tree is read again and any leftover the move kept is reported.
 const finishSupportUpgrade = () =>
@@ -237,8 +239,7 @@ const finishSupportUpgrade = () =>
     else clearStatus();
   }, "Updating the storage root…");
 
-const mergeExtraReview = (relParts: string[]) =>
-  run(async () => applyMutation(await api.mergeExtraReview(relParts)), `Merging "${relParts[relParts.length - 1]}"…`);
+const mergeExtraReview = (relParts: string[]) => run(async () => applyMutation(await api.mergeExtraReview(relParts)), `Merging "${relParts[relParts.length - 1]}"…`);
 
 export const changeSetting = <K extends keyof Settings>(key: K, value: Settings[K]) =>
   run(async () => {
@@ -285,6 +286,7 @@ export async function refresh(full = true): Promise<boolean> {
   if (state.busy) return false;
   const ok = await run(async () => {
     await reload(undefined, full);
+    if (activeScope() !== null) void runScopeFilter();
     clearStatus();
   });
   if (ok) void checkRootFolders(resolveInvalid, deleteInvalid, full);
@@ -304,6 +306,7 @@ export async function relistLevels(folders: string[][] | null): Promise<void> {
     const added = await relist(folders ?? visibleLevels(), folders !== null);
     const shownRoot = virtualRoot(state.virtual);
     if (folders === null && shownRoot !== null) await relistSystem(shownRoot);
+    if (activeScope() !== null) void runScopeFilter();
     if (state.virtual === "search") {
       await loadVirtual();
       notify();
@@ -372,6 +375,13 @@ export const addChild = (node: TreeNode, kind: NewKind) =>
     async () => applyMutation(await api.addChild(node.relParts, kind)),
     `Creating ${kind === "worknode" ? "worknode" : "node"} in "${node.name}"…`,
   );
+
+export const addPlainFolder = (node: TreeNode) =>
+  run(async () => {
+    const m = await api.addPlainFolder(node.relParts);
+    await applyMutation(m);
+    if (m.select) startEdit(m.select);
+  }, `Creating a folder in "${node.name}"…`);
 
 export const reorderChildren = (folder: TreeNode, targets: IdTarget[], renames: Map<string, string>) =>
   run(async () => {
@@ -466,11 +476,16 @@ export async function setChildHidden(name: string, on: boolean): Promise<boolean
   return saved;
 }
 
-export const setOutput = (node: TreeNode, output: string | null) =>
-  mutate(() => api.setNodeOutput(node.relParts, output), node.relParts);
+// An open Properties window keeps its own copy of the node, so it is told when the node's info changes here.
+async function announced(relParts: string[], saved: Promise<boolean>): Promise<boolean> {
+  if (!(await saved)) return false;
+  shareNodeSaved(relParts).catch((e) => reportError("warning", e, "Properties window update"));
+  return true;
+}
 
-export const setTags = (node: TreeNode, tags: string[]) =>
-  mutate(() => api.setNodeTags(node.relParts, tags), node.relParts);
+export const setOutput = (node: TreeNode, output: string | null) => announced(node.relParts, mutate(() => api.setNodeOutput(node.relParts, output), node.relParts));
+
+export const setTags = (node: TreeNode, tags: string[]) => announced(node.relParts, mutate(() => api.setNodeTags(node.relParts, tags), node.relParts));
 
 // Finishing a worknode delivers its output, asking first when none is set (where nothing is a valid answer); reopening it brings the delivery back.
 export async function setDetails(node: TreeNode, status: WkbStatus | null, owner: string | null): Promise<boolean> {
@@ -498,22 +513,28 @@ export async function setDetails(node: TreeNode, status: WkbStatus | null, owner
     }
     if (!(await setOutput(current, picked.relative))) return false;
   }
-  const saved = await mutate(() => api.setNodeDetails(current.relParts, status, owner), current.relParts);
+  const saved = await announced(current.relParts, mutate(() => api.setNodeDetails(current.relParts, status, owner), current.relParts));
   if (!saved) return false;
-  if (finishing && delivery !== "none") await mutate(() => api.deliverOutput(current.relParts, todayStamp(), delivery === "all"), current.relParts);
-  else if (reopening) await mutate(() => api.restoreOutput(current.relParts), current.relParts);
+  if (finishing && delivery !== "none") await announced(current.relParts, mutate(() => api.deliverOutput(current.relParts, todayStamp(), delivery === "all"), current.relParts));
+  else if (reopening) await announced(current.relParts, mutate(() => api.restoreOutput(current.relParts), current.relParts));
   return true;
 }
 
-export const setFavorite = (node: TreeNode, on: boolean) =>
-  mutate(() => api.setFavorite(node.relParts, on), node.relParts);
+export const setFavorite = (node: TreeNode, on: boolean) => mutate(() => api.setFavorite(node.relParts, on), node.relParts);
 
-export const setFavorites = (nodes: TreeNode[], on: boolean) =>
-  run(() => applyEach(nodes.filter((n) => n.favorite !== on), (node) => api.setFavorite(node.relParts, on), null, false));
+export const setFavorites = (nodes: TreeNode[], on: boolean) => run(() => applyEach(nodes.filter((n) => n.favorite !== on), (node) => api.setFavorite(node.relParts, on), null, false));
 
 // Each worknode goes through the single-item path, so finishing one still asks for its output.
 export async function setManyDetails(nodes: TreeNode[], status: WkbStatus | null, owner: string | null): Promise<void> {
   for (const node of nodes) if (!(await setDetails(node, status, owner))) return;
+}
+
+// Each worknode keeps its own owners, so one owner is added to or taken from them without touching the rest.
+export async function setOwners(nodes: TreeNode[], next: (owners: string[]) => string[]): Promise<void> {
+  for (const node of nodes) {
+    const owners = next(ownersOf(node));
+    if (owners.join(", ") !== ownersOf(node).join(", ") && !(await setDetails(node, null, owners.join(", ") || UNKNOWN))) return;
+  }
 }
 
 // Several marked worknodes are flagged in one go; a lone one is also selected, like a favorite.
@@ -526,8 +547,7 @@ export const setImportant = (nodes: TreeNode[], on: boolean) =>
 // Placing cards never moves the selection, so the board keeps the card the user is on.
 export const placeOnBoard = (cards: BoardCard[]) => mutate(() => api.setBoard(cards));
 
-export const setLinkHidden = (node: TreeNode, on: boolean) =>
-  mutate(() => api.setLinkHidden(node.relParts, on), node.relParts);
+export const setLinkHidden = (node: TreeNode, on: boolean) => mutate(() => api.setLinkHidden(node.relParts, on), node.relParts);
 
 export function setReviewFilter(hidden: string[], favorites: boolean): void {
   const listing = () => virtualNodes().map((n) => keyOf(n.relParts));
@@ -542,11 +562,9 @@ export function setReviewFilter(hidden: string[], favorites: boolean): void {
   select(nearest ? nearest.split("/") : null);
 }
 
-export const setUserFlag = (node: TreeNode, on: boolean, flag: "data" | "autom" = "data") =>
-  mutate(() => api.setUserFlag(node.relParts, on, flag), node.relParts);
+export const setUserFlag = (node: TreeNode, on: boolean, flag: "data" | "autom" = "data") => mutate(() => api.setUserFlag(node.relParts, on, flag), node.relParts);
 
-export const setReviewAutomation = (node: TreeNode, automation: keyof Picks, on: boolean) =>
-  mutate(() => api.setReviewAutomation(node.relParts, automation, on), node.relParts);
+export const setReviewAutomation = (node: TreeNode, automation: keyof Picks, on: boolean) => mutate(() => api.setReviewAutomation(node.relParts, automation, on), node.relParts);
 
 // What comes in from outside may break the storage's rules, so the refresh checks run right after it lands, keeping the drop notice.
 async function revalidate(): Promise<void> {
@@ -680,9 +698,7 @@ export const moveFiles = (sources: string[][], target: string[], copy: boolean) 
       doneNotice = dropNotice(placed, mutation.warnings);
     },
     `${copy ? "Copying" : "Moving"} files to "${target[target.length - 1]}"…`,
-  ).then(async (ok) => {
-    if (ok) await revalidate();
-  });
+  ).then(async (ok) => { if (ok) await revalidate(); });
 
 // A folder moved out of the storage on purpose loses its record, instead of staying listed as missing.
 export const forgetMoved = (sources: string[][]) =>
@@ -712,9 +728,7 @@ export const moveFolders = (sources: string[][], destination: string[], copy: bo
       if (failures.length > 0) setStatus("error", failures.join(". "));
     },
     `${copy ? "Copying" : "Moving"} ${sources.length === 1 ? `"${sources[0][sources[0].length - 1]}"` : `${sources.length} folders`} to "${destination[destination.length - 1]}"…`,
-  ).then(async (ok) => {
-    if (ok) await revalidate();
-  });
+  ).then(async (ok) => { if (ok) await revalidate(); });
 
 export const resolveInvalid = (relParts: string[], resolution: Resolution) =>
   run(
@@ -810,13 +824,16 @@ const UNDO_HINT = "Changed your mind? Ctrl+Z puts it back for 2 hours, or until 
 
 // The transfer window follows a deletion from its first item to its last, however many calls it takes.
 async function tracked<T>(targets: string[][], work: () => Promise<T>): Promise<T> {
-  await api.beginDelete(targets).catch((e: unknown) => reportError("warning", e, "Transfer progress"));
+  const job = await api.beginDelete(targets).catch((e: unknown) => {
+    reportError("warning", e, "Transfer progress");
+    return null;
+  });
   try {
     const done = await work();
     if (!targets.some(inSystem)) noteDeleted(targets.length);
     return done;
   } finally {
-    await api.endDelete().catch((e: unknown) => reportError("warning", e, "Transfer progress"));
+    if (job !== null) await api.endDelete(job).catch((e: unknown) => reportError("warning", e, "Transfer progress"));
   }
 }
 

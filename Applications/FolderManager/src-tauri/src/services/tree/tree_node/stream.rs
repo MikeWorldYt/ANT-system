@@ -31,7 +31,8 @@ pub fn stream_children(root: &Path, data: &Mapping, parent: &[String], cancelled
         fill_at(root, data, std::slice::from_mut(&mut node), limit)?;
         Ok(node)
     };
-    if !in_chunks(level_entries(root, data, parent, limit)?, cancelled, build, send)? {
+    let Some(entries) = level_entries(root, data, parent, limit, &cancelled)? else { return Ok(None) };
+    if !in_chunks(entries, cancelled, build, send)? {
         return Ok(None);
     }
     mark_moves(&mut folders);

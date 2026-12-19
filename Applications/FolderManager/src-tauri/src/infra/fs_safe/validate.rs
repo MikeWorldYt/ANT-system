@@ -10,9 +10,9 @@ use crate::domain::error::{FmError, R};
 // NTFS limits a name to 255 UTF-16 code units, not bytes.
 pub(crate) const MAX_NAME_UNITS: usize = 255;
 const RESERVED_DEVICES: &[&str] = &[
-    "CON", "PRN", "AUX", "NUL",
-    "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-    "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+    "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "COM¹", "COM²", "COM³",
+    "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9", "LPT¹", "LPT²", "LPT³",
 ];
 
 pub fn validate_component(name: &str) -> R<()> {
@@ -146,14 +146,7 @@ mod tests {
         let dir = TempDir::new("resolve-link");
         let outside = TempDir::new("resolve-outside");
         let link = dir.path().join("01.Link");
-        let made = std::os::windows::fs::symlink_dir(outside.path(), &link).is_ok()
-            || std::process::Command::new("cmd")
-                .args(["/C", "mklink", "/J"])
-                .arg(&link)
-                .arg(outside.path())
-                .output()
-                .is_ok_and(|o| o.status.success());
-        if !made {
+        if !(std::os::windows::fs::symlink_dir(outside.path(), &link).is_ok() || crate::test_support::junction(&link, outside.path())) {
             eprintln!("skipped: could not create a symlink or junction");
             return;
         }
@@ -170,6 +163,15 @@ mod tests {
         assert!(validate_component("CONSOLE").is_ok());
         assert!(validate_component("LPT0").is_ok());
         assert!(validate_component(&"a".repeat(255)).is_ok());
+    }
+
+    #[test]
+    fn rejects_console_and_superscript_device_names() {
+        for device in ["CONIN$", "CONOUT$", "COM¹", "COM²", "COM³", "LPT¹", "LPT²", "LPT³"] {
+            for name in [device.to_string(), device.to_lowercase(), format!("{device}.txt"), format!("{}.tar.gz", device.to_lowercase())] {
+                assert!(validate_component(&name).is_err(), "{name}");
+            }
+        }
     }
 
     #[test]
@@ -211,13 +213,7 @@ mod tests {
         let dir = TempDir::new("redirect-junction");
         let outside = TempDir::new("redirect-outside");
         let link = dir.path().join("j");
-        let made = std::process::Command::new("cmd")
-            .args(["/C", "mklink", "/J"])
-            .arg(&link)
-            .arg(outside.path())
-            .output()
-            .is_ok_and(|o| o.status.success());
-        if !made {
+        if !crate::test_support::junction(&link, outside.path()) {
             eprintln!("skipped: could not create a junction");
             return;
         }
@@ -249,7 +245,7 @@ mod tests {
         }
 
         #[test]
-        fn device_names_are_refused_in_any_case_and_with_any_extension(device in prop::sample::select(RESERVED_DEVICES.to_vec()), upper in prop::collection::vec(any::<bool>(), 4), ext in "([.][A-Za-z0-9]{1,4}){0,2}") {
+        fn device_names_are_refused_in_any_case_and_with_any_extension(device in prop::sample::select(RESERVED_DEVICES.to_vec()), upper in prop::collection::vec(any::<bool>(), 7), ext in "([.][A-Za-z0-9]{1,4}){0,2}") {
             let cased: String = device.chars().zip(&upper).map(|(c, up)| if *up { c.to_ascii_uppercase() } else { c.to_ascii_lowercase() }).collect();
             let name = format!("{cased}{ext}");
             prop_assert!(validate_component(&name).is_err(), "{:?}", name);

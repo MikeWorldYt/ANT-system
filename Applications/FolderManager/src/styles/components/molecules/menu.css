@@ -13,10 +13,11 @@
   display: flex; flex: 1 1 0; flex-direction: column; align-items: center; gap: 3px; min-width: max-content;
   padding: 6px 6px 4px; border-radius: var(--radius-xs); font-size: var(--fs-caption); text-align: center;
 }
-.ctx-quick > .ctx-item > .gui-icon { width: 18px; height: 18px; }
+.ctx-quick > .ctx-item > .gui-icon { width: var(--icon-lg); height: var(--icon-lg); }
+.ctx-quick > .ctx-item.ctx-add > .gui-icon { color: var(--accent); }
 /* Room on the left of the node menu for an icon, kept free on rows without one so the labels line up. */
 .ctx-node > .ctx-item, .ctx-node > .ctx-sub > .ctx-item { padding-left: 34px; }
-.ctx-node > .ctx-item > .gui-icon { position: absolute; left: 10px; top: 50%; width: 16px; height: 16px; transform: translateY(-50%); }
+.ctx-node > .ctx-item > .gui-icon { position: absolute; left: 10px; top: 50%; width: var(--icon-md); height: var(--icon-md); transform: translateY(-50%); }
 .ctx-node > .ctx-item.ctx-favorite-add > .gui-icon { color: var(--st-progress); }
 .ctx-node > .ctx-item.ctx-important-add > .gui-icon { color: var(--accent); }
 .ctx-item {
@@ -28,14 +29,13 @@
 .ctx-item.danger { color: var(--delete-hover); }
 .ctx-item[aria-disabled="true"] { color: var(--disabled-text); cursor: default; background: transparent; }
 .ctx-group .ctx-item, .ctx-flyout .ctx-item { padding-left: 30px; }
-.ctx-flyout[hidden] { display: none; }
 .ctx-sub-trigger { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .ctx-sub-trigger[aria-expanded="true"] { background: var(--highlight); }
-.ctx-sub-trigger .gui-icon { width: 12px; height: 12px; color: var(--muted); }
+.ctx-sub-trigger .gui-icon { width: var(--icon-sm); height: var(--icon-sm); color: var(--muted); }
 /* The active choice of any picker is marked by an accent bar, as the status picker marks its own in the status color. */
 .ctx-item[aria-checked="true"]:not(.ctx-status) { background: var(--highlight); box-shadow: inset 3px 0 0 var(--accent); }
 .ctx-item.ctx-status { display: flex; align-items: center; gap: 8px; padding-left: 10px; }
-.ctx-status .gui-icon { width: 16px; height: 16px; flex: none; }
+.ctx-status .gui-icon { width: var(--icon-md); height: var(--icon-md); flex: none; }
 .ctx-status[aria-checked="true"]::before { content: none; }
 .ctx-status[aria-checked="true"] { background: var(--highlight); box-shadow: inset 3px 0 0 var(--st); font-weight: 600; }
 .ctx-menu[role="listbox"] .ctx-item[aria-disabled="true"] { padding-left: 10px; }
@@ -43,7 +43,7 @@
 .ctx-iconed > .ctx-icon { position: absolute; left: 9px; top: 50%; width: 14px; height: 14px; transform: translateY(-50%); color: var(--muted); }
 .ctx-iconed > .ctx-icon.ctx-icon-flip { transform: translateY(-50%) rotate(180deg); }
 .ctx-iconed[aria-checked="true"] > .ctx-icon { color: var(--accent); }
-.ctx-iconed > .ctx-lead { width: 16px; height: 16px; }
+.ctx-iconed > .ctx-lead { width: var(--icon-md); height: var(--icon-md); }
 .ctx-check { padding-left: 30px; }
 .ctx-item.ctx-check[aria-checked="true"] { background: none; box-shadow: none; }
 .ctx-item.ctx-check[aria-checked="true"]::before { content: "✓"; position: absolute; left: 11px; color: var(--accent); }

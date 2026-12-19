@@ -24,6 +24,7 @@ export function nativeBackgroundMenu(parts: string[], views: ViewPicker, close: 
   captioned(add, "Folder");
   paste.prepend(guiIcon("paste"));
   reload.prepend(guiIcon("refresh"));
+  add.classList.add("ctx-add");
   add.prepend(guiIcon("add"));
   return {
     items: [open, ...subs.map((s) => s.trigger), reload, properties],

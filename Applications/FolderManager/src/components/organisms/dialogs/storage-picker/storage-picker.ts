@@ -18,8 +18,7 @@ export type PickResult = "opened" | "created" | null;
 
 export const sameFolder = (a: string, b: string): boolean => a.replace(/[\\/]+$/, "").toLowerCase() === b.replace(/[\\/]+$/, "").toLowerCase();
 
-const option = (title: string, text: string, control: HTMLElement): HTMLElement =>
-  el("div", { class: "picker-option" }, el("div", {}, el("strong", {}, title), el("p", {}, text)), control);
+const option = (title: string, text: string, control: HTMLElement): HTMLElement => el("div", { class: "picker-option" }, el("div", {}, el("strong", {}, title), el("p", {}, text)), control);
 
 // The onboarding form fills the window and cannot be dismissed, since the app has nothing to show without a Storage.
 export async function storagePicker(current: string | null, onboarding = false): Promise<PickResult> {

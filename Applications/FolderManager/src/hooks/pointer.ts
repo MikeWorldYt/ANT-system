@@ -38,6 +38,18 @@ export const countAbove = (items: Element[], y: number): number =>
     return r.top + r.height / 2 < y;
   }).length;
 
+export const LIFTED = "is-lifted";
+export const SORTING = "is-sorting";
+const DROP_BEFORE = "drop-before";
+const DROP_AFTER = "drop-after";
+
+export function mark(all: Element[], slot: number | null): void {
+  for (const r of all) r.classList.remove(DROP_BEFORE, DROP_AFTER);
+  if (slot === null) return;
+  if (slot < all.length) all[slot]?.classList.add(DROP_BEFORE);
+  else all[all.length - 1]?.classList.add(DROP_AFTER);
+}
+
 export function dragGhost(label: string): HTMLElement {
   const ghost = el("div", { class: "drag-ghost", "aria-hidden": "true" }, label);
   document.body.append(ghost);

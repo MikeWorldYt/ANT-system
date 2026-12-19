@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use super::gate::WRITES_KEY;
 use super::protocol::{RpcError, INVALID_PARAMS};
 use super::schema::{object, output, strings};
-use super::tools::args;
+use super::tools::{args, entry, reads, writes};
 use super::Server;
 use crate::commands::settings::check;
 use crate::domain::error::{FmError, R};
@@ -40,14 +40,12 @@ pub(super) fn list() -> Vec<Value> {
         .iter()
         .chain(std::iter::once(&SWITCH))
         .map(|(name, title, description, schemas)| {
-            let (input, out) = schemas();
-            let read = name.starts_with("get_") || name.starts_with("list_");
-            let annotations = if read {
-                json!({ "title": title, "readOnlyHint": true, "openWorldHint": *name == "list_extension_library" })
+            let annotations = if name.starts_with("get_") || name.starts_with("list_") {
+                reads(title, *name == "list_extension_library")
             } else {
-                json!({ "title": title, "readOnlyHint": false, "destructiveHint": *name == "remove_extension", "idempotentHint": *name != "install_extension", "openWorldHint": *name == "install_extension" })
+                writes(title, *name == "remove_extension", *name != "install_extension", *name == "install_extension")
             };
-            json!({ "name": name, "title": title, "description": description, "inputSchema": input, "outputSchema": out, "annotations": annotations })
+            entry(name, title, description, schemas(), annotations)
         })
         .collect()
 }
@@ -175,9 +173,9 @@ pub(super) fn call(server: &Server, name: &str, arguments: &Value) -> Result<R<V
             args::<NoArgs>(name, arguments)?;
             (|| {
                 let current = server.storage().and_then(|s| s.root()).ok();
-                let rows: Vec<Value> = known_list()?
+                let rows: Vec<Value> = known::with_current(known_list()?, current.as_deref())
                     .into_iter()
-                    .map(|p| json!({ "path": p, "name": rename::folder_name(&p), "exists": crate::infra::scan::find_root(&p).is_some(), "current": current.as_deref() == Some(p.as_path()) }))
+                    .map(|(p, on)| json!({ "path": p, "name": rename::folder_name(&p), "exists": crate::infra::scan::find_root(&p).is_some(), "current": on }))
                     .collect();
                 Ok(json!({ "storages": rows }))
             })()

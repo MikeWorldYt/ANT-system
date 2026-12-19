@@ -1,5 +1,6 @@
 // A pretend file explorer window for the tour: its files drag onto a folder of the demo Storage and nothing on disk is read or moved.
 import { el } from "../../dom";
+import { reducedMotion } from "../../../services/motion";
 import { fileIcon } from "../../../services/demo/demo-storage";
 
 export interface FakeFile {
@@ -47,7 +48,7 @@ export function fakeExplorer(accepts: (target: Element) => boolean, dropped: (fi
   function playHint(): void {
     const row = list.querySelector(".fx-file");
     const target = hintTarget();
-    if (!row || !target || hint) return;
+    if (!row || !target || hint || reducedMotion()) return;
     const from = row.getBoundingClientRect();
     const to = target.getBoundingClientRect();
     const label = row.querySelector(".fx-name")?.textContent ?? "";

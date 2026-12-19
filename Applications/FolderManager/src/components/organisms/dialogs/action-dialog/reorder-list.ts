@@ -1,5 +1,5 @@
 // One group of the reorder dialog: rows to select like the views, moved as a block by pointer or Alt+Arrow; HTML5 drag events never reach the webview.
-import { countAbove, pastThreshold, pointOf, released, type Point } from "../../../../hooks/pointer";
+import { LIFTED, SORTING, countAbove, mark, pastThreshold, pointOf, released, type Point } from "../../../../hooks/pointer";
 import { el } from "../../../dom";
 import { folderIcon, kindIcon } from "../../../atoms/icons";
 import { fitBlock } from "../../../../services/store/id-fit";
@@ -7,11 +7,6 @@ import { idRow, paintRow, rowKey, type IdGroup, type RowResult } from "./reorder
 import type { TreeNode } from "../../../../services/ipc/types";
 
 export type { IdGroup, RowResult } from "./reorder-row";
-
-const LIFTED = "is-lifted";
-const SORTING = "is-sorting";
-const DROP_BEFORE = "drop-before";
-const DROP_AFTER = "drop-after";
 
 interface Drag {
   name: string;
@@ -122,19 +117,11 @@ export function idList(group: IdGroup, icons: Map<string, TreeNode>, onChange: (
     return sameOrder(placed(d.block, at)) ? null : slot;
   }
 
-  function mark(slot: number | null): void {
-    const all = rows();
-    for (const r of all) r.classList.remove(DROP_BEFORE, DROP_AFTER);
-    if (slot === null) return;
-    if (slot < all.length) all[slot]?.classList.add(DROP_BEFORE);
-    else all[all.length - 1]?.classList.add(DROP_AFTER);
-  }
-
   function end(): void {
     if (!drag) return;
     for (const r of rows()) r.classList.remove(LIFTED);
     list.classList.remove(SORTING);
-    mark(null);
+    mark(rows(), null);
     document.removeEventListener("keydown", onEscape, true);
     window.removeEventListener("blur", end);
     drag = null;
@@ -180,7 +167,7 @@ export function idList(group: IdGroup, icons: Map<string, TreeNode>, onChange: (
       window.addEventListener("blur", end);
     }
     drag.slot = slotAt(drag, ev.clientY);
-    mark(drag.slot);
+    mark(rows(), drag.slot);
   });
   list.addEventListener("pointerup", () => {
     const done = drag;

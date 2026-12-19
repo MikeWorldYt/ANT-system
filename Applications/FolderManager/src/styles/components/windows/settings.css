@@ -18,8 +18,9 @@ dialog.settings-window::backdrop { background: rgb(0 0 0 / 0.6); }
 }
 .sw-nav:hover { color: var(--text); background: var(--field-bg); }
 .sw-nav[aria-current="page"] { color: var(--text); background: var(--highlight); }
-.sw-nav .gui-icon { width: 16px; height: 16px; flex: none; }
-.sw-nav.dim { opacity: 0.35; }
+.sw-nav .gui-icon { width: var(--icon-md); height: var(--icon-md); flex: none; }
+.sw-nav.dim { font-style: italic; }
+.sw-nav.dim .gui-icon { opacity: 0.6; }
 .sw-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .sw-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 24px 12px; border-bottom: 1px solid var(--border); }
 .sw-head h2 { margin: 0; font-size: var(--fs-headline); color: var(--title); }
@@ -27,20 +28,19 @@ dialog.settings-window::backdrop { background: rgb(0 0 0 / 0.6); }
 .sw-body h3 { margin: 22px 0 2px; font-size: var(--fs-label); font-weight: 600; color: var(--title); }
 .sw-combo { display: flex; align-items: center; }
 .sw-keys { display: flex; align-items: center; gap: 4px; padding: 4px 6px; font: inherit; color: var(--muted); background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
-.sw-combo-remove { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; color: var(--muted); background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
-.sw-combo-remove .gui-icon { width: 12px; height: 12px; }
+.sw-combo-remove { display: grid; place-items: center; width: var(--ctl-xs); height: var(--ctl-xs); padding: 0; color: var(--muted); background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
+.sw-combo-remove .gui-icon { width: var(--icon-sm); height: var(--icon-sm); }
 .sw-keys:hover, .sw-combo-remove:hover { color: var(--text); background: var(--highlight); }
 .sw-keys:focus-visible, .sw-combo-remove:focus-visible { outline: 2px solid var(--button); outline-offset: 0; }
-.sw-keys kbd { padding: 1px 6px; font: 9pt "Cascadia Mono", Consolas, monospace; color: var(--text); background: var(--field-bg); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: var(--radius-xs); }
+.sw-keys kbd { padding: 1px 6px; font: var(--fs-label) "Cascadia Mono", Consolas, monospace; color: var(--text); background: var(--field-bg); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: var(--radius-xs); }
 .sw-name { box-sizing: border-box; max-width: 220px; padding: 6px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--field-bg); border-radius: var(--radius-sm); }
 .sw-empty { padding: 40px 0; color: var(--muted); text-align: center; }
-.sw-search-input:focus-visible, .sw-nav:focus-visible { outline: 2px solid var(--button); outline-offset: 2px; }
 .sw-rail { flex: 0 1 300px; min-width: 240px; }
 .sw-rail-list { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .sw-rail li { position: relative; display: flex; align-items: center; gap: 10px; padding: 4px 6px; border-radius: var(--radius-sm); cursor: grab; user-select: none; }
 .sw-rail li:hover { background: var(--field-bg); }
 .sw-rail li:focus-visible { outline: 2px solid var(--button); outline-offset: 0; }
-.sw-rail li > .gui-icon { flex: none; width: 18px; height: 18px; }
+.sw-rail li > .gui-icon { flex: none; width: var(--icon-lg); height: var(--icon-lg); }
 .sw-rail-label { flex: 1; min-width: 0; }
 .sw-rail-list.is-sorting, .sw-rail-list.is-sorting * { cursor: grabbing; }
 .sw-rail li.is-lifted { opacity: 0.5; background: var(--field-bg); }
@@ -53,3 +53,11 @@ dialog.settings-window::backdrop { background: rgb(0 0 0 / 0.6); }
 .sw-about-name { font-size: var(--fs-title); color: var(--title); }
 .sw-about-version { color: var(--muted); }
 .sw-fixed { min-width: 88px; padding: 6px 14px; }
+.sw-cmd-editor { display: flex; flex: 1 1 100%; flex-direction: column; gap: 8px; align-items: flex-start; }
+.sw-cmds { display: flex; flex-direction: column; gap: 6px; width: 100%; margin: 0; padding: 0; list-style: none; }
+.sw-cmd { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sw-cmd .sw-input { flex: 1 1 200px; }
+.sw-cmd .sw-cmd-name { flex: 0 1 120px; }
+.sw-cmd-option { display: flex; align-items: center; gap: 4px; color: var(--muted); white-space: nowrap; }
+.sw-cmd-status:empty { display: none; }
+.sw-cmd-status { color: var(--muted); }

@@ -57,9 +57,7 @@ export function attachMenu(anchor: HTMLElement, label: string, choices: () => Me
         ev.preventDefault();
       } else rove(items, ev);
     });
-    menu.addEventListener("focusout", (ev) => {
-      if (!menu.contains(ev.relatedTarget as Node | null)) close(false);
-    });
+    menu.addEventListener("focusout", (ev) => { if (!menu.contains(ev.relatedTarget as Node | null)) close(false); });
     // Keeps a press on the menu padding from blurring the focused item, which would close the menu.
     menu.addEventListener("mousedown", (ev) => ev.preventDefault());
     const r = anchor.getBoundingClientRect();

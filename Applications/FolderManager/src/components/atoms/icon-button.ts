@@ -9,8 +9,6 @@ export function iconButton(label: string, icon: GuiIcon, onClick?: () => void): 
     if (isDisabled(b)) ev.stopImmediatePropagation();
     else onClick?.();
   });
-  b.addEventListener("keydown", (ev) => {
-    if (isDisabled(b) && ev.key === "ArrowDown") ev.stopImmediatePropagation();
-  });
+  b.addEventListener("keydown", (ev) => { if (isDisabled(b) && ev.key === "ArrowDown") ev.stopImmediatePropagation(); });
   return b;
 }

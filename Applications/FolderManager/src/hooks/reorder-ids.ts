@@ -17,8 +17,7 @@ const SKIP_PREF = WARNING_SKIPS.reorder;
 // The backend marks the slot nodes a move may swap; those are the nodes a reorder renumbers.
 const numbered = (nodes: TreeNode[]): number => nodes.filter((n) => n.actions.moveUp || n.actions.moveDown).length;
 
-const worknodes = (nodes: TreeNode[]): number =>
-  nodes.filter((n) => !n.file && !n.ghost && !n.linked && !n.locked && n.nodeType?.base === "WKB" && isTracked(n.name)).length;
+const worknodes = (nodes: TreeNode[]): number => nodes.filter((n) => !n.file && !n.ghost && !n.linked && !n.locked && n.nodeType?.base === "WKB" && isTracked(n.name)).length;
 
 // A folder whose children are not loaded yet is offered when it has any; the plan counts them once read.
 export function canReorderIds(folder: TreeNode): boolean {

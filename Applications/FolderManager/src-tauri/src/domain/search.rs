@@ -8,9 +8,13 @@ pub fn canonical_key(key: &str) -> String {
     if OWNER_KEYS.contains(&key.as_str()) { OWNER_KEYS[0].to_string() } else if key == "tags" { "tag".to_string() } else { key }
 }
 
-// The tags of a node are stored as one ", "-joined value, so a whole-value match looks at each of them.
+// The tags and the owners of a node are stored as one ", "-joined value, so a whole-value match looks at each of them.
 pub const TAG_KEY: &str = "tag";
-pub const TAG_SEPARATOR: &str = ", ";
+pub const LIST_SEPARATOR: &str = ", ";
+
+pub fn is_list_key(key: &str) -> bool {
+    key == TAG_KEY || key == OWNER_KEYS[0]
+}
 
 // `in`, its alias `from` and `exclude` complete folders rather than a field, so they are not folded into a field name.
 pub fn suggest_key(key: &str) -> String {

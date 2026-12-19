@@ -1,4 +1,4 @@
 /* Status field of the details form. */
 .status-picker { display: flex; align-items: center; gap: 6px; text-align: left; cursor: pointer; }
-.status-picker .gui-icon { width: 16px; height: 16px; flex: none; }
-.status-picker .gui-icon:last-child { width: 12px; height: 12px; margin-left: auto; color: var(--disabled-text); }
+.status-picker .gui-icon { width: var(--icon-md); height: var(--icon-md); flex: none; }
+.status-picker .gui-icon:last-child { width: var(--icon-sm); height: var(--icon-sm); margin-left: auto; color: var(--disabled-text); }

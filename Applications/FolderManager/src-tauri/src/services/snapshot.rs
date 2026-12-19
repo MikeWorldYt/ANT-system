@@ -6,6 +6,7 @@ use serde_yaml::Mapping;
 use crate::domain::model::Copies;
 use crate::domain::error::R;
 use crate::infra::fs_safe::StorageLock;
+use crate::infra::scan::{forget_listings, ListingScope};
 use crate::infra::storage::db::Store;
 use crate::services::index::footprint;
 use crate::services::index::search_index;
@@ -18,17 +19,32 @@ pub fn snapshot(root: &Path, mode: Copies) -> R<TreeSnapshot> {
 
 // `index` is off for automatic refreshes, which leave the full search rebuild to the manual one unless the index is empty.
 pub(crate) fn snapshot_data(root: &Path, mode: Copies, index: bool) -> R<(TreeSnapshot, Mapping)> {
-    let base = tree_store::load(root)?;
-    let mut data = base.clone();
+    let (tree, data) = synced_tree(root, mode)?;
+    if index || Store::open_or_create(root)?.fields_empty()? {
+        search_index::rebuild_from_nodes(root, &tree.nodes)?;
+    }
+    Ok((tree, data))
+}
+
+// The first load hands the search index to Storage::defer_index, so the window paints before it is written.
+pub(crate) fn snapshot_unindexed(root: &Path, mode: Copies) -> R<TreeSnapshot> {
+    synced_tree(root, mode).map(|(tree, _)| tree)
+}
+
+fn synced_tree(root: &Path, mode: Copies) -> R<(TreeSnapshot, Mapping)> {
+    // The sync, footprint and build passes share one listing per folder instead of each reading it.
+    let _listings = ListingScope::open();
+    let (mut data, mark) = tree_store::load_marked(root)?;
     let mut changed = settle(root, &mut data)?;
     let mut copies = Vec::new();
     let mut warnings = Vec::new();
     if changed || !footprint::scan(root, &data)?.is_clean() {
         // Reloading under the file lock keeps this save from overwriting another process's edit.
         let _lock = StorageLock::acquire(root)?;
-        let fresh = tree_store::load(root)?;
         // An untouched db means the unlocked pass already holds the synced tree, so the disk walk is not repeated.
-        if fresh != base {
+        if let Some(fresh) = tree_store::reload_changed(root, &mark)? {
+            // Another process changed the storage meanwhile, so the folders are listed afresh too.
+            forget_listings();
             data = fresh;
             changed |= settle(root, &mut data)?;
         }
@@ -48,16 +64,18 @@ pub(crate) fn snapshot_data(root: &Path, mode: Copies, index: bool) -> R<(TreeSn
     tree.copies = copies;
     tree.warnings = warnings;
     fill_children(root, &data, &mut tree.nodes)?;
-    if index || Store::open_or_create(root)?.fields_empty()? {
-        search_index::rebuild_from_nodes(root, &tree.nodes)?;
-    }
     Ok((tree, data))
 }
 
 // Both always run, as the portfolio pass must see every folder the sync just added.
 fn settle(root: &Path, data: &mut Mapping) -> R<bool> {
     let synced = tree_store::sync(root, data)?;
-    Ok(tree_store::reconcile_portfolios_all(root, data)? | synced)
+    let reconciled = tree_store::reconcile_portfolios_all(root, data)?;
+    // A portfolio made or removed on disk changes its level's listing.
+    if reconciled {
+        forget_listings();
+    }
+    Ok(reconciled | synced)
 }
 
 #[cfg(test)]
@@ -83,5 +101,49 @@ mod tests {
         let data = tree_store::load(dir.path()).unwrap();
         assert_eq!(tree_store::get_type(&data, &rel(&["01.A", "01.B", "01.C", "01.D"])), "NODE-L4");
         assert!(get_node(&data, &rel(&["01.A", "01.B", "01.C", "01.D", "01.E"])).is_none());
+    }
+
+    #[test]
+    fn the_shared_listings_build_the_same_tree_as_fresh_reads() {
+        let dir = TempDir::new("shared-listings");
+        for d in ["01.A/01.B/.git", "01.A/02.C/01.D", "01.A/03.E", "01.A/98.Rev/01.F", "02.G/.github"] {
+            dir.mkdir(d);
+        }
+        for file in ["01.A/03.E/.gitignore", "01.A/02.C/01.D/.gitignore"] {
+            std::fs::write(dir.path().join(file), "x").unwrap();
+        }
+        let shared = snapshot_unindexed(dir.path(), Copies::Tail).unwrap();
+        let data = tree_store::load(dir.path()).unwrap();
+        let mut fresh = build_tree(dir.path(), &data, shared.yaml_changed).unwrap();
+        fill_children(dir.path(), &data, &mut fresh.nodes).unwrap();
+        assert_eq!(shared.nodes, fresh.nodes);
+        let node = |parts: &[&str]| {
+            let mut at = &shared.nodes;
+            let mut found = None;
+            for part in parts {
+                let n = at.iter().find(|n| n.name == *part).unwrap();
+                found = Some(n);
+                at = n.children.as_ref().unwrap_or(at);
+            }
+            found.map(|n| (n.has_folders, n.is_git)).unwrap()
+        };
+        assert_eq!(node(&["01.A"]), (true, false));
+        assert_eq!(node(&["01.A", "01.B"]), (true, true));
+        assert_eq!(node(&["01.A", "02.C"]), (true, false));
+        assert_eq!(node(&["01.A", "02.C", "01.D"]), (false, true));
+        assert_eq!(node(&["01.A", "03.E"]), (false, true));
+        assert_eq!(node(&["01.A", "98.Rev"]), (true, false));
+        assert_eq!(node(&["02.G"]), (true, true));
+    }
+
+    #[test]
+    fn a_search_before_the_deferred_index_is_written_waits_for_it() {
+        let dir = crate::test_support::work("deferred-index");
+        let storage = crate::app::storage_session::Storage::resolve(dir.path().to_path_buf());
+        let tree = snapshot_unindexed(dir.path(), Copies::Tail).unwrap();
+        assert!(Store::open_or_create(dir.path()).unwrap().fields_empty().unwrap());
+        storage.defer_index(dir.path(), tree.nodes);
+        let found = storage.with_reader(|store| store.search(&crate::domain::search::parse_query("keep"))).unwrap();
+        assert_eq!(found, [rel(&["100.WORK", "01.A", "01.Keep"])]);
     }
 }

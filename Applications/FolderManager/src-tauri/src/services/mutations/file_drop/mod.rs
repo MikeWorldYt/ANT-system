@@ -6,6 +6,7 @@ mod tests;
 mod transfer;
 mod worknode;
 
+pub(crate) use plain::belongs_to_app;
 pub(super) use transfer::copy_tree;
 pub(crate) use target::landing;
 pub(crate) use transfer::copy_whole;
@@ -19,12 +20,12 @@ use super::{exactly_on_disk, finish, load_synced_at, locate, register_ids, scope
 use crate::domain::error::{FmError, R};
 use crate::domain::names::is_worknode_name;
 use crate::domain::tree_types::{child_entries, type_base};
-use crate::infra::fs_safe::{io_err, resolve, Journal, StorageLock};
+use crate::infra::fs_safe::{io_err, recheck_links, resolve, Journal, StorageLock};
 use crate::services::tree::tree_node::is_reserved;
 use crate::services::tree::tree_store::{self, get_node};
 use crate::services::tree::{depth, review_links};
 use plain::{place_folder, Outcome, Place};
-use target::{destination, lacks_review};
+use target::{destination, inside_support, lacks_review};
 use worknode::{Worknode, WorknodeDrop};
 
 const ALREADY_INSIDE: &str = "it is already in the storage; drag it inside the app to move it";
@@ -87,7 +88,8 @@ fn place_all(
 ) -> R<DropOutcome> {
     let copy = placement == Placement::Copy;
     // Made before the lock is taken, since the restore takes it itself.
-    if !review_links::is_link_path(target) && get_node(&tree_store::load(root)?, target).is_some_and(|n| lacks_review(target, n)) {
+    let tree = tree_store::load(root)?;
+    if !review_links::is_link_path(target) && !inside_support(&tree, target) && get_node(&tree, target).is_some_and(|n| lacks_review(target, n)) {
         crate::services::index::review_folders::restore(root)?;
     }
     let _lock = StorageLock::acquire(root)?;
@@ -111,6 +113,7 @@ fn place_all(
     // A 998.Review link stands for its owner's review folder, so its files go there whatever the owner's type.
     let dest_rel = match (&owner, node) {
         (Some(owner), _) => review_links::rev_path(root, owner).split('/').map(str::to_string).collect(),
+        (None, Some(_)) if inside_support(&data, target) => target.to_vec(),
         (None, Some(node)) => destination(target, node)?,
         (None, None) if past_limit && !is_reserved(&target[..1]) => target.to_vec(),
         (None, None) => return Err(FmError::NotFound { rel_parts: target.to_vec() }),
@@ -138,8 +141,10 @@ fn place_all(
     // A worknode sits directly in the node it was dropped on, unlike files, which go to its review folder.
     let node_dir = resolve(root, target)?;
     let boards = WorknodeDrop { root, dest_rel: target, dest: &node_dir, copy, inside: placement == Placement::MoveUntracked, recycle };
+    // Each placement re-walks its destination, since a folder can turn into a link while earlier items move.
+    let recheck = |dir: &Path| recheck_links(root, dir).map_err(|e| e.to_string());
     for src in folders {
-        match boards.place(&mut data, src, replace.contains(src), &mut journal) {
+        match recheck(&node_dir).and_then(|()| boards.place(&mut data, src, replace.contains(src), &mut journal)) {
             Ok(Worknode::Placed(name, note)) => {
                 moved_worknode = true;
                 if let Some(note) = note {
@@ -153,7 +158,7 @@ fn place_all(
     }
     // Any other folder lands as it is; the format validation then asks what it becomes.
     for src in plain {
-        match place_folder(&storage, &node_dir, src, placement, recycle, &mut journal) {
+        match recheck(&node_dir).and_then(|()| place_folder(&storage, &node_dir, src, placement, recycle, &mut journal)) {
             Ok((name, note)) => {
                 if let Some(note) = note {
                     warnings.push(format!("{}: {note}", src.display()));
@@ -177,7 +182,7 @@ fn place_all(
         recycle,
     };
     for src in files {
-        match place.one(&mut journal, src) {
+        match recheck(&dest).and_then(|()| place.one(&mut journal, src)) {
             Ok(Outcome::Placed(name, note)) => {
                 if let Some(note) = note {
                     warnings.push(format!("{}: {note}", src.display()));

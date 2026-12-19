@@ -2,6 +2,8 @@
 import { sortedForColumns } from "../services/store/sort";
 import { isReviewRoot } from "../services/store/node-info";
 import { findNode, keyOf, listed, sortOf, state } from "../services/store/state";
+import { isRenderingOther } from "./split";
+import { activeScope, filterNodes } from "../services/store/scope-filter";
 import { virtualNodes } from "../services/store/virtual";
 import { partialRows } from "../services/store/listing";
 import type { TreeNode } from "../services/ipc/types";
@@ -33,9 +35,15 @@ export function buildColumns(opened: string | null, held: string | null = null):
   const cols: Column[] = [{ nodes: sorted(rootNodes, null), loading: false, parent: null, listing: false, pathKey: state.virtual === null ? (chain[0] ?? null) : null }];
   // An open virtual entry lists its folders beside the root, wherever they live, and its path continues from there.
   if (state.virtual !== null) cols.push({ nodes: virtualNodes(), loading: false, parent: null, listing: true, pathKey: chain[0] ?? null });
+  const scope = state.virtual === null && !isRenderingOther() ? activeScope() : null;
   for (const [i, key] of chain.entries()) {
     const open = findNode(key.split("/"));
     if (!open) break;
+    // The hits of a search typed after the folder's chip take the place of its contents, and end the path there.
+    if (key === scope) {
+      cols.push({ nodes: sorted(filterNodes(), open), loading: false, parent: open, listing: false, pathKey: chain[i + 1] ?? null });
+      continue;
+    }
     // An empty folder still opens when entered, so its column says it is empty.
     if (!open.hasChildren) {
       if (!open.file && key === opened) cols.push({ nodes: [], loading: false, parent: open, listing: false, pathKey: null });

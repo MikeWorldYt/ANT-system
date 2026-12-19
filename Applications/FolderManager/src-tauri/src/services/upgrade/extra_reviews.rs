@@ -9,9 +9,9 @@ use super::is_done;
 use crate::domain::error::{FmError, R};
 use crate::domain::names::{editable_part, is_legacy_support, support_kind};
 use crate::domain::tree_types::child_entries;
-use crate::infra::fs_safe::{dir_entries, io_err, join_rel, validate_component, Journal, StorageLock};
+use crate::infra::fs_safe::{dir_entries, io_err, join_rel, recheck_links, validate_component, Journal, StorageLock};
 use crate::infra::naming::free_name;
-use crate::infra::scan::list_subdirs;
+use crate::infra::scan::visible_folders;
 use crate::services::index::review_folders::{collect, is_review, kept_review};
 use crate::services::mutations::{child_rel, finish, load_synced_at, locate, persist, scope, split, subtrees, sync_branch_drift, Mutation};
 use crate::services::tree::depth;
@@ -38,7 +38,7 @@ pub fn extra_reviews(root: &Path) -> R<Vec<ExtraReview>> {
         if !dir.is_dir() {
             continue;
         }
-        let names = list_subdirs(&dir)?;
+        let names = visible_folders(&dir)?;
         let Some(keep) = kept_review(&names, editable_part(owner.last().map_or("", String::as_str))) else { continue };
         for name in names.iter().filter(|name| **name != keep && is_legacy_review(&data, &owner, name)) {
             found.push(ExtraReview { rel_parts: child_rel(&owner, name), name: name.clone(), keep: keep.clone() });
@@ -66,22 +66,25 @@ pub fn merge_extra_review(root: &Path, rel: &[String]) -> R<Mutation> {
     let into = locate(root, &data, &keep_rel)?.abs;
     let before = subtrees(&data, &[rel.to_vec()]);
     let mut journal = Journal::new();
-    match move_contents(&mut journal, &from, &into).and_then(|()| sync_branch_drift(root, &mut data, &keep_rel)) {
+    match move_contents(root, &mut journal, &from, &into).and_then(|()| sync_branch_drift(root, &mut data, &keep_rel)) {
         Ok(drift) => synced.absorb(drift),
         Err(e) => return Err(journal.abort("merge review", e)),
     }
     delete_key(&mut data, owner, name);
     let touched = scope(&synced, vec![rel.to_vec(), keep_rel]);
     persist(root, &data, journal, "merge review", &touched)?;
-    let warnings = fs::remove_dir(&from).err().map(|e| io_err("remove folder", &from, &e).to_string()).into_iter().collect();
+    let removed = recheck_links(root, &from).and_then(|()| fs::remove_dir(&from).map_err(|e| io_err("remove folder", &from, &e)));
+    let warnings = removed.err().map(|e| e.to_string()).into_iter().collect();
     Ok(finish(root, &data, false, None, warnings, touched).replacing(before))
 }
 
 // The journal's rename refuses an occupied name, so a file that appears after the free name was picked stops the merge instead of being replaced.
-fn move_contents(journal: &mut Journal, from: &Path, into: &Path) -> R<()> {
+fn move_contents(root: &Path, journal: &mut Journal, from: &Path, into: &Path) -> R<()> {
     for entry in dir_entries(from, "list folder")? {
         let entry = entry?;
         let landing = free_name(into, &entry.file_name().to_string_lossy(), &[])?;
+        recheck_links(root, from)?;
+        recheck_links(root, into)?;
         journal.rename(&entry.path(), &into.join(landing))?;
     }
     Ok(())

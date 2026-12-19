@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::protocol::{RpcError, INVALID_PARAMS};
-use super::tools::args;
+use super::tools::{args, entry, reads, writes};
 use super::view::Change;
 use super::retry::retrying;
 use super::gate::{MAX_BATCH, MAX_ENTRIES, MAX_FILES};
@@ -33,7 +33,7 @@ enum Kind {
 const TOOLS: [(&str, &str, &str, Schemas, Kind); 31] = [
     ("add_node", "Add folder", "Creates a folder inside `parent` (an empty parent adds a root category) with the given name.", schema::add_node, Kind::Change),
     ("add_folder", "Add plain folder", "Creates plain folders inside a worknode, untracked and without an id, e.g. `assets/kit`; anywhere else use add_node.", schema::add_folder, Kind::Change),
-    ("add_worknode", "Add worknode", "Creates a worknode inside `parent` with the given name; the app numbers it and fills it from the node's Outcomes defaults. `template` copies another ANT.TEMPLATES folder on top.", schema::add_worknode, Kind::Change),
+    ("add_worknode", "Add worknode", "Creates a worknode inside `parent` with the given name; the app numbers it and fills it from the node's Outcomes defaults. `template` copies another ANT.TEMPLATES folder on top, and `owner` sets its owners as set_owner does. When the user did not say which folder it goes in, call suggest_worknode_parent first and confirm the parent and owner with them.", schema::add_worknode, Kind::Change),
     ("rename", "Rename folder", "Renames a folder; its linked support and review folders follow.", schema::rename, Kind::Change),
     ("move", "Move folder", "Moves a folder into `destination`, where it takes the next free id.", schema::move_folder, Kind::Destructive),
     ("copy", "Copy folder", "Copies a folder into `destination`, keeping its id under the next free \"(n)\" name.", schema::move_folder, Kind::Change),
@@ -41,7 +41,7 @@ const TOOLS: [(&str, &str, &str, Schemas, Kind); 31] = [
     ("delete", "Delete folder", "Sends a folder to the Recycle Bin, never deleting it for good; a non-empty folder needs confirmNonEmpty.", schema::delete, Kind::Destructive),
     ("set_type", "Set type", "Makes a folder a NODE or a worknode (WKB), optionally with a worknode status.", schema::set_type, Kind::Idempotent),
     ("set_status", "Set status", "Sets a worknode's status in its info.json; it does not deliver the output, see close_worknode.", schema::set_status, Kind::Idempotent),
-    ("set_owner", "Set owner", "Sets a worknode's owner in its info.json.", schema::set_owner, Kind::Idempotent),
+    ("set_owner", "Set owner", "Sets a worknode's owners in its info.json; several are separated by commas.", schema::set_owner, Kind::Idempotent),
     ("set_tags", "Set tags", "Replaces a worknode's tags in its info.json; the app lowercases, trims and dedupes them, and an empty list clears them.", schema::set_tags, Kind::Idempotent),
     ("set_favorite", "Set favorite", "Stars or unstars a folder.", schema::set_flag, Kind::Idempotent),
     ("set_important", "Set important", "Marks or unmarks a worknode as important.", schema::set_flag, Kind::Idempotent),
@@ -68,15 +68,11 @@ pub(super) fn list() -> Vec<Value> {
     TOOLS
         .iter()
         .map(|(name, title, description, schemas, kind)| {
-            let (input, output) = schemas();
             let annotations = match kind {
-                Kind::Read => json!({ "title": title, "readOnlyHint": true, "openWorldHint": false }),
-                _ => json!({
-                    "title": title, "readOnlyHint": false, "destructiveHint": matches!(kind, Kind::Destructive),
-                    "idempotentHint": matches!(kind, Kind::Idempotent), "openWorldHint": false,
-                }),
+                Kind::Read => reads(title, false),
+                _ => writes(title, matches!(kind, Kind::Destructive), matches!(kind, Kind::Idempotent), false),
             };
-            json!({ "name": name, "title": title, "description": description, "inputSchema": input, "outputSchema": output, "annotations": annotations })
+            entry(name, title, description, schemas(), annotations)
         })
         .collect()
 }
@@ -87,6 +83,7 @@ struct AddArgs {
     parent: Vec<String>,
     name: String,
     template: Option<String>,
+    owner: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -267,12 +264,13 @@ pub(super) fn call(server: &Server, name: &str, arguments: &Value) -> Result<R<V
     Ok(match name {
         "add_node" | "add_worknode" => {
             let a: AddArgs = args(name, arguments)?;
-            if name == "add_node" && a.template.is_some() {
-                return Err((INVALID_PARAMS, "Invalid arguments for add_node: `template` only applies to add_worknode".to_string()));
+            if name == "add_node" && (a.template.is_some() || a.owner.is_some()) {
+                return Err((INVALID_PARAMS, "Invalid arguments for add_node: `template` and `owner` only apply to add_worknode".to_string()));
             }
             let kind = if name == "add_node" { NewKind::Node } else { NewKind::Worknode };
             let what = if name == "add_node" { "folder" } else { "worknode" };
-            server.change(name, Vec::new(), format!("Added a {what} {} in {}", quoted(&a.name), quoted(&format!("/{}", plain(&a.parent)))), |root| {
+            let owned = a.owner.as_deref().map_or(String::new(), |o| format!(" for {}", quoted(o)));
+            server.change(name, Vec::new(), format!("Added a {what} {} in {}{owned}", quoted(&a.name), quoted(&format!("/{}", plain(&a.parent)))), |root| {
                 if let Some(template) = &a.template {
                     mutations::check_template(root, template)?;
                 }
@@ -283,6 +281,12 @@ pub(super) fn call(server: &Server, name: &str, arguments: &Value) -> Result<R<V
                         match mutations::apply_template(root, &rel, template) {
                             Ok(warnings) => added.warnings.extend(warnings),
                             Err(e) => added.warnings.push(format!("Could not apply the template {template}: {e}")),
+                        }
+                    }
+                    // Set after the template and the Outcomes defaults, so the agent's owner wins over a default one.
+                    if let (Some(owner), Some(rel)) = (&a.owner, added.select.clone()) {
+                        if let Err(e) = mutations::set_details(root, &rel, None, Some(owner)) {
+                            added.warnings.push(format!("Could not set the owner: {e}"));
                         }
                     }
                     Ok(added)

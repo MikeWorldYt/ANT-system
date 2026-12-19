@@ -9,7 +9,6 @@
 .tour-key { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; font: inherit; font-size: var(--fs-caption); line-height: 18px; color: #ffffff; background: var(--tip-key, #656c76); border-radius: var(--radius-xs); vertical-align: 1px; }
 .tour-do { padding: 1px 3px; color: #ffffff; background: #203da0; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .tour-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.tour-actions .btn[hidden] { display: none; }
 .tour-skip { background: none; border: none; padding: 0; color: var(--muted); cursor: pointer; font: inherit; font-size: var(--fs-label); }
 .tour-skip:hover, .tour-skip:focus-visible { color: var(--text); text-decoration: underline; }
 .tour-arrow { position: absolute; width: 12px; height: 12px; background: var(--bg-solid); border: 1px solid var(--border); transform: rotate(45deg); }
@@ -44,7 +43,6 @@ body.tour-restrict .ctx-menu .ctx-item:not(.tour-allow), body.tour-restrict dial
 .tour-tip[data-side="none"] .tour-arrow { display: none; }
 .tour-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .tour-count { color: var(--muted); font-size: var(--fs-label); white-space: nowrap; }
-.tour-actions .tour-skip[hidden] { display: none; }
 .tour-quit:hover, .tour-quit:focus-visible { color: var(--delete-hover); }
 /* Chapter checklist in the bottom-left corner. */
 .tour-checklist { position: fixed; z-index: 903; left: 16px; bottom: 16px; width: 250px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-solid); box-shadow: var(--elev-2); overflow: hidden; }
@@ -62,7 +60,7 @@ body.tour-restrict .ctx-menu .ctx-item:not(.tour-allow), body.tour-restrict dial
 .tour-chapter.is-done .tour-mark { background: var(--accent) url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 14px no-repeat; border-color: var(--accent); }
 .tour-forward { display: flex; align-items: center; gap: 12px; }
 /* "Good job" mark between chapters. */
-.tour-cheer { position: fixed; z-index: 906; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 12px; pointer-events: none; color: var(--title); font-size: 18pt; font-weight: 700; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6); animation: tour-pop 0.3s ease-out; }
+.tour-cheer { position: fixed; z-index: 906; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 12px; pointer-events: none; color: var(--title); font-size: var(--fs-display); font-weight: 700; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6); animation: tour-pop 0.3s ease-out; }
 .tour-cheer-mark { width: 64px; height: 64px; border-radius: 50%; background: var(--accent) url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 40px no-repeat; }
 @keyframes tour-pop { from { opacity: 0; transform: translate(-50%, -50%) scale(0.9); } }
 @media (prefers-reduced-motion: reduce) { .tour-cheer { animation: none; } }
@@ -71,5 +69,4 @@ body.tour-restrict .ctx-menu .ctx-item:not(.tour-allow), body.tour-restrict dial
 @keyframes tour-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 70%, transparent); } 70%, 100% { box-shadow: 0 0 0 10px transparent; } }
 @media (prefers-reduced-motion: reduce) { .tour-pulse { animation: none; box-shadow: 0 0 0 2px var(--accent); } }
 .tour-media { display: block; width: 100%; margin: 0 0 14px; border-radius: 6px; }
-.tour-media[hidden] { display: none; }
 .tour-tip:focus, .tour-tip:focus-visible { outline: none; box-shadow: var(--elev-2); }

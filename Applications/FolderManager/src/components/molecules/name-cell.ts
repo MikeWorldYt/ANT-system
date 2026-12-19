@@ -2,6 +2,8 @@
 import { el, keepClicks } from "../dom";
 import { guiIcon } from "../atoms/gui-icons";
 import { keepExtensionInSight } from "../atoms/fit-name";
+import { markTerms } from "../atoms/hit-mark";
+import { hitTerms } from "../../services/store/scope-filter";
 import { hideCheckbox } from "../atoms/checkbox";
 import { textInput } from "../atoms/text-input";
 import { extOf, growToFit, keepExtension, selectStem } from "./keep-extension";
@@ -40,9 +42,7 @@ export function nameCell(n: TreeNode, inlineStar = true, staircase = false, wrap
   if (edit && edit.key === key && edit.view === undefined) edit.view = pressed;
   if (!edit || edit.key !== key) return plainName(n, inlineStar, staircase, wrap);
   // Queued before the editor focuses itself, so other views showing the same node swap back to the plain name first.
-  queueMicrotask(() => {
-    if (edit.view && cell.isConnected && !edit.view.contains(cell)) cell.replaceWith(plainName(n, inlineStar, staircase, wrap));
-  });
+  queueMicrotask(() => { if (edit.view && cell.isConnected && !edit.view.contains(cell)) cell.replaceWith(plainName(n, inlineStar, staircase, wrap)); });
   const cell = editor(n, edit, key, wrap);
   return cell;
 }
@@ -50,7 +50,11 @@ export function nameCell(n: TreeNode, inlineStar = true, staircase = false, wrap
 function plainName(n: TreeNode, inlineStar: boolean, staircase: boolean, wrap: boolean): HTMLElement {
   const review = inReviewList(n);
   const text = review ? (staircase ? "-".repeat(reviewLevel(n) - 1) : "") + reviewName(n) : (staircase ? linkDashes(n) : "") + displayNodeName(n);
-  const shown = el("span", { class: "name-text" }, text);
+  const terms = hitTerms(keyOf(n.relParts));
+  // Only the id fades, not the dots and underscores that separate it; a hit across the id and the name keeps its mark only on the name.
+  const id = !review && n.fixedPrefix !== "" && text.startsWith(n.fixedPrefix) ? n.fixedPrefix : "";
+  const faded = id.split(/([A-Za-z0-9]+)/).map((part, i) => (i % 2 === 1 ? el("span", { class: "name-id" }, part) : part));
+  const shown = el("span", { class: "name-text" }, ...(id ? [...faded, ...markTerms(text.slice(id.length), terms)] : markTerms(text, terms)));
   if (wrap && n.file) keepExtensionInSight(shown, text);
   return el("span", { class: isTopLink(n) || (review && reviewLevel(n) === 1) ? "name top-link" : "name" }, shown, ...(n.favorite && inlineStar ? [favoriteMark()] : []), ...(n.important && inlineStar ? [importantMark()] : []), ...(runsAuto(n) ? [autoMark()] : []));
 }
@@ -67,9 +71,7 @@ function editor(n: TreeNode, edit: NonNullable<typeof state.editing>, key: strin
     stopEdit();
     if (commit) void renameTo(n, text);
   };
-  input.addEventListener("input", () => {
-    edit.draft = input.value;
-  });
+  input.addEventListener("input", () => { edit.draft = input.value; });
   (input as HTMLElement).addEventListener("keydown", (ev) => {
     ev.stopPropagation();
     if (ev.key === "Enter") finish(true);

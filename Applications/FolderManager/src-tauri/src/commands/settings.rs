@@ -1,6 +1,5 @@
 // User preferences kept in ant.db, and the links the settings window opens in the default browser or mail app.
 use std::collections::{HashMap, HashSet};
-#[cfg(not(windows))]
 use std::process::Command;
 
 use serde::Deserialize;
@@ -192,7 +191,11 @@ pub async fn reset_settings(app: AppHandle) -> R<()> {
 }
 
 #[cfg(windows)]
-use crate::platform::windows::url_handler::launcher;
+fn launcher() -> Command {
+    let mut cmd = crate::platform::windows::system::system_command("rundll32.exe");
+    cmd.arg("url.dll,FileProtocolHandler");
+    cmd
+}
 
 #[cfg(target_os = "macos")]
 fn launcher() -> Command {
@@ -206,11 +209,7 @@ fn launcher() -> Command {
 
 #[tauri::command]
 pub fn open_link(link: Link) -> R<()> {
-    launcher()
-        .arg(link_target(link, CURRENT_VERSION))
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| FmError::Internal { message: format!("Could not open the link: {e}") })
+    super::open::start(launcher().arg(link_target(link, CURRENT_VERSION)), "open the link")
 }
 
 #[cfg(test)]

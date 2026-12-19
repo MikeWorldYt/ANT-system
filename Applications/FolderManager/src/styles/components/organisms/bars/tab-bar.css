@@ -1,5 +1,5 @@
 /* Strip of open tabs above the navigation bar. */
-.tab-bar { --tab-outline: var(--disabled-text); position: relative; overflow-x: clip; display: flex; align-items: flex-end; gap: 6px; margin-bottom: -12px; padding: 8px 12px 12px; background: var(--tab-back); }
+.tab-bar { position: relative; overflow-x: clip; display: flex; align-items: flex-end; gap: 6px; margin-bottom: -12px; padding: 8px 12px 12px; background: var(--tab-back); }
 /* See-through, the strip fills only around the active tab, so that tab and the navigation bar stack the same layers and still meet seamlessly. */
 .see-through .tab-bar { isolation: isolate; overflow: clip; padding-top: 0; border-top: 8px solid var(--top-fill); background: none; }
 .tab-bar .icon-btn { width: 26px; height: 26px; margin-bottom: 2px; background: transparent; }
@@ -43,15 +43,12 @@
 .see-through .tab-list:not(.reordering) .tab.active:has(+ .tab) { --keep-end: conic-gradient(at calc(100% - 8px) calc(100% - 23px), transparent 162deg, #000 0); }
 .tab-name { flex: 1; min-width: 0; padding: 5px 10px; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .tab.active .tab-name { font-weight: 600; }
-.tab-dots { display: flex; align-items: center; justify-content: space-around; }
-.tab-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
-.tab-dot.on { background: var(--button); }
 .tab-dots-bar { flex: none; width: 1px; height: 14px; background: var(--tab-outline); }
 /* Two titles share a split tab, so it gets more room than a plain one. */
 .tab:has(.tab-half) { flex-basis: 320px; min-width: 180px; max-width: 360px; }
 .tab-half { flex: 1; min-width: 0; }
 .tab-half-label { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .tab-half-label.on { color: var(--accent); }
-.tab-close { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 24px; height: 24px; margin-right: 2px; padding: 0; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
+.tab-close { display: inline-flex; align-items: center; justify-content: center; flex: none; width: var(--ctl-xs); height: var(--ctl-xs); margin-right: 2px; padding: 0; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
 .tab-close:hover { color: var(--text); background: var(--field-bg); }
 .tab-name:focus-visible, .tab-close:focus-visible { outline: 2px solid var(--button); outline-offset: -2px; }

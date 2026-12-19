@@ -1,9 +1,10 @@
 // Typed-path editing for the navigation bar: turns the breadcrumb into an input and goes to the place it names.
-import { listChildren, listFavorites, listReview } from "../../../services/ipc/api";
+import { consoleNames, listChildren, listFavorites, listReview } from "../../../services/ipc/api";
 import { boardCategory, findNode, keyOf, setBoardCategory, state, virtualRoot, type VirtualId } from "../../../services/store/state";
 import { isMainCategory, nameWithoutIdentifier } from "../../../services/store/node-info";
 import { loadPath } from "../../../services/store/virtual";
-import { isCommand, resolveGo } from "../../../services/store/go-code";
+import { commandWordOf, goCodeOf, isCommand, resolveGo } from "../../../services/store/go-code";
+import { runConsole } from "../../../hooks/console-commands";
 import { openInApp } from "../../../hooks/path-actions";
 import type { Place } from "../../../services/store/place";
 import { clearStatus, setStatus, reportError } from "./status-line";
@@ -79,7 +80,8 @@ async function resolveTyped(text: string): Promise<Place | null | undefined> {
 // Inside a virtual entry the typed form is its symbolic path, so Enter comes back to the same place.
 function currentPath(root: string): string {
   const parts = state.selectedKey?.split("/") ?? [];
-  if (state.virtual === null) return [root.replace(/[\\/]+$/, ""), ...parts].join("\\");
+  // The folder the view stands in, not the item selected inside it; views that report none keep the selection.
+  if (state.virtual === null) return [root.replace(/[\\/]+$/, ""), ...(typeof state.shownNow === "string" ? (state.shownNow === "" ? [] : state.shownNow.split("/")) : parts)].join("\\");
   const category = state.virtual === "board" ? findNode([boardCategory() ?? ""]) : null;
   if (category) return ["", "BOARD", nameWithoutIdentifier(category)].join("\\");
   const below = state.via === null ? [] : parts.slice(state.via.split("/").length - 1);
@@ -128,9 +130,7 @@ export function createPathInput(path: HTMLElement, render: () => void, visit: (p
       }
     });
     input.addEventListener("input", () => input.removeAttribute("aria-invalid"));
-    input.addEventListener("blur", () => {
-      if (editing) stopEditing();
-    });
+    input.addEventListener("blur", () => { if (editing) stopEditing(); });
     path.replaceChildren(input);
     input.focus();
     input.select();
@@ -147,14 +147,12 @@ export function createPathInput(path: HTMLElement, render: () => void, visit: (p
       clearStatus();
       stopEditing();
     });
-    input.addEventListener("blur", (ev) => {
-      if (editing && !(ev.relatedTarget instanceof Node && path.nextElementSibling?.contains(ev.relatedTarget))) stopEditing();
-    });
+    input.addEventListener("blur", (ev) => { if (editing && !(ev.relatedTarget instanceof Node && path.nextElementSibling?.contains(ev.relatedTarget))) stopEditing(); });
     input.focus();
   }
 
   async function submit(input: HTMLInputElement): Promise<void> {
-    if (isCommand(input.value)) return runGo(input);
+    if (isCommand(input.value)) return goCodeOf(input.value) !== null ? runGo(input) : runTyped(input);
     let target: Place | null | undefined;
     try {
       target = await resolveTyped(input.value);
@@ -209,6 +207,26 @@ export function createPathInput(path: HTMLElement, render: () => void, visit: (p
     await openInApp(found);
   }
 
+  // A typed command name runs only when it is one the machine lists, so a stray word never starts anything.
+  async function runTyped(input: HTMLInputElement): Promise<void> {
+    const word = commandWordOf(input.value);
+    let name: string | undefined;
+    try {
+      name = (await consoleNames()).find((n) => n.toLowerCase() === word.toLowerCase());
+    } catch (e) {
+      reportError("error", e);
+      return;
+    }
+    if (name === undefined) {
+      input.setAttribute("aria-invalid", "true");
+      setStatus("error", `Unknown command "${word}". Try "> go 203.w15"`);
+      return;
+    }
+    clearStatus();
+    stopEditing();
+    await runConsole(name);
+  }
+
   async function openTarget(target: Target, input: HTMLInputElement): Promise<void> {
     if (target.kind === "search") {
       clearStatus();
@@ -218,6 +236,11 @@ export function createPathInput(path: HTMLElement, render: () => void, visit: (p
     }
     if (target.kind === "place") return go(target.place);
     if (target.kind === "go") return runGo(input);
+    if (target.kind === "console") {
+      clearStatus();
+      stopEditing();
+      return runConsole(target.name);
+    }
     try {
       await loadPath(target.path);
     } catch (e) {

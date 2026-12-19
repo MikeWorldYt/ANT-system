@@ -8,9 +8,10 @@ import { keyOf, state, virtualRoot, type VirtualId } from "../../../services/sto
 import { displayNodeName, isMainCategory, nameWithoutIdentifier } from "../../../services/store/node-info";
 import type { Place } from "../../../services/store/place";
 import { capture, settle } from "../../../services/motion";
-import { goCodeOf, isCommand, parseCode, resolveLoaded } from "../../../services/store/go-code";
+import { consoleNames } from "../../../services/ipc/api";
+import { commandWordOf, goCodeOf, isCommand, parseCode, resolveLoaded } from "../../../services/store/go-code";
 
-export type Target = { kind: "place"; place: Place } | { kind: "favorite"; path: string[] } | { kind: "search"; term: string } | { kind: "go"; code: string };
+export type Target = { kind: "place"; place: Place } | { kind: "favorite"; path: string[] } | { kind: "search"; term: string } | { kind: "go"; code: string } | { kind: "console"; name: string };
 
 interface Suggestion {
   key: string;
@@ -53,15 +54,21 @@ function build(q: string, favorites: string[][]): Suggestion[] {
   return [...nodes, ...stars, ...native, ...system].slice(0, LIMIT).concat(search);
 }
 
-// In ">" mode the list holds only the command row, labelled with the folder when the loaded tree already resolves it.
-function commandRows(text: string): Suggestion[] {
+const goHint = (): Suggestion => ({ key: "go:hint", label: "go <code>", group: "", complete: "> go ", icon: guiIcon("forward"), target: { kind: "go", code: "" } });
+
+// In ">" mode the list holds the commands: `go`, labelled with the folder when the loaded tree already resolves it, and the terminals and custom commands this machine has.
+function commandRows(text: string, names: string[]): Suggestion[] {
   const code = goCodeOf(text);
-  if (!code) return [{ key: "go:hint", label: "go <code>", group: "", complete: "> go ", icon: guiIcon("forward"), target: { kind: "go", code: "" } }];
-  const steps = parseCode(code);
-  const found = typeof steps === "string" ? null : resolveLoaded(steps, state.tree?.nodes ?? []);
-  const last = found && found.missing === null && found.pending === null ? found.nodes.at(-1) : undefined;
-  const label = last && found ? found.nodes.map((n) => n.name).join(" \u203a ") : code;
-  return [{ key: "go", label: `Go to ${label}`, group: "", complete: `> go ${code}`, icon: last ? folderIcon(last) : guiIcon("forward"), target: { kind: "go", code } }];
+  if (code) {
+    const steps = parseCode(code);
+    const found = typeof steps === "string" ? null : resolveLoaded(steps, state.tree?.nodes ?? []);
+    const last = found && found.missing === null && found.pending === null ? found.nodes.at(-1) : undefined;
+    const label = last && found ? found.nodes.map((n) => n.name).join(" \u203a ") : code;
+    return [{ key: "go", label: `Go to ${label}`, group: "", complete: `> go ${code}`, icon: last ? folderIcon(last) : guiIcon("forward"), target: { kind: "go", code } }];
+  }
+  const word = commandWordOf(text).toLowerCase();
+  const rows = names.filter((n) => n.toLowerCase().startsWith(word)).map((n): Suggestion => ({ key: `cmd:${n}`, label: `Open ${n} here`, group: "", complete: `> ${n}`, icon: guiIcon("forward"), target: { kind: "console", name: n } }));
+  return "go".startsWith(word) ? [goHint(), ...rows] : rows;
 }
 
 export function attachSuggestions(input: HTMLInputElement, anchor: HTMLElement, favorites: () => string[][], open: (target: Target) => void): { key(ev: KeyboardEvent): boolean; refresh(): void; destroy(): void } {
@@ -80,6 +87,7 @@ export function attachSuggestions(input: HTMLInputElement, anchor: HTMLElement, 
   let chosen = false;
   let activeKey = "";
   let touched = false;
+  let names: string[] = [];
 
   const isOpen = () => !list.hidden && items.length > 0;
 
@@ -117,7 +125,7 @@ export function attachSuggestions(input: HTMLInputElement, anchor: HTMLElement, 
   function update(): void {
     const q = queryOf(input.value);
     if (!q) return close();
-    items = isCommand(input.value) ? commandRows(input.value) : build(q, favorites());
+    items = isCommand(input.value) ? commandRows(input.value, names) : build(q, favorites());
     let group = "";
     const rows = items.flatMap((s, i) => {
       const li = el("li", { class: "search-hit", role: "option", id: `path-suggest-${i}` }, s.icon, el("span", { class: "hit-name" }, s.label));
@@ -152,6 +160,11 @@ export function attachSuggestions(input: HTMLInputElement, anchor: HTMLElement, 
     mark(false);
     settle(list, snap);
   }
+
+  consoleNames().then((found) => {
+    names = found;
+    if (touched) update();
+  }).catch((e: unknown) => console.warn("Command lookup failed", e));
 
   input.addEventListener("input", () => {
     touched = true;

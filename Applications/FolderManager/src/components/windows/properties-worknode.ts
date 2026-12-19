@@ -67,9 +67,7 @@ export function worknodeSection(first: OutcomeDefaults, onChange: () => void, wa
   const texts = lines.map(([, text], i) => [controls[FIELDS[i]], text] as const);
   for (const control of Object.values(controls)) control.addEventListener("input", onChange);
   status.addEventListener("input", paintStatus);
-  output.addEventListener("change", () => {
-    output.value = slashed(output.value);
-  });
+  output.addEventListener("change", () => { output.value = slashed(output.value); });
   group.append(
     el("div", { class: "prop-support-head" }, el("span", { id: "prop-presets-title", class: "prop-support-title" }, "Presets for New Worknodes")),
     ...lines.map(([line]) => line),
@@ -78,14 +76,10 @@ export function worknodeSection(first: OutcomeDefaults, onChange: () => void, wa
   show();
 
   void suggestSearch("owner", "")
-    .then((owners) => {
-      owner.append(...owners.map((o) => o.value).filter((v) => v !== saved.owner).map((v) => el("option", { value: v }, v)));
-    })
+    .then((owners) => { owner.append(...owners.map((o) => o.value).filter((v) => v !== saved.owner).map((v) => el("option", { value: v }, v))); })
     .catch((e: unknown) => warn(`Could not list the owners: ${describeError(e)}`));
   void listChildren([TEMPLATES_ROOT])
-    .then((kids) => {
-      template.append(...kids.filter((k) => !k.file && k.name !== saved.template).map((k) => el("option", { value: k.name }, k.name)));
-    })
+    .then((kids) => { template.append(...kids.filter((k) => !k.file && k.name !== saved.template).map((k) => el("option", { value: k.name }, k.name))); })
     .catch((e: unknown) => warn(`Could not list the templates: ${describeError(e)}`));
 
   const was = (f: Field): string => (f === "status" ? saved.status || UNSET_STATUS : f === "output" ? slashed(saved.output) : saved[f]);

@@ -1,6 +1,6 @@
 /* Search box of the navigation bar and its results list. */
 .search-box { position: relative; width: var(--panel-w); flex: none; transition: width 0.15s ease; }
-.search-box.collapsed { width: 32px; }
+.search-box.collapsed { width: var(--ctl-md); }
 .search-box.collapsed .search-field { gap: 0; padding: 2px 7px; cursor: pointer; }
 .search-box.collapsed .search-field:hover { background: var(--field-bg); }
 .search-box.collapsed .search-box.files-mode .search-field { border-color: var(--accent); }
@@ -10,15 +10,15 @@
   display: flex; align-items: center; gap: 4px; min-height: 32px; padding: 2px 8px; background: var(--input-bg);
   border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; position: relative;
 }
-.search-field .gui-icon { flex: none; width: 16px; height: 16px; color: var(--disabled-text); }
+.search-field .gui-icon { flex: none; width: var(--icon-md); height: var(--icon-md); color: var(--disabled-text); }
 .search-field:focus-within { border-color: var(--button); box-shadow: 0 0 0 1px var(--button); }
-.search-input { flex: 1; min-width: 60px; padding: 3px 4px; font: inherit; color: var(--text); background: transparent; border: 0; outline: none; }
+.search-strip { display: flex; flex: 1; align-items: center; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.search-input { flex: 1 0 auto; field-sizing: content; min-width: 60px; padding: 3px 4px; font: inherit; color: var(--text); background: transparent; border: 0; outline: none; }
 .search-results {
   position: absolute; right: 0; top: calc(100% + 4px); z-index: 900; width: max-content; min-width: 100%; max-width: 420px; max-height: 320px; overflow-y: auto;
   margin: 0; padding: 4px 0; list-style: none; background: var(--input-bg); border: 1px solid var(--border);
   box-shadow: var(--elev-2);
 }
-.search-results[hidden] { display: none; }
 .search-hit { display: flex; align-items: center; gap: 8px; padding: 4px 12px; cursor: default; }
 .search-hit[aria-selected="true"], .search-hit:hover { background: var(--highlight); }
 .hit-name { white-space: nowrap; }

@@ -4,7 +4,7 @@ use std::path::Path;
 
 use serde_yaml::{Mapping, Value};
 
-use crate::services::mutations::recycle::move_to_bin;
+use crate::services::mutations::delete::move_to_bin;
 use crate::services::mutations::{child_rel, guard_frozen};
 use super::transfer::{copy_whole, crosses_devices, move_across, remove_original};
 use super::{WorknodeConflict, ALREADY_INSIDE};
@@ -12,7 +12,7 @@ use crate::domain::error::FmError;
 use crate::domain::names::{compose_name, is_worknode_name, name_parts, next_track};
 use crate::domain::tree_types::{child_entries, type_base};
 use crate::infra::footprint_file;
-use crate::infra::fs_safe::{io_err, join_rel, same_name, Journal};
+use crate::infra::fs_safe::{io_err, join_rel, recheck_links, same_name, Journal};
 use crate::infra::naming::free_name;
 use crate::services::index::footprint;
 use crate::services::tree::tree_store::{self, delete_key, get_node};
@@ -111,7 +111,7 @@ impl WorknodeDrop<'_> {
                 Err(r) => format!("{why}; the new worknode stays as {}: {r}", temp.display()),
             }
         };
-        if let Err(e) = move_to_bin(&old, self.recycle) {
+        if let Err(e) = recheck_links(self.root, &old).and_then(|()| move_to_bin(&old, self.recycle)) {
             return Err(put_back(journal, e.to_string()));
         }
         delete_key(data, parent, last);

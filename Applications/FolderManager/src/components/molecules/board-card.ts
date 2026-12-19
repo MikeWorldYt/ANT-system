@@ -2,7 +2,7 @@
 import { el } from "../dom";
 import { textButton } from "../atoms/button";
 import { iconButton } from "../atoms/icon-button";
-import { ownerOf } from "../../services/store/node-info";
+import { ownersOf } from "../../services/store/node-info";
 import type { TreeNode } from "../../services/ipc/types";
 
 const NO_VALUE = "";
@@ -10,7 +10,7 @@ const NO_VALUE = "";
 export function cardDetails(n: TreeNode, name: string, id: string, open: boolean, onToggle: (open: boolean) => void, onOpenFolder: (n: TreeNode) => void): { toggle: HTMLButtonElement; panel: HTMLElement } {
   const facts: [string, string][] = [
     ["Path", n.relParts.slice(0, -1).join(" › ") || NO_VALUE],
-    ["Owner", ownerOf(n) ?? NO_VALUE],
+    ["Owner", ownersOf(n).join(", ") || NO_VALUE],
   ];
   const explorer = textButton("Open in Explorer", "board-explorer", () => onOpenFolder(n));
   explorer.disabled = !n.actions.open;

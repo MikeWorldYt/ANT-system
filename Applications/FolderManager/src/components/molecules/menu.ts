@@ -25,6 +25,15 @@ export const closingItem = (close: () => void) => (label: string, enabled: boole
     run();
   });
 
+export function deleteItem(close: () => void, enabled: boolean, run: () => void): HTMLButtonElement {
+  const b = menuItem("Delete", "menuitem", enabled, () => {
+    close();
+    run();
+  }, "ctx-item danger");
+  b.prepend(guiIcon("trash"));
+  return b;
+}
+
 export function menuIcon(name: GuiIcon, flip = false): SVGElement {
   const icon = guiIcon(name);
   icon.classList.add("ctx-icon");
@@ -42,6 +51,29 @@ export function rove(items: HTMLElement[], ev: KeyboardEvent): boolean {
   items[(to + items.length) % items.length]?.focus();
   ev.preventDefault();
   return true;
+}
+
+// One Tab stop for a strip of buttons: focus moves the stop, and the arrows plus Home/End walk the buttons; returns the stop setter.
+export function roveStrip(host: HTMLElement, [prev, next]: [string, string], opts: { stops?: () => HTMLButtonElement[]; clamp?: boolean } = {}): (to: HTMLElement | null) => void {
+  const buttons = () => [...host.querySelectorAll<HTMLButtonElement>("button")];
+  const rove = (to: HTMLElement | null) => {
+    for (const b of buttons()) b.tabIndex = b === to ? 0 : -1;
+  };
+  host.addEventListener("focusin", (ev) => {
+    if (ev.target instanceof HTMLButtonElement) rove(ev.target);
+  });
+  host.addEventListener("keydown", (ev) => {
+    if (ev.ctrlKey || ev.altKey || ev.metaKey || !(ev.target instanceof HTMLButtonElement) || ![prev, next, "Home", "End"].includes(ev.key)) return;
+    const stops = opts.stops?.() ?? buttons();
+    const i = ev.key === "Home" ? 0 : ev.key === "End" ? stops.length - 1 : stops.indexOf(ev.target) + (ev.key === next ? 1 : -1);
+    const to = stops[opts.clamp ? Math.min(stops.length - 1, Math.max(0, i)) : (i + stops.length) % stops.length];
+    if (!to) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    to.focus();
+    to.scrollIntoView({ block: "nearest", inline: "nearest" });
+  });
+  return rove;
 }
 
 export function roveRow(items: HTMLElement[], ev: KeyboardEvent): boolean {

@@ -6,7 +6,7 @@ use rusqlite::{Connection, OpenFlags};
 
 use crate::domain::config::{is_hidden_dir, BACKUP_FOLDER, CORE_FOLDER, DATA_DIR, DB_FILENAME, SETTINGS_FOLDER};
 use crate::domain::error::{FmError, R};
-use crate::infra::fs_safe::{dir_entries, io_err, is_link, Journal, LOCK_FILE};
+use crate::infra::fs_safe::{dir_entries, io_err, is_link, recheck_links, Journal, LOCK_FILE};
 use crate::infra::storage::db::{db_path, hide, Store};
 use crate::services::tree::depth;
 
@@ -108,7 +108,12 @@ pub fn stage(root: &Path, stage: &Path, skip: &Path) -> R<()> {
     let mut files = Vec::new();
     tree_data(&base, &base, 0, depth::limit(root)?, skip, &mut files)?;
     legacy_core_files(&base, &mut files)?;
-    files.iter().filter(|f| !runnable(f)).try_for_each(|f| copy(&base.join(f), &stage.join(f)))
+    // The walk skipped links, but a folder can turn into one before its file is copied.
+    files.iter().filter(|f| !runnable(f)).try_for_each(|f| {
+        recheck_links(&base, &base.join(f))?;
+        recheck_links(stage, &stage.join(f))?;
+        copy(&base.join(f), &stage.join(f))
+    })
 }
 
 pub fn has_db(stage: &Path) -> bool {
@@ -187,10 +192,12 @@ fn prepare(root: &Path, stage: &Path, tag: &str, made: &mut Journal, swaps: &mut
     let mut files = Vec::new();
     all_files(stage, stage, &mut files)?;
     let db = Path::new(DATA_DIR).join(DB_FILENAME);
+    recheck_links(root, &db_path(root))?;
     copy_beside(&stage.join(&db), &db_path(root), tag, swaps)?;
     check_db(&swaps[0].tmp)?;
     for file in files.iter().filter(|f| **f != db && !is_lock(f) && !runnable(f)) {
         if let Some(target) = destination(root, file, made)? {
+            recheck_links(root, &target)?;
             copy_beside(&stage.join(file), &target, tag, swaps)?;
         }
     }
@@ -198,7 +205,8 @@ fn prepare(root: &Path, stage: &Path, tag: &str, made: &mut Journal, swaps: &mut
 }
 
 // SQLite would replay an old WAL over the new db, so the journals step aside with it.
-fn swap(journal: &mut Journal, s: &Swap, tag: &str, old: &mut Vec<PathBuf>) -> R<()> {
+fn swap(root: &Path, journal: &mut Journal, s: &Swap, tag: &str, old: &mut Vec<PathBuf>) -> R<()> {
+    recheck_links(root, &s.target)?;
     let name = s.target.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let journals: &[&str] = if name == DB_FILENAME { &["-wal", "-shm", ""] } else { &[""] };
     for suffix in journals {
@@ -213,10 +221,10 @@ fn swap(journal: &mut Journal, s: &Swap, tag: &str, old: &mut Vec<PathBuf>) -> R
 }
 
 // The second phase only renames, and a failure renames everything back.
-fn commit(swaps: &[Swap], tag: &str) -> R<()> {
+fn commit(root: &Path, swaps: &[Swap], tag: &str) -> R<()> {
     let mut journal = Journal::new();
     let mut old = Vec::new();
-    if let Err(e) = swaps.iter().try_for_each(|s| swap(&mut journal, s, tag, &mut old)) {
+    if let Err(e) = swaps.iter().try_for_each(|s| swap(root, &mut journal, s, tag, &mut old)) {
         return Err(journal.abort("restore backup", e));
     }
     journal.commit();
@@ -236,7 +244,7 @@ pub fn apply(root: &Path, stage: &Path) -> R<()> {
 pub(super) fn apply_tagged(root: &Path, stage: &Path, tag: &str) -> R<()> {
     let mut made = Journal::new();
     let mut swaps = Vec::new();
-    let result = prepare(root, stage, tag, &mut made, &mut swaps).and_then(|()| commit(&swaps, tag));
+    let result = prepare(root, stage, tag, &mut made, &mut swaps).and_then(|()| commit(root, &swaps, tag));
     swaps.iter().for_each(|s| remove_tmp(&s.tmp));
     if result.is_err() {
         made.rollback().iter().for_each(|e| eprintln!("Could not undo a restore folder: {e}"));

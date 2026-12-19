@@ -17,8 +17,7 @@ interface Drag {
   slot: Slot | null;
 }
 
-const othersIn = (list: HTMLElement, key: string): HTMLElement[] =>
-  [...list.querySelectorAll<HTMLElement>(".board-card")].filter((c) => c.dataset.card !== key);
+const othersIn = (list: HTMLElement, key: string): HTMLElement[] => [...list.querySelectorAll<HTMLElement>(".board-card")].filter((c) => c.dataset.card !== key);
 
 // The index counts the other cards above the pointer, as the dragged one leaves its place.
 function slotAt({ x, y }: Point, key: string): Slot | null {

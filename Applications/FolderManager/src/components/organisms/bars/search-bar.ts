@@ -4,6 +4,9 @@ import { el } from "../../dom";
 import { guiIcon } from "../../atoms/gui-icons";
 import { findNode, reveal } from "../../../services/store/state";
 import { setStatus, reportError } from "./status-line";
+import { addChip, caretAtStart, closedFilters, parseFilters, restoreEdited, unchip, type Unchipped } from "../../molecules/filter-parse";
+import { createSelectAll } from "./search-select-all";
+import { createSearchStrip } from "./search-strip";
 import { chipQuery, renderChips, splitToken, type Chip } from "../../molecules/search-chips";
 import { attachFilterGhost } from "../../molecules/filter-ghost";
 import { mainKey } from "../../molecules/filter-options";
@@ -11,6 +14,8 @@ import { plural } from "../../../services/plural";
 import { capture, settle } from "../../../services/motion";
 import { textInput } from "../../atoms/text-input";
 import { hitIcon, installSearchDrag } from "../../../hooks/search-drag";
+import { clearFilter } from "../../../services/store/scope-filter";
+import { createSearchScope } from "./search-scope";
 
 interface Item {
   key: string;
@@ -33,7 +38,7 @@ const DELAY_MS = 200;
 // Walking the whole storage can be heavy, so it waits until typing has been idle this long.
 const REST_DELAY_MS = 1_300;
 
-export function createSearchBar(openAdvanced: (term: string) => void): { element: HTMLElement; focus(mode: SearchMode): void } {
+export function createSearchBar(openAdvanced: (term: string) => void): { element: HTMLElement; follow(): void; focus(mode: SearchMode): void } {
   const input = textInput({
     class: "search-input",
     placeholder: "Search",
@@ -46,7 +51,8 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     "aria-autocomplete": "list",
   });
   const icon = el("button", { type: "button", class: "search-advanced", "aria-label": "Open Advanced Search", title: "Advanced Search" }, guiIcon("search"));
-  const field = el("div", { class: "search-field" }, input, icon);
+  // Chips and text share one strip, so both scroll left together as the query grows while the magnifier stays put.
+  const field = el("div", { class: "search-field" }, createSearchStrip(input), icon);
   // The bar searches folders, so it completes only the filters that narrow folders.
   const ghost = attachFilterGhost(field, input, ["in", "from", "exclude", "name", "depth", "status", "owner", "client", "holder", "tag"], () => void run());
   const list = el("ul", { class: "search-results", id: "search-results", role: "listbox", "aria-label": "Search results" });
@@ -109,6 +115,23 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     });
     sync();
   };
+  const scope = createSearchScope(chips, input, redraw);
+  const selectAll = createSelectAll({
+    field,
+    input,
+    chips,
+    query: () => queryText(),
+    erase: () => {
+      window.clearTimeout(timer);
+      latest++;
+      if (scope.has()) scope.drop();
+      chips.length = 0;
+      input.value = "";
+      ghost.hide();
+      redraw();
+      close();
+    },
+  });
 
   function close(): void {
     window.clearTimeout(restTimer);
@@ -282,6 +305,12 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     restPending = false;
     chosen = false;
     suggesting = false;
+    if (scope.update()) {
+      // A filter key being typed still offers its values while the folder is filtered.
+      const typing = splitToken(input.value);
+      if (!(typing && (await suggest(typing.key, typing.before, typing.partial, mine)))) close();
+      return;
+    }
     const text = input.value.trim();
     if (!text && chips.length === 0) {
       close();
@@ -343,9 +372,57 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     return true;
   }
 
+  // Pasted or dropped filters become chips at once, the words go in where the selection was; a pasted `in:` retargets the scope chip.
+  function takeText(ev: Event, text: string): void {
+    const { chips: found, rest } = parseFilters(text);
+    if (found.length === 0) return;
+    ev.preventDefault();
+    if (selectAll.active()) selectAll.erase();
+    input.setRangeText(rest, input.selectionStart ?? input.value.length, input.selectionEnd ?? input.value.length, "end");
+    applyChips(found);
+  }
+  // The scope chip that was turned into text comes back as the scope while its folder exists.
+  let wasScope = false;
+  let editing: Unchipped | null = null;
+  // Text left as it was typed from a chip gives that chip back, the scope chip re-arming the folder filter.
+  function restore(): boolean {
+    const chip = restoreEdited(editing, input);
+    if (!chip) return false;
+    editing = null;
+    wasScope = false;
+    if (!(chip.scope && scope.adopt(chip.value))) addChip(chips, { ...chip, scope: false });
+    redraw();
+    scope.typed();
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => void run(), DELAY_MS);
+    return true;
+  }
+  function applyChips(found: Chip[]): void {
+    for (const c of found) {
+      const folder = c.key === "in" && !c.typed;
+      if (folder && (scope.retarget(c.value) || (wasScope && scope.adopt(c.value)))) wasScope = false;
+      else addChip(chips, c);
+    }
+    redraw();
+    scope.typed();
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => void run(), DELAY_MS);
+  }
+  // A filter turned back into text closes into its chip again.
+  function rechip(): boolean {
+    const parsed = closedFilters(input.value);
+    if (!parsed) return false;
+    input.value = parsed.rest;
+    applyChips(parsed.chips);
+    return true;
+  }
+  input.addEventListener("paste", (ev) => takeText(ev, ev.clipboardData?.getData("text") ?? ""));
+  input.addEventListener("drop", (ev) => takeText(ev, ev.dataTransfer?.getData("text") ?? ""));
+
   input.addEventListener("input", () => {
     window.clearTimeout(timer);
-    if (confirmWithSpace()) return;
+    if (confirmWithSpace() || (/\s$/.test(input.value) && restore()) || (/"\s$/.test(input.value) && rechip())) return;
+    scope.typed();
     if (ghost.pending()) {
       active = -1;
       chosen = false;
@@ -354,6 +431,11 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     timer = window.setTimeout(() => void run(), DELAY_MS);
   });
   input.addEventListener("keydown", (ev) => {
+    if (selectAll.key(ev)) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      return;
+    }
     // Ctrl and Alt combos must reach the global shortcuts, so Ctrl+F and Alt+Left work from inside the box.
     if (!ev.ctrlKey && !ev.metaKey && !ev.altKey) ev.stopPropagation();
     const isOpen = !list.hidden && items.length > 0;
@@ -371,28 +453,31 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
       chosen = true;
     } else if (ev.key === "Enter") {
       window.clearTimeout(timer);
-      const hasQuery = input.value.trim() !== "" || chips.length > 0;
+      if (restore() || rechip()) return ev.preventDefault();
+      const hasQuery = input.value.trim() !== "" || chips.some((c) => !c.scope);
       // Enter without a chosen result is a search of its own, which the Advanced Search tab answers better than the quick list.
       if (ev.key === "Enter" && hasQuery && !suggesting && !(isOpen && chosen)) goAdvanced();
       else if (isOpen) items[active]?.pick();
       else void run();
     } else if (ev.key === "Escape") {
-      if (list.hidden) input.value = "";
+      if (scope.has()) scope.drop();
+      else if (list.hidden) input.value = "";
       close();
-    } else if (ev.key === "Backspace" && input.value === "" && chips.length > 0) {
-      chips.pop();
+    } else if (ev.key === "Backspace" && caretAtStart(input) && chips.length > 0) {
+      wasScope = chips.at(-1)?.scope === true;
+      editing = unchip(chips, input);
       redraw();
+      scope.typed();
       void run();
     } else return;
     ev.preventDefault();
     if (ev.key.startsWith("Arrow") && chosen) mark();
   });
   // The box stays focused after a pick, so a click is how the user comes back to the paused search.
-  input.addEventListener("click", () => {
-    if (list.hidden && (input.value.trim() || chips.length > 0)) void run();
-  });
+  input.addEventListener("click", () => { if (list.hidden && (input.value.trim() || chips.length > 0)) void run(); });
   input.addEventListener("focus", () => {
     focused = true;
+    scope.arm();
     sync();
     // Data may have changed while the box was closed, so the query runs again instead of showing old hits.
     if (list.hidden && (input.value.trim() || chips.length > 0)) void run();
@@ -409,7 +494,9 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
       return;
     }
     focused = false;
+    restore();
     close();
+    scope.leave();
     if (input.value === "" && chips.length === 0) setMode("folders");
     sync();
   });
@@ -417,13 +504,12 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     if (ev.relatedTarget === input || !focused) return;
     focused = false;
     close();
+    scope.leave();
     if (input.value === "" && chips.length === 0) setMode("folders");
     sync();
   });
   // Keeping focus stops an empty bar from collapsing on press, which swallowed the click below.
-  icon.addEventListener("mousedown", (ev) => {
-    if (focused) ev.preventDefault();
-  });
+  icon.addEventListener("mousedown", (ev) => { if (focused) ev.preventDefault(); });
   // The Advanced Search tab gets what is typed, and it searches files too.
   function goAdvanced(): void {
     const term = queryText();
@@ -431,7 +517,9 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     window.clearTimeout(restTimer);
     latest++;
     input.value = "";
+    ghost.hide();
     chips.length = 0;
+    clearFilter(true);
     redraw();
     close();
     openAdvanced(term);
@@ -441,12 +529,11 @@ export function createSearchBar(openAdvanced: (term: string) => void): { element
     ev.stopPropagation();
     goAdvanced();
   });
-  field.addEventListener("click", () => {
-    if (element.classList.contains("collapsed")) input.focus();
-  });
+  field.addEventListener("click", () => { if (element.classList.contains("collapsed")) input.focus(); });
 
   return {
     element,
+    follow: scope.follow,
     focus(next) {
       const rerun = focused && next !== mode;
       setMode(next);

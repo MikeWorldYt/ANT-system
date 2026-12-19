@@ -2,7 +2,7 @@
 .virtual-entry .name-text { color: var(--title); font-weight: 600; }
 .virtual-entry:focus-visible { outline-offset: -2px; }
 .virtual-icon { display: inline-flex; flex: none; color: var(--st-progress); }
-.virtual-icon .gui-icon { width: 16px; height: 16px; }
+.virtual-icon .gui-icon { width: var(--icon-md); height: var(--icon-md); }
 .row.on-path, .grid-item.on-path { background: var(--input-bg); }
 .grid-item .virtual-icon .gui-icon { width: 56px; height: 56px; }
 .virtual-entry:is([data-entry="downloads"], [data-entry="review"], [data-entry="documents"], [data-entry="pictures"], [data-entry="music"], [data-entry="videos"], [data-entry="desktop"]) :is(.name-text, .virtual-icon, .chevron) { color: inherit; font-weight: inherit; }

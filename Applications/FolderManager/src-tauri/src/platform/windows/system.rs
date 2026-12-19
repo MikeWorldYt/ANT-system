@@ -10,7 +10,10 @@ pub(crate) fn system_tool(name: &str) -> io::Result<PathBuf> {
 
 // Callers that must hand back a Command get one that cannot start when SystemRoot is unusable, instead of a bare name.
 pub(crate) fn system_command(name: &str) -> Command {
-    Command::new(system_tool(name).unwrap_or_else(|_| PathBuf::from(r"\\?\SystemRoot-is-unusable").join(name)))
+    use std::os::windows::process::CommandExt;
+    let mut cmd = Command::new(system_tool(name).unwrap_or_else(|_| PathBuf::from(r"\\?\SystemRoot-is-unusable").join(name)));
+    cmd.creation_flags(super::powershell::CREATE_NO_WINDOW);
+    cmd
 }
 
 fn tool_path(system_root: Option<OsString>, name: &str) -> io::Result<PathBuf> {

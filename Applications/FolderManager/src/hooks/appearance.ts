@@ -1,9 +1,10 @@
 // Puts the theme, accent color, text size and window transparency from the settings onto the page.
-import { state, type AccentId, type TextSize, type WindowEffect } from "../services/store/state";
+import { applySettings, state, type AccentId, type Settings, type TextSize, type WindowEffect } from "../services/store/state";
 import { isHexColor } from "../services/store/hex-color";
 import { setIconColor } from "../components/atoms/icons";
 import { reportError } from "../components/organisms/bars/status-line";
-import { setWindowEffect } from "../services/ipc/api";
+import { getSettings, setWindowEffect } from "../services/ipc/api";
+import { onAppearance, shareAppearance } from "../services/ipc/events";
 import { syncFrameMask } from "./frame-mask";
 
 export const ACCENTS: { value: AccentId; label: string; color: string }[] = [
@@ -58,12 +59,43 @@ function themeInk(light: boolean): string {
 const onColor = (color: string) => (contrast(toRgb(color), toRgb("#202020")) >= contrast(toRgb(color), toRgb("#ffffff")) ? "#202020" : "#ffffff");
 
 const lightQuery = matchMedia("(prefers-color-scheme: light)");
-lightQuery.addEventListener("change", () => {
-  if (state.settings.theme === "system") applyAppearance();
-});
+lightQuery.addEventListener("change", () => { if (state.settings.theme === "system") applyAppearance(); });
 
 // The whole interface is scaled, because most sizes in the stylesheet are fixed points.
 const TEXT_ZOOM: Record<TextSize, string> = { small: "1", medium: "1.1", large: "1.25" };
+
+export const textZoom = (): number => Number(TEXT_ZOOM[state.settings.textSize]);
+
+type Look = Pick<Settings, "theme" | "accent" | "iconColor" | "textSize" | "transparency" | "panelOpacity" | "windowEffect">;
+
+// Only the window that edits the settings shares its look; a follower applying it must not echo it back.
+let following = false;
+let sharedLook = "";
+function share(look: Look): void {
+  if (following) return;
+  const key = JSON.stringify(look);
+  if (key === sharedLook) return;
+  sharedLook = key;
+  shareAppearance(look).catch((e) => reportError("warning", e, "Window appearance"));
+}
+
+// A secondary window takes the saved look, then every change the main window shows, unsaved slider moves included.
+export async function followAppearance(onTextSize: () => void): Promise<void> {
+  following = true;
+  let live = false;
+  await onAppearance<Look>((look) => {
+    live = true;
+    const resized = look.textSize !== state.settings.textSize;
+    Object.assign(state.settings, look);
+    applyAppearance();
+    if (resized) onTextSize();
+  });
+  const saved = await getSettings();
+  // A look that arrived during the read is newer than the saved one.
+  if (live) return;
+  applySettings(saved);
+  applyAppearance();
+}
 
 // The OS effect is a native call, so it is sent only when the wanted effect changes; the window starts without one.
 let appliedEffect: WindowEffect = "none";
@@ -93,6 +125,7 @@ function applyTransparency(root: HTMLElement, transparency: number, panelOpacity
 export function applyAppearance(): void {
   const root = document.documentElement;
   const { theme, accent, iconColor, textSize, transparency, panelOpacity, windowEffect } = state.settings;
+  share({ theme, accent, iconColor, textSize, transparency, panelOpacity, windowEffect });
   const color = accentColor(accent) ?? "#00b386";
   root.dataset.theme = theme;
   const light = theme === "light" || (theme === "system" && lightQuery.matches);
@@ -102,5 +135,6 @@ export function applyAppearance(): void {
   // Purple is the color the icons were drawn in, so it keeps their original shading.
   setIconColor(iconColor === "purple" ? null : (accentColor(iconColor) ?? null), themeInk(light));
   root.style.zoom = TEXT_ZOOM[textSize];
-  applyTransparency(root, transparency, panelOpacity, windowEffect);
+  // A follower keeps its own fixed tint, so Transparency and the OS effect stay with the main window.
+  applyTransparency(root, following ? 0 : transparency, panelOpacity, windowEffect);
 }

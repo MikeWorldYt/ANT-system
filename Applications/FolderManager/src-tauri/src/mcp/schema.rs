@@ -115,3 +115,27 @@ pub(super) fn suggest_search() -> (Value, Value) {
     let item = output(json!({ "value": { "type": "string" }, "label": { "type": "string" }, "hint": { "type": "string" } }), &["value", "label", "hint"]);
     (input, output(json!({ "suggestions": { "type": "array", "items": item } }), &["suggestions"]))
 }
+
+pub(super) fn suggest_worknode_parent() -> (Value, Value) {
+    let input = object(
+        json!({
+            "name": { "type": "string", "minLength": 1, "description": "The new worknode's title as the user said it, e.g. \"Fireball\"" },
+            "hint": { "type": "string", "description": "The user's own words on what it is or who it is for, in any language, e.g. \"school\", \"escolar\" or \"for client Ana\"" },
+        }),
+        &["name"],
+    );
+    let text = json!({ "type": "string" });
+    let candidate = output(json!({ "relParts": strings(), "path": text, "score": { "type": "integer" }, "reason": text }), &["relParts", "path", "score", "reason"]);
+    let owner = output(json!({ "owner": text, "worknodes": { "type": "integer" }, "reason": text }), &["owner", "worknodes", "reason"]);
+    let output = output(
+        json!({
+            "candidates": { "type": "array", "items": candidate, "maxItems": 3, "description": "Best first; the chosen relParts is add_worknode's parent" },
+            "owner": { "type": "string", "description": "The owner the hint names, or \"unknown\" when it names none the storage knows" },
+            "owners": { "type": "array", "items": owner, "description": "Every known owner the hint names, best first" },
+            "knownOwners": { "type": "array", "items": text, "description": "Owners the storage's worknodes already have, most used first, to offer the user" },
+            "warnings": strings(),
+        }),
+        &["candidates", "owner", "owners", "knownOwners", "warnings"],
+    );
+    (input, output)
+}

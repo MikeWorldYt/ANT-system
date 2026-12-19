@@ -11,11 +11,11 @@ use super::add::mark_worknode;
 use super::{child_rel, ensure_free, finish, move_to_review, persist, scope, split, subtrees, Drift, Mutation};
 use crate::services::tree::tree_store::load_synced;
 use crate::domain::names::{has_node_id, is_track_name, is_valid_root_name, next_available_id, next_main_category_id, next_track_number, sanitize_train_case, title_of, tracker_number, worknode_title};
-use crate::infra::scan::list_subdirs;
+use crate::infra::scan::visible_folders;
 use crate::domain::tree_types::{child_entries, type_base};
 use crate::domain::config::{DATA_FLAG, WKB_IDENTIFIERS};
 use crate::domain::error::{FmError, R};
-use crate::infra::fs_safe::{join_rel, Journal, StorageLock};
+use crate::infra::fs_safe::{join_rel, recheck_links, Journal, StorageLock};
 use crate::services::tree::tree_store::{self, delete_key, get_node, get_node_mut};
 
 #[derive(Debug, Deserialize)]
@@ -167,7 +167,7 @@ fn refuse_if_worknode(rel: &[String], node: &Mapping) -> R<()> {
 
 // The names a new id must avoid: folders on disk and tree entries under the parent.
 fn taken_names(root: &Path, data: &Mapping, parent: &[String]) -> R<Vec<String>> {
-    let mut names = list_subdirs(&join_rel(root, parent))?;
+    let mut names = visible_folders(&join_rel(root, parent))?;
     let node = get_node(data, parent).ok_or_else(|| FmError::NotFound { rel_parts: parent.to_vec() })?;
     names.extend(child_entries(node).map(|(name, _)| name.to_string()));
     Ok(names)
@@ -182,8 +182,11 @@ fn reidentify(root: &Path, data: &mut Mapping, (rel, new_rel): (&[String], &[Str
     let (old, parent) = split(rel)?;
     let (new, _) = split(new_rel)?;
     ensure_free(&join_rel(root, parent), get_node(data, parent), new, &[old.as_str()])?;
+    let (from, to) = (join_rel(root, rel), join_rel(root, new_rel));
+    recheck_links(root, &from)?;
+    recheck_links(root, &to)?;
     let mut journal = Journal::new();
-    journal.rename(&join_rel(root, rel), &join_rel(root, new_rel))?;
+    journal.rename(&from, &to)?;
     delete_key(data, parent, old);
     match get_node_mut(data, parent) {
         Some(slot) => {

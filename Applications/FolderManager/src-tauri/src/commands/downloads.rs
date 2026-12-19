@@ -6,10 +6,10 @@ use tauri::{AppHandle, Manager};
 use super::off_thread;
 use super::open::{launcher, revealer};
 use crate::domain::error::{FmError, R};
-use crate::infra::fs_safe::validate_component;
+use crate::infra::fs_safe::{recheck_links, validate_component};
 use crate::platform::clipboard::Paste;
-use crate::platform::{clipboard, recycle::send_to_recycle_bin};
-use crate::services::downloads;
+use crate::platform::{clipboard, recycle::{send_many_to_recycle_bin, send_to_recycle_bin}};
+use crate::services::{downloads, native_guard};
 use crate::services::mutations::copy_whole;
 use crate::services::preview;
 use crate::services::tree::tree_node::TreeNode;
@@ -46,6 +46,16 @@ pub(super) fn system_path(app: &AppHandle, parts: &[String]) -> Option<R<PathBuf
 // The calls name their folder; one that names none is Downloads, as every call was before the other folders.
 fn root_of(app: &AppHandle, root: Option<String>) -> R<PathBuf> {
     base_of(app, root.as_deref().unwrap_or(downloads::ROOT))
+}
+
+// The open storage, whose app folders the native commands keep off.
+pub(super) fn open_storage(app: &AppHandle) -> Option<PathBuf> {
+    app.state::<crate::app::storage_session::Storage>().root().ok()
+}
+
+// Every folder a pasted or dropped source may come from, so its path is walked again from the right one.
+pub(super) fn known_roots(app: &AppHandle) -> Vec<PathBuf> {
+    std::iter::once(downloads::ROOT).chain(downloads::SYSTEM_ROOTS).filter_map(|r| base_of(app, r).ok()).chain(open_storage(app)).collect()
 }
 
 // The other native folders this machine has, so the root lists only those.
@@ -89,7 +99,9 @@ pub async fn reveal_download(app: AppHandle, root: Option<String>, rel_parts: Ve
 #[tauri::command]
 pub async fn rename_download(app: AppHandle, root: Option<String>, rel_parts: Vec<String>, new_name: String) -> R<()> {
     off_thread(move || {
-        let from = downloads::path_of(&root_of(&app, root)?, &rel_parts)?;
+        let base = root_of(&app, root)?;
+        let from = native_guard::item_of(&base, &rel_parts)?;
+        native_guard::guard_source(open_storage(&app).as_deref(), &from)?;
         let name = new_name.trim();
         validate_component(name)?;
         let to = from.with_file_name(name);
@@ -97,6 +109,7 @@ pub async fn rename_download(app: AppHandle, root: Option<String>, rel_parts: Ve
         if to.exists() && !same {
             return Err(FmError::InvalidName { name: name.to_string(), reason: "a file with this name is already there".to_string() });
         }
+        recheck_links(&base, &from)?;
         std::fs::rename(&from, &to).map_err(|e| FmError::Internal { message: format!("Could not rename {}: {e}", from.display()) })
     })
     .await?
@@ -107,7 +120,9 @@ pub async fn rename_download(app: AppHandle, root: Option<String>, rel_parts: Ve
 pub async fn drop_into_downloads(app: AppHandle, root: Option<String>, rel_parts: Vec<String>, paths: Vec<PathBuf>) -> R<Vec<String>> {
     off_thread(move || {
         let root = root.unwrap_or_else(|| downloads::ROOT.to_string());
-        let dir = downloads::path_of(&base_of(&app, &root)?, &rel_parts)?;
+        let base = base_of(&app, &root)?;
+        let dir = downloads::path_of(&base, &rel_parts)?;
+        native_guard::guard_target(open_storage(&app).as_deref(), &dir)?;
         let _progress = super::transfer::track(&app, &paths, root.trim_start_matches(':'), true);
         let mut added = Vec::new();
         for path in paths.iter().filter(|p| p.is_file()) {
@@ -116,6 +131,7 @@ pub async fn drop_into_downloads(app: AppHandle, root: Option<String>, rel_parts
             if to.exists() {
                 continue;
             }
+            recheck_links(&base, &dir)?;
             crate::services::transfer::copy(path, &to).map_err(|e| {
                 // A cancelled or failed copy leaves no half-written file behind.
                 if let Err(r) = std::fs::remove_file(&to) {
@@ -143,9 +159,12 @@ pub(super) fn free_name(dir: &Path, name: &str, file: bool) -> String {
 #[tauri::command]
 pub async fn create_download_folder(app: AppHandle, root: Option<String>, rel_parts: Vec<String>, name: String) -> R<String> {
     off_thread(move || {
-        let dir = downloads::path_of(&root_of(&app, root)?, &rel_parts)?;
+        let base = root_of(&app, root)?;
+        let dir = downloads::path_of(&base, &rel_parts)?;
+        native_guard::guard_target(open_storage(&app).as_deref(), &dir)?;
         validate_component(&name)?;
         let made = free_name(&dir, &name, false);
+        recheck_links(&base, &dir)?;
         std::fs::create_dir(dir.join(&made)).map_err(|e| FmError::Internal { message: format!("Could not create the folder {made}: {e}") })?;
         Ok(made)
     })
@@ -157,9 +176,13 @@ pub async fn create_download_folder(app: AppHandle, root: Option<String>, rel_pa
 pub async fn paste_into_downloads(app: AppHandle, root: Option<String>, rel_parts: Vec<String>) -> R<Vec<String>> {
     off_thread(move || {
         let root = root.unwrap_or_else(|| downloads::ROOT.to_string());
-        let dir = downloads::path_of(&base_of(&app, &root)?, &rel_parts)?;
+        let base = base_of(&app, &root)?;
+        let dir = downloads::path_of(&base, &rel_parts)?;
+        let storage = open_storage(&app);
+        native_guard::guard_target(storage.as_deref(), &dir)?;
         let Paste { paths, copy } = clipboard::paste_plan(clipboard::read()?)?;
         let _progress = super::transfer::track(&app, &paths, root.trim_start_matches(':'), copy);
+        let roots = known_roots(&app);
         let mut added = Vec::new();
         for from in &paths {
             let Some(name) = from.file_name().map(|n| n.to_string_lossy().into_owned()) else { continue };
@@ -169,7 +192,12 @@ pub async fn paste_into_downloads(app: AppHandle, root: Option<String>, rel_part
             if !copy && from.parent() == Some(dir.as_path()) {
                 continue;
             }
+            if !copy {
+                native_guard::guard_source(storage.as_deref(), from)?;
+            }
             let made = free_name(&dir, &name, from.is_file());
+            recheck_links(&base, &dir)?;
+            native_guard::recheck_inside(&roots, from)?;
             place_pasted(from, &dir.join(&made), copy)?;
             added.push(made);
         }
@@ -205,11 +233,10 @@ pub(super) fn place_pasted(from: &Path, to: &Path, copy: bool) -> R<()> {
 pub async fn delete_downloads(app: AppHandle, root: Option<String>, targets: Vec<Vec<String>>) -> R<()> {
     off_thread(move || {
         let base = root_of(&app, root)?;
-        for rel in &targets {
-            let path = downloads::path_of(&base, rel)?;
-            super::transfer::recycle_tracked(&path, send_to_recycle_bin).map_err(|e| FmError::Internal { message: format!("Could not delete {}: {e}", path.display()) })?;
-        }
-        Ok(())
+        let storage = open_storage(&app);
+        let paths = targets.iter().map(|rel| native_guard::item_of(&base, rel)).collect::<R<Vec<PathBuf>>>()?;
+        paths.iter().try_for_each(|path| native_guard::guard_source(storage.as_deref(), path))?;
+        super::transfer::recycle_tracked_all(&paths, |batch| native_guard::recycle_checked(&base, batch, send_many_to_recycle_bin)).map_err(|message| FmError::Internal { message })
     })
     .await?
 }
@@ -219,7 +246,9 @@ pub async fn delete_downloads(app: AppHandle, root: Option<String>, targets: Vec
 pub async fn copy_downloads(app: AppHandle, root: Option<String>, targets: Vec<Vec<String>>, cut: bool) -> R<()> {
     off_thread(move || {
         let base = root_of(&app, root)?;
-        let paths = targets.iter().map(|rel| downloads::path_of(&base, rel)).collect::<R<Vec<PathBuf>>>()?;
+        // A cut moves its items at the paste, so the system folder itself is never one of them.
+        let pick = |rel: &Vec<String>| if cut { native_guard::item_of(&base, rel) } else { downloads::path_of(&base, rel) };
+        let paths = targets.iter().map(pick).collect::<R<Vec<PathBuf>>>()?;
         clipboard::write(&paths, clipboard::drop_effect(cut))
     })
     .await?

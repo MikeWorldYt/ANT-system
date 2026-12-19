@@ -1,8 +1,10 @@
 // SQLite store of the tree and its search fields under <root>/.ant; the only copy of the tree.
+mod files;
 mod lists;
 mod meta;
 mod query;
 mod tree;
+pub(crate) mod tree_cache;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -13,7 +15,9 @@ use crate::domain::config::{DATA_DIR, DB_FILENAME};
 use crate::domain::error::{FmError, R};
 use crate::infra::fs_safe::io_err;
 
+pub(crate) use files::{folder_key, folder_parts, FilesChange};
 pub(crate) use query::{Doc, Suggestion};
+pub(crate) use tree::Written;
 
 const SCHEMA_VERSION: i64 = 2;
 pub(super) const BUSY_TIMEOUT: Duration = Duration::from_secs(5);

@@ -20,8 +20,8 @@ use serde::Serialize;
 use crate::domain::config::{BACKUP_FOLDER, SETTINGS_FOLDER};
 use crate::services::debug_log::valid_stamp;
 use crate::domain::validation::{remote_backup_folder, valid_backup_folder};
-use crate::domain::error::{FmError, R};
-use crate::infra::fs_safe::{dir_entries, io_err, is_link, rename_no_replace, StorageLock};
+use crate::domain::error::{internal as fail, R};
+use crate::infra::fs_safe::{dir_entries, io_err, is_link, recheck_links, rename_no_replace, StorageLock};
 use crate::infra::storage::db::{db_path, Store};
 use crate::infra::storage::recovery::prepare_scan;
 
@@ -35,10 +35,6 @@ pub const DEFAULT_KEEP: usize = 5;
 pub struct BackupEntry {
     name: String,
     path: String,
-}
-
-fn fail(message: String) -> FmError {
-    FmError::Internal { message }
 }
 
 pub fn settings(root: &Path) -> R<HashMap<String, String>> {
@@ -109,16 +105,20 @@ fn now() -> u64 {
 
 // The staging folder is removed on success and on error alike.
 fn staged<T>(staging: &Path, f: impl FnOnce() -> R<T>) -> R<T> {
+    let dir = staging.parent().unwrap_or(staging);
     if staging.exists() {
+        recheck_links(dir, staging)?;
         fs::remove_dir_all(staging).map_err(|e| io_err("delete folder", staging, &e))?;
     }
     let result = f();
-    if let Err(e) = fs::remove_dir_all(staging) {
-        if e.kind() != std::io::ErrorKind::NotFound && result.is_ok() {
-            return Err(io_err("delete folder", staging, &e));
-        }
+    let cleared = recheck_links(dir, staging).and_then(|()| match fs::remove_dir_all(staging) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(io_err("delete folder", staging, &e)),
+        _ => Ok(()),
+    });
+    match cleared {
+        Err(e) if result.is_ok() => Err(e),
+        _ => result,
     }
-    result
 }
 
 fn remove_part(part: &Path) -> R<()> {
@@ -134,7 +134,8 @@ fn write_zip(zip: &Path, compress: impl FnOnce(&Path) -> R<()>) -> R<()> {
     part.push(".part");
     let part = PathBuf::from(part);
     remove_part(&part)?;
-    let written = compress(&part).and_then(|()| rename_no_replace("rename file", &part, zip));
+    let dir = zip.parent().unwrap_or(zip);
+    let written = compress(&part).and_then(|()| recheck_links(dir, &part)).and_then(|()| rename_no_replace("rename file", &part, zip));
     if let Err(e) = remove_part(&part) {
         eprintln!("Could not remove {}: {e}", part.display());
     }

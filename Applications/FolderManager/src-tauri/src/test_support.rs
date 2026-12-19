@@ -119,6 +119,12 @@ pub fn work(tag: &str) -> TempDir {
     storage(tag, NODE_DIRS, NODES)
 }
 
+// False where Windows refuses the junction, so the test can skip.
+#[cfg(windows)]
+pub fn junction(link: &Path, target: &Path) -> bool {
+    crate::platform::windows::system::system_command("cmd").args(["/C", "mklink", "/J"]).arg(link).arg(target).output().is_ok_and(|o| o.status.success())
+}
+
 pub fn ok_recycle(path: &Path) -> Result<(), String> {
     fs::remove_dir_all(path).map_err(|e| e.to_string())
 }

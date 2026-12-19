@@ -1,12 +1,14 @@
 // Rebuilds every 998.Review shortcut from the tree, on refresh and when the per-branch update cannot be trusted.
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use serde_yaml::Mapping;
 
-use crate::domain::names::support_kind;
 use crate::domain::shortcut_names::review_shortcut_name;
 
+#[cfg(not(windows))]
+use super::review_symlinks::is_app_symlink;
+use super::review_symlinks::{names_review, targets_storage};
 #[cfg(windows)]
 use crate::infra::fs_safe::is_link;
 use crate::platform::shortcuts::{create_shortcuts, shortcut_targets};
@@ -93,7 +95,7 @@ pub(crate) fn own_shortcuts(root: &Path, review_dir: &Path, links: Vec<PathBuf>,
 fn opens_review(root: &Path, review_dir: &Path, target: &str) -> bool {
     let lower = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
     let target = Path::new(target);
-    targets_storage(&lower(root), &lower(review_dir), &lower(target)) && target.file_name().is_some_and(|name| support_kind(&name.to_string_lossy()) == Some("REV"))
+    targets_storage(&lower(root), &lower(review_dir), &lower(target)) && names_review(target)
 }
 
 fn remove_old_links(root: &Path, review_dir: &Path, read_targets: impl FnOnce(&[PathBuf]) -> LinkTargets) -> Vec<String> {
@@ -112,27 +114,16 @@ fn remove_old_links(root: &Path, review_dir: &Path, read_targets: impl FnOnce(&[
                 continue;
             }
         };
-        let name = entry.file_name().to_string_lossy().into_owned();
         // An online-only file is the user's whatever its name, and reading it would download it.
         #[cfg(windows)]
-        if name.to_lowercase().ends_with(".lnk") && entry.metadata().is_ok_and(|meta| meta.is_file() && !is_link(&meta)) {
+        if entry.file_name().to_string_lossy().to_lowercase().ends_with(".lnk") && entry.metadata().is_ok_and(|meta| meta.is_file() && !is_link(&meta)) {
             shortcuts.push(entry.path());
         }
-        // Only symlinks into the storage are ours; dangling ones still resolve lexically.
         #[cfg(not(windows))]
-        let stale = match entry.file_type() {
-            Ok(t) if t.is_symlink() => match fs::read_link(entry.path()) {
-                Ok(target) => targets_storage(root, review_dir, &target),
-                Err(e) => {
-                    failures.push(format!("Could not read link {name}: {e}"));
-                    false
-                }
-            },
-            _ => false,
-        };
-        #[cfg(not(windows))]
-        if stale {
-            stale_links.push(entry.path());
+        match is_app_symlink(root, review_dir, &entry.path()) {
+            Ok(true) => stale_links.push(entry.path()),
+            Ok(false) => {}
+            Err(e) => failures.push(e),
         }
     }
     match own_shortcuts(root, review_dir, shortcuts, read_targets) {
@@ -145,30 +136,6 @@ fn remove_old_links(root: &Path, review_dir: &Path, read_targets: impl FnOnce(&[
         }
     }
     failures
-}
-
-// A link into 998.Review itself may be the user's own, so only targets elsewhere in the storage count.
-#[cfg_attr(windows, allow(dead_code))]
-pub(super) fn targets_storage(root: &Path, review_dir: &Path, target: &Path) -> bool {
-    let resolved = normalize(&review_dir.join(target));
-    let root = normalize(root);
-    resolved != root && resolved.starts_with(&root) && !resolved.starts_with(normalize(review_dir))
-}
-
-fn normalize(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for part in path.components() {
-        match part {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if matches!(out.components().next_back(), Some(Component::Normal(_))) {
-                    out.pop();
-                }
-            }
-            other => out.push(other),
-        }
-    }
-    out
 }
 
 #[cfg(test)]
@@ -299,43 +266,6 @@ mod tests {
             assert_eq!(fs::read_dir(&review).unwrap().count(), LINKS.len(), "{tag}");
             assert_eq!(failures.len(), 1, "{tag}: {failures:?}");
         }
-    }
-
-    #[test]
-    fn targets_storage_accepts_only_links_into_the_storage() {
-        let root = Path::new("/st");
-        let review = root.join("998.Review");
-        assert!(targets_storage(root, &review, Path::new("/st/100.A/98.A")));
-        assert!(targets_storage(root, &review, Path::new("../100.A/01.B/98.B")));
-        assert!(targets_storage(root, &review, Path::new("/st/./gone/../100.A/98.A")));
-        assert!(!targets_storage(root, &review, Path::new("/home/user/notes")));
-        assert!(!targets_storage(root, &review, Path::new("../../st2/98.A")));
-        assert!(!targets_storage(root, &review, Path::new("../../../../st/../etc")));
-        assert!(!targets_storage(root, &review, Path::new("..")));
-        assert!(!targets_storage(root, &review, Path::new("notes.txt")));
-        assert!(!targets_storage(root, &review, Path::new("/st/998.Review/x")));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn rebuild_removes_only_symlinks_into_the_storage() {
-        use std::os::unix::fs::symlink;
-        let dir = storage("review-unix", &["998.Review", "100.A/98.A"], "100.A: {type: NODE-L1}
-");
-        let review = dir.path().join("998.Review");
-        symlink(dir.path().join("100.A/98.A"), review.join("100.A")).unwrap();
-        symlink(dir.path().join("100.A/gone"), review.join("dangling")).unwrap();
-        symlink("/tmp", review.join("elsewhere")).unwrap();
-        fs::write(review.join("notes.txt"), "").unwrap();
-
-        let failures = rebuild_with(dir.path(), &yaml(dir.path()), |_| Vec::new());
-        assert!(failures.is_empty(), "{failures:?}");
-        let mut left: Vec<String> = fs::read_dir(&review)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-            .collect();
-        left.sort();
-        assert_eq!(left, ["elsewhere", "notes.txt"]);
     }
 
     #[test]

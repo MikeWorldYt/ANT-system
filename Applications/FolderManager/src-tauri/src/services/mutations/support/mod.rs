@@ -7,15 +7,15 @@ use std::path::Path;
 use serde::Serialize;
 use serde_yaml::Mapping;
 
-use super::recycle::move_to_bin;
+use super::delete::move_to_bin;
 use super::{child_rel, ensure_free, finish, guard_frozen, load_synced_at, locate, persist, scope, subtrees, Mutation, Target};
 use crate::domain::config::DATA_DIR;
 use crate::domain::error::{FmError, R};
 use crate::domain::names::support_kind;
 use crate::domain::support_rules::{allowed_kinds, support_folder_name, LEGACY_KINDS};
 use crate::domain::tree_types::type_base;
-use crate::infra::fs_safe::{dir_entries, validate_component, Journal, StorageLock};
-use crate::infra::scan::list_subdirs;
+use crate::infra::fs_safe::{dir_entries, recheck_links, validate_component, Journal, StorageLock};
+use crate::infra::scan::visible_folders;
 use crate::services::tree::depth;
 use crate::services::tree::tree_node::is_reserved;
 use crate::services::tree::tree_store::{delete_key, get_node, get_node_mut, get_type};
@@ -69,7 +69,7 @@ pub fn support_rows(root: &Path, rel: &[String]) -> R<Option<Vec<SupportRow>>> {
     if kinds.is_empty() {
         return Ok(None);
     }
-    let children = list_subdirs(&target.abs)?;
+    let children = visible_folders(&target.abs)?;
     let mut rows = Vec::new();
     for kind in kinds {
         let found: Vec<&String> = children.iter().filter(|name| support_kind(name) == Some(kind)).collect();
@@ -97,7 +97,7 @@ pub fn add_support(root: &Path, rel: &[String], kind: &str) -> R<Mutation> {
         return Err(FmError::InvalidPath { rel_parts: rel.to_vec(), reason: format!("a {kind} folder is not allowed here") });
     };
     let name = support_folder_name(kind, &rel[rel.len() - 1], rel.len()).unwrap_or_default();
-    if list_subdirs(&target.abs)?.iter().any(|existing| support_kind(existing) == Some(kind)) {
+    if visible_folders(&target.abs)?.iter().any(|existing| support_kind(existing) == Some(kind)) {
         return Err(FmError::AlreadyExists { name });
     }
     validate_component(&name)?;
@@ -130,7 +130,7 @@ pub fn remove_support(root: &Path, rel: &[String], name: &str, recycle: impl FnO
     if !support_kind(name).is_some_and(|kind| kinds.contains(&kind) || LEGACY_KINDS.contains(&kind)) {
         return Err(FmError::InvalidPath { rel_parts: child, reason: "not a support folder this node may hold".to_string() });
     }
-    if !list_subdirs(&target.abs)?.iter().any(|existing| existing == name) {
+    if !visible_folders(&target.abs)?.iter().any(|existing| existing == name) {
         return Err(FmError::NotFound { rel_parts: child });
     }
     let abs = target.abs.join(name);
@@ -138,6 +138,7 @@ pub fn remove_support(root: &Path, rel: &[String], name: &str, recycle: impl FnO
         return Err(FmError::InvalidPath { rel_parts: child, reason: "it is not empty, so it stays".to_string() });
     }
     let before = subtrees(&data, &[child.clone()]);
+    recheck_links(root, &abs)?;
     move_to_bin(&abs, recycle)?;
     delete_key(&mut data, rel, name);
     persist(root, &data, Journal::new(), "remove support folder", &scope(&synced, vec![child.clone()]))?;

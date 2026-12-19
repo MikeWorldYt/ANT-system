@@ -8,8 +8,10 @@ use std::time::{Duration, Instant};
 
 use notify::{Event, EventKind, RecursiveMode, Watcher};
 
+use super::filter::relative;
 use super::{apply, apply_batch, log, ApplyReport};
 use crate::domain::error::{FmError, R};
+use crate::services::index::file_index;
 
 const QUIET: Duration = Duration::from_secs(2);
 const POLL: Duration = Duration::from_millis(200);
@@ -65,9 +67,16 @@ pub fn watch(root: &Path, stop: &AtomicBool, on_applied: &mut dyn FnMut(&ApplyRe
                 return Err(FmError::Internal { message: format!("The watcher of {} stopped", root.display()) });
             }
         }
+        if let Err(e) = file_index::tick(root) {
+            log("error", &format!("Watch: the files table could not be rebuilt: {e}"));
+        }
         if batch.settled() {
             let done = std::mem::take(&mut batch);
             let paths: Vec<PathBuf> = done.paths.into_iter().collect();
+            let rels: Vec<Vec<String>> = paths.iter().filter_map(|p| relative(root, p)).collect();
+            if let Err(e) = file_index::follow(root, &rels, done.rescan.is_some()) {
+                log("error", &format!("Watch: the files table will be rebuilt: {e}"));
+            }
             let applied = match &done.rescan {
                 Some(reason) => apply::apply(root, &paths, Some(reason)),
                 None => apply_batch(root, &paths),

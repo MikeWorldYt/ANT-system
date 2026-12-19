@@ -1,17 +1,18 @@
 /* Name of a row, its in-place editor and its favorite and important marks. */
 .fav-mark { display: inline-flex; flex: none; color: var(--st-progress); }
-.fav-mark .gui-icon { width: 12px; height: 12px; }
+.fav-mark .gui-icon, .imp-mark .gui-icon { width: var(--icon-sm); height: var(--icon-sm); }
 .imp-mark { display: inline-flex; flex: none; color: var(--accent); }
-.imp-mark .gui-icon { width: 12px; height: 12px; }
 .name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+mark.name-hit { color: inherit; background: color-mix(in srgb, var(--accent) 38%, transparent); border-radius: 2px; }
 .name.editing { display: flex; align-items: center; flex: 1; min-width: 0; }
+.name-id { opacity: 0.45; }
 .name-fixed { color: var(--muted); white-space: pre; }
 .name-input {
   flex: 1; min-width: 0; padding: 0 4px; font: inherit; color: var(--text); background: var(--field-bg);
   border: 1px solid var(--button); border-radius: var(--radius-xs); outline: none; box-shadow: 0 0 0 1px var(--button);
 }
 .auto-mark { display: inline-flex; flex: none; color: var(--accent); }
-.auto-mark .gui-icon { width: 10px; height: 10px; }
+.auto-mark .gui-icon { width: var(--icon-xs); height: var(--icon-xs); }
 .name.editing.wrap { position: relative; align-self: stretch; min-height: 1.4em; }
 .name-input.wrap { position: absolute; top: 0; left: -4px; right: -4px; z-index: 5; box-sizing: border-box; resize: none; overflow: hidden; line-height: 1.35; text-align: center; white-space: pre-wrap; overflow-wrap: anywhere; }

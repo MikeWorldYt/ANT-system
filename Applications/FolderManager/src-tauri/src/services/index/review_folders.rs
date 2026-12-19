@@ -7,10 +7,10 @@ use serde_yaml::{Mapping, Value};
 use crate::domain::config::REVIEW_PREFIX;
 use crate::domain::names::{editable_part, is_legacy_support, support_kind};
 
-use crate::infra::scan::{list_subdirs, resolves_to_dir};
+use crate::infra::scan::{visible_folders, resolves_to_dir};
 use crate::domain::tree_types::{child_entries, type_base};
 use crate::domain::error::R;
-use crate::infra::fs_safe::{io_err, join_rel, StorageLock};
+use crate::infra::fs_safe::{io_err, join_rel, recheck_links, StorageLock};
 use crate::services::tree::depth;
 use crate::services::tree::tree_node::is_reserved;
 use crate::services::tree::tree_store::{self, delete_key, get_node};
@@ -28,11 +28,12 @@ pub fn restore(root: &Path) -> R<bool> {
         if !resolves_to_dir(root, &owner) {
             continue;
         }
-        let (keep, renamed) = review_name(&mut data, &owner, &dir, editable)?;
+        let (keep, renamed) = review_name(root, &mut data, &owner, &dir, editable)?;
         changed |= renamed;
         let mut review = owner.clone();
         review.push(keep.clone());
         let target = join_rel(root, &review);
+        recheck_links(root, &dir)?;
         if !target.is_dir() {
             fs::create_dir(&target).map_err(|e| io_err("create folder", &target, &e))?;
             changed = true;
@@ -51,6 +52,10 @@ pub fn restore(root: &Path) -> R<bool> {
 
 pub(crate) fn collect(node: &Mapping, parts: &mut Vec<String>, out: &mut Vec<Vec<String>>, limit: usize) {
     for (name, child) in child_entries(node) {
+        // What sits inside a review, resource or recording folder is loose material and never owns a review folder.
+        if child.get("type").and_then(Value::as_str).is_some_and(|t| matches!(type_base(t), "REV" | "SS" | "REC" | "RES")) {
+            continue;
+        }
         parts.push(name.to_string());
         let is_node = child.get("type").and_then(Value::as_str).is_some_and(|t| type_base(t) == "NODE");
         if is_node && !is_reserved(&parts[..1]) {
@@ -68,8 +73,8 @@ pub(crate) fn kept_review(names: &[String], editable: &str) -> Option<String> {
 }
 
 // A review folder left under the node's old name after an outside rename is the node's review, so it takes the node's name and keeps its prefix style.
-fn review_name(data: &mut Mapping, owner: &[String], dir: &Path, editable: &str) -> R<(String, bool)> {
-    let names = list_subdirs(dir)?;
+fn review_name(root: &Path, data: &mut Mapping, owner: &[String], dir: &Path, editable: &str) -> R<(String, bool)> {
+    let names = visible_folders(dir)?;
     if let Some(kept) = kept_review(&names, editable) {
         return Ok((kept, false));
     }
@@ -77,6 +82,7 @@ fn review_name(data: &mut Mapping, owner: &[String], dir: &Path, editable: &str)
     let Some(old) = old_review(data, owner, &names) else { return Ok((current, false)) };
     let expected = if is_legacy_support(&old) { legacy } else { current };
     let from = dir.join(&old);
+    recheck_links(root, &from)?;
     fs::rename(&from, dir.join(&expected)).map_err(|e| io_err("rename folder", &from, &e))?;
     tree_store::rename_key(data, owner, &old, &expected);
     Ok((expected, true))
@@ -105,6 +111,14 @@ fn stale_reviews(data: &Mapping, owner: &[String], dir: &Path, keep: &str) -> Ve
 mod tests {
     use super::*;
     use crate::test_support::{storage, yaml};
+
+    #[test]
+    fn nodes_inside_a_review_folder_get_no_review_of_their_own() {
+        let data: Mapping = serde_yaml::from_str("100.A:\n  type: NODE-L1\n  REV.A: {type: REV-L2, New folder: {type: NODE-L3}}\n").unwrap();
+        let mut owners = Vec::new();
+        collect(&data, &mut Vec::new(), &mut owners, 4);
+        assert_eq!(owners, vec![vec!["100.A".to_string()]]);
+    }
 
     #[test]
     fn a_missing_review_folder_is_recreated_and_a_stale_ghost_dropped() {

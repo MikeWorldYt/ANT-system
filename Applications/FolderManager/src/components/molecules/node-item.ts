@@ -30,12 +30,30 @@ export function markNodeItem(item: HTMLElement, n: TreeNode): void {
   renameOnSlowClick(item, n, key);
 }
 
+// What each view's rows were last built from, so a repaint that only moves the selection keeps them instead of building them again.
+const drawn = new WeakMap<Element, { look: unknown[]; keys: string[]; key: string | null }>();
+
+// True when the rows under `root` were built from the same `look` and only the selection moved since; they then take the new marks and `tabbable` the Tab stop.
+export function keepRows(root: Element, calm: boolean, look: unknown[], tabbable: string | null): boolean {
+  const last = drawn.get(root);
+  drawn.set(root, { look, keys: state.selectedKeys, key: state.selectedKey });
+  // The root's entry tiles and the manage boxes follow other state, so only a move between two selected items keeps the rows.
+  if (!calm || !last || last.key === null || state.selectedKey === null || state.marked !== null || state.managing !== null) return false;
+  if ((last.keys === state.selectedKeys && last.key === state.selectedKey) || last.look.length !== look.length || look.some((v, i) => v !== last.look[i])) return false;
+  for (const item of root.children) {
+    if (!(item instanceof HTMLElement) || item.dataset.key === undefined) continue;
+    const selected = isSelected(item.dataset.key);
+    item.classList.toggle("selected", selected);
+    item.setAttribute("aria-selected", String(selected));
+    item.tabIndex = item.dataset.key === tabbable ? 0 : -1;
+  }
+  return true;
+}
+
 function renameOnSlowClick(item: HTMLElement, n: TreeNode, key: string): void {
   let wasOnly = false;
   let timer: number | undefined;
-  item.addEventListener("pointerdown", () => {
-    wasOnly = state.selectedKeys.length === 1 && isSelected(key);
-  });
+  item.addEventListener("pointerdown", () => { wasOnly = state.selectedKeys.length === 1 && isSelected(key); });
   item.addEventListener("click", (ev) => {
     window.clearTimeout(timer);
     const onName = ev.target instanceof Element && ev.target.closest(".name-text") !== null;

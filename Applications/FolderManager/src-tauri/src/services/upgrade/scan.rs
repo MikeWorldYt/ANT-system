@@ -6,7 +6,7 @@ use crate::domain::config::SUPPORT_NODES;
 use crate::domain::error::R;
 use crate::domain::names::{editable_part, has_node_id, is_legacy_support, is_system_root_name, next_available_id};
 use crate::infra::fs_safe::join_rel;
-use crate::infra::scan::list_subdirs;
+use crate::infra::scan::visible_folders;
 use crate::services::tree::depth;
 
 // Other programs may point at resource folders, so these wait for the user instead of renaming on their own.
@@ -15,7 +15,7 @@ const RESOURCES_LEGACY: &str = "90.";
 pub(super) fn legacy_folders(root: &Path) -> R<Vec<SupportFolder>> {
     let limit = depth::limit(root)?;
     let mut found = Vec::new();
-    for top in list_subdirs(root)? {
+    for top in visible_folders(root)? {
         if !is_system_root_name(&top) {
             walk(root, &[top], limit, &mut found)?;
         }
@@ -28,7 +28,7 @@ fn walk(root: &Path, parent: &[String], limit: usize, found: &mut Vec<SupportFol
     if parent.len() >= limit {
         return Ok(());
     }
-    for name in list_subdirs(&join_rel(root, parent))? {
+    for name in visible_folders(&join_rel(root, parent))? {
         let mut rel = parent.to_vec();
         rel.push(name.clone());
         if is_legacy_support(&name) {
@@ -46,7 +46,7 @@ fn proposed_name(root: &Path, parent: &[String], name: &str) -> R<String> {
         let word = SUPPORT_NODES.iter().find(|(_, legacy, _)| name.starts_with(legacy)).map_or("", |(word, _, _)| word);
         return Ok(format!("{word}{editable}"));
     }
-    Ok(format!("{:02}.{editable}", next_available_id(&list_subdirs(&join_rel(root, parent))?)))
+    Ok(format!("{:02}.{editable}", next_available_id(&visible_folders(&join_rel(root, parent))?)))
 }
 
 // The name alone tells a support folder: a review repeats its parent's name, templates and resources say what they hold.

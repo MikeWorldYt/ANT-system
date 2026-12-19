@@ -9,11 +9,12 @@ Folder Manager keeps an ANT storage: a tree of numbered folders with fixed rules
 - Some tools wait for the user's OK in the open window; ant://guide/safety lists which.
 - Before a run that renames or moves many files (apply_automations, apply_project_groups), show the user the dry run and ask in the chat whether to go ahead. Skip that question only when the user said not to ask again; it is then their call.
 - The ui_* tools move the user's open window: call them only when the user asks.
+- To create a project the user did not place, call `suggest_worknode_parent` and confirm its parent and owner with the user before `add_worknode` (ant://guide/worknodes).
 
 Read only the guide topic your task needs (resources/read):
 - ant://guide/model: levels, how ids and worknode numbers are given, folder types and flags.
 - ant://guide/sorting: where a file goes next, from intake down to a node or worknode, and what a finished worknode leaves.
-- ant://guide/worknodes: worknodes, valid statuses, owner, output, Outcomes and plain folders inside them.
+- ant://guide/worknodes: creating worknodes, valid statuses, owner, output, Outcomes and plain folders inside them.
 - ant://guide/review: review folders and where a dropped file lands.
 - ant://guide/automations: turning automations on and the plan, show, ask, apply flow.
 - ant://guide/dictionary: the `.ant/dictionary.md` grouping format.

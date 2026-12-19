@@ -1,4 +1,4 @@
-// OS-specific edges: shell shortcuts, the clipboard, drag out, the Recycle Bin, OS randomness and the Windows tray.
+// OS-specific edges: shell shortcuts, the clipboard, drag out, the Recycle Bin, OS randomness, scheduled tasks and the Windows tray.
 pub mod clipboard;
 pub mod drag_out;
 pub mod hidden;
@@ -6,6 +6,8 @@ pub mod hidden;
 mod hidden_list;
 pub mod random;
 pub mod recycle;
+#[cfg(any(test, not(windows)))]
+pub mod schedule;
 pub mod shortcuts;
 #[cfg(not(windows))]
 mod unix_trash;

@@ -61,11 +61,11 @@ export const displayNodeName = (n: TreeNode): string => {
 const OWNER_KEYS = ["owner", "holder", "client"];
 
 export const isWorknode = (n: TreeNode) => n.nodeType?.base === "WKB";
-export const ownerOf = (n: TreeNode): string | null =>
-  n.info?.fields.find((f) => OWNER_KEYS.includes(f.key.toLowerCase()))?.value ?? null;
+// Owners come from the backend like the tags, as one ", "-joined field; "unknown" stands for none.
+export const ownersOf = (n: TreeNode): string[] => knownOwners((n.info?.fields.find((f) => OWNER_KEYS.includes(f.key.toLowerCase()))?.value ?? "").split(", "));
+export const knownOwners = (owners: string[]): string[] => owners.map((o) => o.trim()).filter((o) => o !== "" && o.toLowerCase() !== UNKNOWN);
 // Tags come from the backend as one ", "-joined field, stored lowercase.
-export const tagsOf = (n: TreeNode): string[] =>
-  (n.info?.fields.find((f) => f.key.toLowerCase() === "tags")?.value ?? "").split(", ").filter(Boolean);
+export const tagsOf = (n: TreeNode): string[] => (n.info?.fields.find((f) => f.key.toLowerCase() === "tags")?.value ?? "").split(", ").filter(Boolean);
 export const tagLabel = (tag: string): string => tag.charAt(0).toUpperCase() + tag.slice(1);
 export const outputOf =(n: TreeNode): string | null => n.info?.fields.find((f) => f.key.toLowerCase() === "output")?.value ?? null;
 
@@ -128,8 +128,7 @@ export const linkDashes = (n: TreeNode): string => "-".repeat(Math.max(0, (linkL
 export const linkCategory = (n: TreeNode): string | null => n.linkPath?.split("/")[0] ?? null;
 
 // The 998.Review filter is stored by the backend as fields of its info.json.
-const filterField = (n: TreeNode, key: string): string | undefined =>
-  n.info?.fields.find((f) => f.key.toLowerCase() === key)?.value;
+const filterField = (n: TreeNode, key: string): string | undefined => n.info?.fields.find((f) => f.key.toLowerCase() === key)?.value;
 
 // Categories the filter hides, as one comma-separated field.
 export const hiddenCategories = (n: TreeNode): string[] =>
@@ -147,7 +146,7 @@ export function nodeDetails(n: TreeNode): [string, string][] {
     rows.push(["Output", output === null ? UNKNOWN : `/${output.replace(/^\/+/, "")}`]);
   }
   if (wkb) rows.push(["Status", n.status ? statusLabel(n.status) : UNKNOWN]);
-  if (wkb) rows.push(["Owner", ownerOf(n) ?? UNKNOWN]);
+  if (wkb) rows.push(["Owner", ownersOf(n).join(", ") || UNKNOWN]);
   if (wkb || tagsOf(n).length > 0) rows.push(["Tags", tagsOf(n).map(tagLabel).join(", ") || "none"]);
   if (n.info?.error) rows.push(["Info", n.info.error]);
   for (const f of n.info?.fields ?? []) {

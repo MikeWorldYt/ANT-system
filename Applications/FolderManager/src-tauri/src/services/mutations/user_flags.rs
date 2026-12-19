@@ -2,7 +2,7 @@
 use std::path::Path;
 
 use super::{editable_target, finish, scope, load_synced_at, parent_of, Mutation};
-use crate::domain::tree_types::{flags_in, type_base};
+use crate::domain::tree_types::type_base;
 use crate::domain::config::{AUTOM_FLAG, DATA_FLAG, FOOTPRINT_FILENAME};
 use crate::domain::error::{FmError, R};
 use crate::infra::fs_safe::StorageLock;
@@ -27,16 +27,7 @@ pub fn set_user_flag(root: &Path, rel: &[String], flag: &str, on: bool) -> R<Mut
         return Err(FmError::InvalidPath { rel_parts: rel.to_vec(), reason: "areas keep their files in review, so only deeper Node folders take the data flag".to_string() });
     }
     let node = get_node_mut(&mut data, rel).ok_or_else(|| FmError::NotFound { rel_parts: rel.to_vec() })?;
-    let mut flags = flags_in(node);
-    flags.retain(|f| f != flag);
-    if on {
-        flags.push(flag.to_string());
-    }
-    if flags.is_empty() {
-        node.remove("flags");
-    } else {
-        node.insert("flags".into(), flags.join(",").into());
-    }
+    let flags = tree_store::set_flag(node, flag, on);
     tree_store::save(root, &data)?;
     // The tree already holds the flag, so a failed mirror into dragpath.json is only reported.
     let mut warnings = Vec::new();

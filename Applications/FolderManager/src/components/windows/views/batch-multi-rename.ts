@@ -7,7 +7,6 @@ import { batch } from "../../../hooks/automations/batch";
 import { listed, renameProblem } from "../../../hooks/automations/batch-rename-disk";
 import { quickRename } from "../../../hooks/automations/batch-undo";
 import { currentSplit, paneOn } from "../../../hooks/split";
-import { offsetAt, paintLine } from "./batch-multi-paint";
 import { arrow, erase, finalName, lineHistory, moveTo, rangeOf, tailOf, withText, type Line, type Side } from "./batch-multi-text";
 
 interface Edit {
@@ -234,4 +233,22 @@ export function startMultiRename(scope: HTMLElement, side: Side, start: Line[]):
   document.body.append(sink);
   mount();
   focus();
+}
+
+// Draws one name with its own caret and selection, as the browser only paints those in the focused field.
+const part = (text: string, at: number, cls = ""): HTMLElement => el("span", { class: cls, "data-at": String(at) }, text);
+
+function paintLine(box: HTMLElement, line: { stem: string; anchor: number; head: number }, ext: string): void {
+  const { stem, anchor, head } = line;
+  const [a, b] = rangeOf(line);
+  const caret = el("span", { class: "batch-caret", "aria-hidden": "true" });
+  const picked = a === b ? [] : [part(stem.slice(a, b), a, "batch-multi-picked")];
+  box.replaceChildren(part(stem.slice(0, a), 0), ...(head < anchor ? [caret, ...picked] : [...picked, caret]), part(stem.slice(b), b), part(ext, stem.length, "batch-multi-ext"));
+}
+
+// A press beside the text counts as its end.
+function offsetAt(box: HTMLElement, x: number, y: number, end: number): number {
+  const hit = document.caretRangeFromPoint(x, y);
+  const at = hit?.startContainer.parentElement?.dataset.at;
+  return hit && at !== undefined && hit.startContainer instanceof Text && box.contains(hit.startContainer) ? Math.min(Number(at) + hit.startOffset, end) : end;
 }

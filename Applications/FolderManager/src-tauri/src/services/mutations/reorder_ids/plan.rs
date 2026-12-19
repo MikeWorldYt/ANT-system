@@ -10,7 +10,7 @@ use crate::domain::error::{FmError, R};
 use crate::domain::names::{editable_part, is_main_category, is_movable_node, numeric_id, tracker_number};
 use crate::domain::tree_types::{child_entries, flags_in, type_base};
 use crate::infra::fs_safe::join_rel;
-use crate::infra::scan::list_subdirs;
+use crate::infra::scan::visible_folders;
 use crate::services::tree::tree_node::is_reserved;
 use crate::services::tree::tree_store::{get_node, get_type};
 
@@ -77,7 +77,7 @@ pub(super) fn key_of(name: &str, kind: IdKind) -> Option<IdKey> {
 }
 
 pub(super) fn groups(root: &Path, data: &Mapping, parent: &[String]) -> R<ReorderPlan> {
-    let disk = list_subdirs(&join_rel(root, parent))?;
+    let disk = visible_folders(&join_rel(root, parent))?;
     let (mut nodes, mut worknodes, mut others) = (Vec::new(), Vec::new(), Vec::new());
     for name in &disk {
         match kind_of(data, parent, name) {

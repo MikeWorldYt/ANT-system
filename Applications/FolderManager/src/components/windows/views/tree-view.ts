@@ -1,6 +1,6 @@
 // The storage tree of the navigation pane: indented expandable rows with keyboard navigation.
 import { isWorknode } from "../../../services/store/node-info";
-import { isMenuKey, nodeContextMenu, nodeMenuFromKey } from "../../organisms/menus/context-menu";
+import { menuKey, nodeContextMenu } from "../../organisms/menus/context-menu";
 import { el } from "../../dom";
 import { guiIcon } from "../../atoms/gui-icons";
 import { folderIcon } from "../../atoms/icons";
@@ -103,9 +103,7 @@ export function createTreeView(): ViewMode {
     if (n.status && !isWorknode(n)) row.append(statusMark(n.status));
     toggle?.addEventListener("click", () => void toggleExpand(n));
     // Its two clicks already toggled twice, so the double click ends open.
-    toggle?.addEventListener("dblclick", () => {
-      if (!state.expanded.has(key)) void toggleExpand(n);
-    });
+    toggle?.addEventListener("dblclick", () => { if (!state.expanded.has(key)) void toggleExpand(n); });
     row.addEventListener("click", (ev) => {
       if (fromToggle(ev)) return;
       const since = ev.timeStamp - lastClick.at;
@@ -115,9 +113,7 @@ export function createTreeView(): ViewMode {
       if (slow && n.actions.rename && ev.target instanceof Element && ev.target.closest(".name")) startEdit(n.relParts);
       else mark(i);
     });
-    row.addEventListener("dblclick", (ev) => {
-      if (!fromToggle(ev)) openItem(it);
-    });
+    row.addEventListener("dblclick", (ev) => { if (!fromToggle(ev)) openItem(it); });
     row.addEventListener("contextmenu", (ev) => nodeContextMenu(ev, n, tree));
     return row;
   }
@@ -129,14 +125,6 @@ export function createTreeView(): ViewMode {
     item.setAttribute("aria-expanded", String(open));
     item.classList.toggle("marked", marked === `entry:${e.id}`);
     return item;
-  }
-
-  // An opened folder with nothing in it gets a line under its row, so the row does not look unfinished.
-  function emptyLegend(n: TreeNode, depth: number): HTMLElement[] {
-    if (n.children?.length !== 0 || !state.expanded.has(keyOf(n.relParts))) return [];
-    const legend = el("div", { class: "tree-legend" }, "Empty");
-    legend.style.setProperty("--depth", String(depth + 1));
-    return [legend];
   }
 
   function listLegend(e: VirtualEntry): HTMLElement[] {
@@ -164,24 +152,12 @@ export function createTreeView(): ViewMode {
     const entry = it && "entry" in it ? it.entry : undefined;
     const n = it && "node" in it ? it.node : undefined;
     const open = n !== undefined && state.expanded.has(keyOf(n.relParts));
-    if (isMenuKey(ev)) {
-      if (n) nodeMenuFromKey(tree, n, tree.querySelector(`#row-${i}`));
-      ev.preventDefault();
-      return;
-    }
+    if (menuKey(ev, tree, n, `#row-${i}`)) return;
     switch (ev.key) {
-      case "ArrowDown":
-        mark(i + 1);
-        break;
-      case "ArrowUp":
-        mark(i < 0 ? 0 : i - 1);
-        break;
-      case "Home":
-        mark(0);
-        break;
-      case "End":
-        mark(items.length - 1);
-        break;
+      case "ArrowDown": mark(i + 1); break;
+      case "ArrowUp": mark(i < 0 ? 0 : i - 1); break;
+      case "Home": mark(0); break;
+      case "End": mark(items.length - 1); break;
       case "ArrowRight": {
         const next = items[i + 1];
         if (entry && !isUnfolded(entry.id)) void unfoldEntry(entry.id, true);
@@ -195,12 +171,8 @@ export function createTreeView(): ViewMode {
         else if (n && open) void toggleExpand(n);
         else if (parentOf(i) >= 0) mark(parentOf(i));
         break;
-      case "Enter":
-        if (it) openItem(it);
-        break;
-      case "F2":
-        if (n) startEdit(n.relParts);
-        break;
+      case "Enter": if (it) openItem(it); break;
+      case "F2": if (n) startEdit(n.relParts); break;
       default:
         return;
     }
@@ -227,7 +199,7 @@ export function createTreeView(): ViewMode {
       const parts = items.map((it, i): Part =>
         "entry" in it
           ? { id: idOf(it), nodes: [buildEntry(it.entry, i), ...listLegend(it.entry)], open: isUnfolded(it.entry.id) }
-          : { id: idOf(it), nodes: [buildRow(it, i), ...emptyLegend(it.node, it.depth)], open: foldsOf(it.node) ? state.expanded.has(keyOf(it.node.relParts)) : null },
+          : { id: idOf(it), nodes: [buildRow(it, i)], open: foldsOf(it.node) ? state.expanded.has(keyOf(it.node.relParts)) : null },
       );
       tree.replaceChildren(...motion.arrange(parts));
       if (scroller) scroller.scrollTop = top;
