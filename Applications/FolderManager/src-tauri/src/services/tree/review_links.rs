@@ -10,10 +10,11 @@ use crate::domain::names::editable_part;
 use crate::domain::shortcut_names::review_shortcut_name;
 use crate::domain::tree_types::child_entries;
 use crate::infra::fs_safe::{is_link, join_rel};
+use crate::infra::scan::list_tracked_subdirs;
 use crate::infra::storage::info::{field_of, read_info};
 use crate::services::tree::depth;
 use crate::services::tree::tree_node::is_reserved;
-use crate::services::tree::tree_store::is_locked_type;
+use crate::services::tree::tree_store::{is_locked_type, load_level};
 
 pub(crate) fn review_dir(root: &Path) -> Result<Option<PathBuf>, String> {
     let review_dir = root.join(REVIEW_FOLDER);
@@ -71,9 +72,14 @@ pub(crate) fn is_link_path(rel: &[String]) -> bool {
     matches!(rel, [top, _] if top.eq_ignore_ascii_case(REVIEW_FOLDER))
 }
 
-// The review folder a link stands for, which is what opening it shows.
-pub(crate) fn link_folder(root: &Path, data: &Mapping, rel: &[String]) -> R<Option<PathBuf>> {
-    Ok(linked_owner(root, data, rel)?.map(|owner| rev_folder(root, &owner)))
+// The review folder a link stands for, which is what opening it shows; only the link's own category is read from the db.
+pub(crate) fn link_folder(root: &Path, rel: &[String]) -> R<Option<PathBuf>> {
+    let Some(lead) = rel.get(1).and_then(|name| name.chars().next()).filter(|_| is_link_path(rel)) else { return Ok(None) };
+    let mut data = Mapping::new();
+    for top in list_tracked_subdirs(root)?.into_iter().filter(|top| top.starts_with(lead)) {
+        data.extend(load_level(root, &[top])?);
+    }
+    Ok(linked_owner(root, &data, rel)?.map(|owner| rev_folder(root, &owner)))
 }
 
 // The review folder's storage path as the details show it, e.g. "200.WORK/03.Toki/REV.Toki".
