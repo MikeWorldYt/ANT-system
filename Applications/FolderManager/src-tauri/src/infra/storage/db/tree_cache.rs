@@ -24,6 +24,8 @@ struct Kept {
 
 // Keyed by the db file of each served root; any other root is read afresh, so nothing else is left holding its ant.db open.
 static SERVED: LazyLock<Mutex<HashMap<PathBuf, Option<Kept>>>> = LazyLock::new(Default::default);
+// How many Storages serve each root, so one that leaves does not take the cache from another on the same root.
+static USERS: LazyLock<Mutex<HashMap<PathBuf, usize>>> = LazyLock::new(Default::default);
 static MARKS: AtomicU64 = AtomicU64::new(0);
 
 // A panic mid-patch may have left a kept tree half-written, so every kept tree is dropped.
@@ -41,11 +43,22 @@ fn next_mark() -> u64 {
 }
 
 pub(crate) fn serve(root: &Path) {
-    served().entry(db_path(root)).or_insert(None);
+    let db = db_path(root);
+    let mut users = USERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    *users.entry(db.clone()).or_default() += 1;
+    served().entry(db).or_insert(None);
 }
 
 pub(crate) fn leave(root: &Path) {
-    served().remove(&db_path(root));
+    let db = db_path(root);
+    let mut users = USERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    match users.get_mut(&db) {
+        Some(count) if *count > 1 => *count -= 1,
+        _ => {
+            users.remove(&db);
+            served().remove(&db);
+        }
+    }
 }
 
 // Lets go of the kept connection, so the db file can be renamed or replaced; the next load opens it again.
