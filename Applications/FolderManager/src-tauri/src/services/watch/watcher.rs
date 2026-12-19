@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
+use notify::event::ModifyKind;
 use notify::{Event, EventKind, RecursiveMode, Watcher};
 
 use super::filter::relative;
@@ -15,6 +16,8 @@ use crate::services::index::file_index;
 
 const QUIET: Duration = Duration::from_secs(2);
 const POLL: Duration = Duration::from_millis(200);
+// Some platforms never report their own root being renamed away, so a slow check backs the events up.
+const ROOT_CHECK: Duration = Duration::from_secs(3);
 // Past this many paths the batch is a full sync anyway, so more paths would only cost memory.
 const MAX_PENDING: usize = 10_000;
 
@@ -53,19 +56,38 @@ impl Batch {
     }
 }
 
+// An error also counts, since a watched folder that vanished often reports itself that way.
+fn root_event(event: &notify::Result<Event>, root: &Path) -> bool {
+    match event {
+        Ok(e) => matches!(e.kind, EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_))) && e.paths.iter().any(|p| p == root),
+        Err(_) => true,
+    }
+}
+
 pub fn watch(root: &Path, stop: &AtomicBool, on_applied: &mut dyn FnMut(&ApplyReport)) -> R<()> {
     let (tx, rx) = mpsc::channel();
     let start_err = |e: notify::Error| FmError::Internal { message: format!("Could not watch {}: {e}", root.display()) };
     let mut watcher = notify::recommended_watcher(tx).map_err(start_err)?;
     watcher.watch(root, RecursiveMode::Recursive).map_err(start_err)?;
     let mut batch = Batch::default();
+    let (mut suspect, mut next_check) = (false, Instant::now() + ROOT_CHECK);
     while !stop.load(Ordering::Relaxed) {
         match rx.recv_timeout(POLL) {
-            Ok(event) => batch.add(event),
+            Ok(event) => {
+                suspect |= root_event(&event, root);
+                batch.add(event);
+            }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => {
                 return Err(FmError::Internal { message: format!("The watcher of {} stopped", root.display()) });
             }
+        }
+        if suspect || Instant::now() >= next_check {
+            if !root.is_dir() {
+                log("info", &format!("Watch: {} was renamed, moved or deleted, so its watcher ended", root.display()));
+                return Ok(());
+            }
+            (suspect, next_check) = (false, Instant::now() + ROOT_CHECK);
         }
         if let Err(e) = file_index::tick(root) {
             log("error", &format!("Watch: the files table could not be rebuilt: {e}"));
@@ -115,6 +137,17 @@ mod tests {
     }
 
     #[test]
+    fn only_the_root_leaving_or_an_error_makes_the_watcher_check_it() {
+        let root = Path::new("Store");
+        let event = |kind, path: &str| Ok(Event::new(kind).add_path(PathBuf::from(path)));
+        assert!(root_event(&event(EventKind::Remove(notify::event::RemoveKind::Folder), "Store"), root));
+        assert!(root_event(&event(EventKind::Modify(ModifyKind::Name(notify::event::RenameMode::From)), "Store"), root));
+        assert!(root_event(&Err(notify::Error::generic("gone")), root));
+        assert!(!root_event(&event(EventKind::Remove(notify::event::RemoveKind::Folder), "Store/100.WORK"), root));
+        assert!(!root_event(&event(EventKind::Create(notify::event::CreateKind::Folder), "Store"), root));
+    }
+
+    #[test]
     fn a_folder_made_while_watching_is_applied_then_the_watch_stops() {
         let dir = work("watch-live");
         let root = dir.path().to_path_buf();
@@ -150,5 +183,21 @@ mod tests {
         handle.join().unwrap().unwrap();
         assert!(!root.exists());
         assert!(renamed.join(".ant/ant.db").is_file());
+    }
+
+    #[test]
+    fn a_watch_ends_by_itself_once_its_root_is_renamed_away() {
+        let parent = crate::test_support::TempDir::new("watch-gone-root");
+        parent.mkdir("Store/100.WORK");
+        let (root, renamed) = (parent.path().join("Store"), parent.path().join("Renamed"));
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let (flag, watched) = (stop.clone(), root.clone());
+        let (done, ended) = mpsc::channel();
+        std::thread::spawn(move || done.send(watch(&watched, &flag, &mut |_| {})));
+        std::thread::sleep(Duration::from_millis(500));
+        std::fs::rename(&root, &renamed).unwrap();
+        let result = ended.recv_timeout(ROOT_CHECK * 3);
+        stop.store(true, Ordering::Relaxed);
+        assert!(result.expect("the watch kept running").is_ok());
     }
 }

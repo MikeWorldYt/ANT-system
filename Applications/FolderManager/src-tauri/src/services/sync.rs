@@ -1,4 +1,5 @@
 // Daily headless refresh that keeps the stored tree in step with folders changed outside the app.
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -6,6 +7,7 @@ use crate::domain::model::Copies;
 use crate::domain::error::R;
 use crate::infra::storage::changes;
 use crate::infra::storage::db::db_path;
+use crate::services::backup;
 use crate::services::index::review_index;
 use crate::services::scheduler::{self, Task};
 use crate::services::snapshot::snapshot;
@@ -20,6 +22,20 @@ pub fn apply(on: bool, root: &Path) -> R<()> {
     let sync = scheduler::apply(&TASK, on.then_some("DAILY"), root);
     let watch = scheduler::apply_logon(&WATCH_TASK, on, root);
     sync.and(watch)
+}
+
+// The old watcher ends by itself when its root is gone; a switched storage keeps its own, so only the new root gets one.
+pub fn follow_root(root: &Path) {
+    if !backup::settings(root).is_ok_and(|s| watch_on(&s)) {
+        return;
+    }
+    if let Err(e) = scheduler::start_now(&WATCH_TASK, root) {
+        eprintln!("The watcher of {} was not started: {e}", root.display());
+    }
+}
+
+fn watch_on(settings: &HashMap<String, String>) -> bool {
+    settings.get("watchExternal").is_some_and(|v| v == "true")
 }
 
 // The daily run also moves the logon task, which fires only at the next logon.
@@ -91,6 +107,13 @@ mod tests {
         assert_eq!(args[8..], ["/ST", "12:30"]);
         let off = scheduler::args(&TASK, None, Path::new("a"), root);
         assert_eq!(off, ["/Delete", "/F", "/TN", &name]);
+    }
+
+    #[test]
+    fn only_a_storage_with_the_watch_switch_on_gets_a_watcher() {
+        let settings = |v: Option<&str>| v.map(|v| ("watchExternal".to_string(), v.to_string())).into_iter().collect();
+        assert!(watch_on(&settings(Some("true"))));
+        assert!(!watch_on(&settings(Some("false"))) && !watch_on(&settings(None)));
     }
 
     #[test]

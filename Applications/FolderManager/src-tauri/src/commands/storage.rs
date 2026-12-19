@@ -38,13 +38,18 @@ where
     switched(window, move |storage| rename_and_retire(storage, &stamp, target, retire_tasks)).await
 }
 
-// Both a rename and a path change leave the window on a new root, which it then names and remembers.
+// Both a rename and a path change leave the window on a new root, which it then names, remembers and watches.
 async fn switched<F>(window: WebviewWindow, flow: F) -> R<String>
 where
     F: FnOnce(&Storage) -> R<PathBuf> + Send + 'static,
 {
     let app = window.app_handle().clone();
-    let root = off_thread(move || flow(&app.state::<Storage>())).await??;
+    let root = off_thread(move || {
+        let root = flow(&app.state::<Storage>())?;
+        sync::follow_root(&root);
+        Ok::<_, FmError>(root)
+    })
+    .await??;
     Ok(adopt(&window, &root))
 }
 

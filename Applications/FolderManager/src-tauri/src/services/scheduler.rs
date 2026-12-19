@@ -199,6 +199,20 @@ pub fn apply_logon(_task: &Task, _on: bool, _root: &Path) -> R<()> {
     Ok(())
 }
 
+// The logon task fires only at the next logon, so a moved storage needs its watcher started now.
+#[cfg(all(windows, not(test)))]
+pub fn start_now(task: &Task, root: &Path) -> R<()> {
+    if dev_build(task) {
+        return Ok(());
+    }
+    crate::platform::windows::tray::start_headless(task.flag, root).map_err(|e| FmError::Internal { message: format!("Could not start the {}: {e}", task.what) })
+}
+
+#[cfg(any(not(windows), test))]
+pub fn start_now(_task: &Task, _root: &Path) -> R<()> {
+    Ok(())
+}
+
 #[cfg(windows)]
 fn write(task: &Task, schedule: Option<&str>, root: &Path) -> R<()> {
     if schedule.is_some() && dev_build(task) {
