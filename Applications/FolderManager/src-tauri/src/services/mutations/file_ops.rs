@@ -78,6 +78,7 @@ pub fn add_folder(root: &Path, parent: &[String], path: &[String]) -> R<Mutation
     if dir.exists() {
         return Err(FmError::AlreadyExists { name: path.join("/") });
     }
+    recheck_links(root, &dir)?;
     fs::create_dir_all(&dir).map_err(|e| io_err("create the folder", &dir, &e))?;
     let made = [parent, path].concat();
     Ok(finish(root, &data, false, Some(made), Vec::new(), scope(&synced, vec![parent.to_vec()])))

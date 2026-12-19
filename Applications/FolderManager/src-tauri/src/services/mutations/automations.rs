@@ -172,11 +172,13 @@ pub fn create_template(root: &Path, identifier: Option<&str>, name: &str, descri
     validate_component(&folder)?;
     let _lock = StorageLock::acquire(root)?;
     let home = root.join(TEMPLATES_ROOT);
+    recheck_links(root, &home)?;
     fs::create_dir_all(&home).map_err(|e| io_err("create folder", &home, &e))?;
     let dir = home.join(&folder);
     if dir.exists() {
         return Err(FmError::AlreadyExists { name: folder });
     }
+    recheck_links(root, &dir)?;
     fs::create_dir(&dir).map_err(|e| io_err("create folder", &dir, &e))?;
     if let Some((_, abs)) = &source {
         if let Err(e) = recheck_links(root, abs).and_then(|()| copy_into(abs, &dir)) {
@@ -262,6 +264,7 @@ pub(super) fn apply_defaults(root: &Path, parent_dir: &Path, parent_yaml: &Mappi
         }
         if !parts.is_empty() {
             let dir = resolve(worknode, &parts)?;
+            recheck_links(root, &dir)?;
             fs::create_dir_all(&dir).map_err(|e| io_err("create output folder", &dir, &e))?;
         }
     }
@@ -292,5 +295,20 @@ mod tests {
         assert_eq!(fs::read_to_string(worknode.join("Footage").join("clip.txt")).unwrap(), "raw");
         assert!(!worknode.join("linked").exists());
         fs::remove_dir(template.join("linked")).unwrap();
+    }
+
+    #[test]
+    fn a_templates_folder_turned_into_a_junction_gets_no_template() {
+        let dir = TempDir::new("template-home-link");
+        let outside = TempDir::new("template-home-link-outside");
+        let home = dir.path().join(TEMPLATES_ROOT);
+        if !crate::test_support::junction(&home, outside.path()) {
+            eprintln!("skipped: could not create a junction");
+            return;
+        }
+        let err = create_template(dir.path(), Some("PJ."), "Base", None, None).unwrap_err();
+        assert!(matches!(err, FmError::InvalidPath { .. }), "{err:?}");
+        assert!(crate::test_support::names(outside.path()).is_empty());
+        fs::remove_dir(&home).unwrap();
     }
 }

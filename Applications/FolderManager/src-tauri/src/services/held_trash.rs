@@ -35,12 +35,15 @@ fn hold_in(root: &Path, path: &Path) -> Result<(), String> {
         .map(|n| bin.join(format!("{}-{n}", now_ms())))
         .find(|p| !p.exists())
         .ok_or("no free name in the trash")?;
+    let check = || recheck_links(root, &entry).map_err(|e| e.to_string());
+    check()?;
     fs::create_dir_all(&entry).map_err(|e| io_err("create the trash entry", &entry, &e).to_string())?;
     if fresh {
         crate::infra::storage::db::hide(&bin);
     }
+    check()?;
     fs::write(entry.join(ORIGIN), rel.to_string_lossy().as_bytes()).map_err(|e| io_err("note the origin", &entry, &e).to_string())?;
-    recheck_links(root, &entry).map_err(|e| e.to_string())?;
+    check()?;
     if let Err(e) = fs::rename(path, entry.join(name)) {
         if let Err(r) = fs::remove_dir_all(&entry) {
             eprintln!("Could not remove the empty trash entry {}: {r}", entry.display());
@@ -110,6 +113,7 @@ pub fn undo_last(root: &Path) -> R<Option<PathBuf>> {
         return Err(FmError::Internal { message: format!("{} already exists, so the deleted item was not put back", origin.display()) });
     }
     if let Some(parent) = origin.parent() {
+        recheck_links(root, parent)?;
         fs::create_dir_all(parent).map_err(|e| io_err("make the folder again", parent, &e))?;
     }
     recheck_links(root, &origin)?;
@@ -233,6 +237,24 @@ mod tests {
         });
         assert!(sent.is_empty() && failures.len() == 1, "{sent:?} {failures:?}");
         assert!(entry.join("payload.txt").is_file());
+        fs::remove_dir(&trash).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_trash_swapped_for_a_junction_holds_nothing() {
+        let dir = TempDir::new("held-trash-hold-junction");
+        let outside = TempDir::new("held-trash-hold-junction-outside");
+        let root = dir.path();
+        fs::create_dir_all(root.join("100.A")).unwrap();
+        let trash = root.join(TRASH_DIR);
+        if !crate::test_support::junction(&trash, outside.path()) {
+            eprintln!("skipped: could not create a junction");
+            return;
+        }
+        assert!(hold(root, &root.join("100.A")).is_err());
+        assert!(root.join("100.A").is_dir());
+        assert!(crate::test_support::names(outside.path()).is_empty());
         fs::remove_dir(&trash).unwrap();
     }
 

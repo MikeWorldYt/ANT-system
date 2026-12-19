@@ -104,7 +104,7 @@ pub fn add_support(root: &Path, rel: &[String], kind: &str) -> R<Mutation> {
     let parent_yaml = get_node(&data, rel).ok_or_else(|| FmError::NotFound { rel_parts: rel.to_vec() })?;
     ensure_free(&target.abs, Some(parent_yaml), &name, &[])?;
     let mut journal = Journal::new();
-    journal.mkdir(&target.abs.join(&name))?;
+    journal.mkdir_in(root, &target.abs.join(&name))?;
     // A deepest node's support folder lives on disk only, as the tree stops at the depth limit.
     let tracked = rel.len() < depth::limit(root)?;
     if tracked {

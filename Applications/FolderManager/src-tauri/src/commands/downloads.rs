@@ -198,7 +198,7 @@ pub async fn paste_into_downloads(app: AppHandle, root: Option<String>, rel_part
             let made = free_name(&dir, &name, from.is_file());
             recheck_links(&base, &dir)?;
             native_guard::recheck_inside(&roots, from)?;
-            place_pasted(from, &dir.join(&made), copy)?;
+            place_pasted(from, &dir.join(&made), copy, (&base, &roots))?;
             added.push(made);
         }
         Ok(added)
@@ -207,7 +207,7 @@ pub async fn paste_into_downloads(app: AppHandle, root: Option<String>, rel_part
 }
 
 // A cut tries a plain rename first; across drives it becomes a copy whose original then goes to the Recycle Bin.
-pub(super) fn place_pasted(from: &Path, to: &Path, copy: bool) -> R<()> {
+pub(super) fn place_pasted(from: &Path, to: &Path, copy: bool, (base, roots): (&Path, &[PathBuf])) -> R<()> {
     if !copy && std::fs::rename(from, to).is_ok() {
         return Ok(());
     }
@@ -223,10 +223,17 @@ pub(super) fn place_pasted(from: &Path, to: &Path, copy: bool) -> R<()> {
         })
     };
     copied.map_err(|e| FmError::Internal { message: format!("Could not copy {}: {e}", from.display()) })?;
-    if !copy {
-        send_to_recycle_bin(from).map_err(|e| FmError::Internal { message: format!("Copied {}, but the original could not be removed: {e}", from.display()) })?;
+    if copy {
+        return Ok(());
     }
-    Ok(())
+    recycle_original(from, to, (base, roots), send_to_recycle_bin)
+}
+
+// The copy can take long enough for a folder on either path to become a link, so both are walked again; the copy stays when the original is kept.
+fn recycle_original(from: &Path, to: &Path, (base, roots): (&Path, &[PathBuf]), recycle: impl FnOnce(&Path) -> Result<(), String>) -> R<()> {
+    let kept = |e: &dyn std::fmt::Display| FmError::Internal { message: format!("Copied {}, but the original could not be removed: {e}", from.display()) };
+    recheck_links(base, to).and_then(|()| native_guard::recheck_inside(roots, from)).map_err(|e| kept(&e))?;
+    recycle(from).map_err(|e| kept(&e))
 }
 
 #[tauri::command]
@@ -264,4 +271,58 @@ pub async fn download_image(app: AppHandle, root: Option<String>, rel_parts: Vec
         if preview == Some(true) { preview::preview_image(&path) } else { preview::file_image(&path, large) }
     })
     .await?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::TempDir;
+
+    #[test]
+    fn a_plain_cut_recycles_the_original_after_the_copy() {
+        let dir = TempDir::new("paste-recycle");
+        dir.mkdir("src");
+        dir.mkdir("dst");
+        std::fs::write(dir.path().join("src/a.txt"), "a").unwrap();
+        std::fs::write(dir.path().join("dst/a.txt"), "a").unwrap();
+        let roots = [dir.path().to_path_buf()];
+        recycle_original(&dir.path().join("src/a.txt"), &dir.path().join("dst/a.txt"), (dir.path(), &roots), |p| std::fs::remove_file(p).map_err(|e| e.to_string())).unwrap();
+        assert!(!dir.path().join("src/a.txt").exists() && dir.path().join("dst/a.txt").is_file());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_destination_turned_into_a_link_during_the_copy_keeps_the_original() {
+        let dir = TempDir::new("paste-junction-to");
+        let outside = TempDir::new("paste-junction-to-outside");
+        dir.mkdir("src");
+        let from = dir.path().join("src/a.txt");
+        std::fs::write(&from, "a").unwrap();
+        let dst = dir.path().join("dst");
+        if !crate::test_support::junction(&dst, outside.path()) {
+            eprintln!("skipped: could not create a junction");
+            return;
+        }
+        let err = recycle_original(&from, &dst.join("a.txt"), (dir.path(), &[dir.path().to_path_buf()]), crate::test_support::ok_recycle).unwrap_err();
+        assert!(matches!(&err, FmError::Internal { message } if message.contains("original could not be removed")), "{err:?}");
+        assert!(from.is_file());
+        std::fs::remove_dir(&dst).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_source_folder_turned_into_a_link_during_the_copy_is_not_recycled() {
+        let dir = TempDir::new("paste-junction-from");
+        let outside = TempDir::new("paste-junction-from-outside");
+        std::fs::write(outside.path().join("a.txt"), "a").unwrap();
+        let swapped = dir.path().join("swapped");
+        if !crate::test_support::junction(&swapped, outside.path()) {
+            eprintln!("skipped: could not create a junction");
+            return;
+        }
+        let err = recycle_original(&swapped.join("a.txt"), &dir.path().join("a.txt"), (dir.path(), &[dir.path().to_path_buf()]), crate::test_support::ok_recycle).unwrap_err();
+        assert!(matches!(err, FmError::Internal { .. }), "{err:?}");
+        assert!(outside.path().join("a.txt").is_file());
+        std::fs::remove_dir(&swapped).unwrap();
+    }
 }
