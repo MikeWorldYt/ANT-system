@@ -8,7 +8,7 @@ use std::sync::mpsc;
 use serde_yaml::Mapping;
 use tauri::{AppHandle, Manager};
 
-use super::{base_of, off_thread, run_locked};
+use super::{base_of, off_thread, run_unlocked};
 use crate::domain::error::{FmError, R};
 use crate::domain::tree_types::flags_in;
 use crate::domain::config::MAIN_FLAG;
@@ -25,7 +25,8 @@ pub(super) async fn leaving(app: &AppHandle, targets: Vec<Vec<String>>) -> R<(Ve
     let stored_paths = if stored.is_empty() {
         Vec::new()
     } else {
-        run_locked(app.clone(), move |root| {
+        // Only paths are read, so a drag starts while a long paste or move holds the lock.
+        run_unlocked(app.clone(), move |_, root| {
             let data = tree_store::load_paths(root, &stored)?;
             stored.iter().map(|target| drag_plan(root, &data, target)).collect::<R<Vec<PathBuf>>>()
         })

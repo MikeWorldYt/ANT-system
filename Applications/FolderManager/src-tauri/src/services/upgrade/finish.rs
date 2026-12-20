@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use super::{internal, is_done, scan, write_marker};
 use crate::domain::config::{BACKUP_FOLDER, CORE_FOLDER, DATA_DIR, FOOTPRINT_FILENAME, INFO_FILENAME, REVIEW_FOLDER, SETTINGS_FOLDER};
 use crate::domain::error::R;
-use crate::infra::fs_safe::{dir_entries, io_err, is_link, recheck_links, redirects, StorageLock, LOCK_FILE};
+use crate::infra::fs_safe::{dir_entries, io_err, is_link, pin_into, pin_links, redirects, StorageLock, LOCK_FILE};
 use crate::infra::storage::core_dir::{data_dir, legacy_core_dir};
 use crate::infra::storage::db::Store;
 use crate::services::backup;
@@ -56,8 +56,7 @@ fn move_core(root: &Path, warnings: &mut Vec<String>) -> R<()> {
             continue;
         }
         let to = data.join(&name);
-        recheck_links(root, &core)?;
-        recheck_links(root, &data)?;
+        let _pins = (pin_into(root, &core)?, pin_into(root, &data)?);
         if name == LOCK_FILE {
             fs::remove_file(&from).map_err(|e| io_err("delete file", &from, &e))?;
         } else if to.exists() {
@@ -73,13 +72,11 @@ fn move_backups(root: &Path, warnings: &mut Vec<String>) -> R<()> {
     let old = root.join(SETTINGS_FOLDER).join(LEGACY_BACKUP_DIR);
     let new = root.join(BACKUP_FOLDER);
     if old.is_dir() {
-        recheck_links(root, &new)?;
-        fs::create_dir_all(&new).map_err(|e| io_err("create folder", &new, &e))?;
+        pin_links(root, &new).and_then(|_pin| fs::create_dir_all(&new).map_err(|e| io_err("create folder", &new, &e)))?;
         for entry in dir_entries(&old, "list folder")? {
             let entry = entry?;
             let (from, to) = (entry.path(), new.join(entry.file_name()));
-            recheck_links(root, &old)?;
-            recheck_links(root, &new)?;
+            let _pins = (pin_into(root, &old)?, pin_into(root, &new)?);
             if to.exists() {
                 warnings.push(format!("{} was left in the old backup folder because backup/ already has one", entry.file_name().to_string_lossy()));
             } else {
@@ -108,7 +105,7 @@ fn prune(root: &Path, dir: &Path) -> R<bool> {
             prune(root, &entry.path())?;
         }
     }
-    recheck_links(root, dir)?;
+    let _pin = pin_links(root, dir)?;
     Ok(fs::remove_dir(dir).is_ok())
 }
 
@@ -148,7 +145,7 @@ fn remove_review(root: &Path, warnings: &mut Vec<String>, read_targets: impl FnO
             false
         });
         match review_entry(meta.is_dir(), reparse, leads_away, path.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk"))) {
-            ReviewEntry::Link => recheck_links(root, &review).and_then(|()| fs::remove_file(&path).map_err(|e| io_err("delete file", &path, &e)))?,
+            ReviewEntry::Link => pin_into(root, &review).and_then(|_pin| fs::remove_file(&path).map_err(|e| io_err("delete file", &path, &e)))?,
             ReviewEntry::Shortcut => shortcuts.push(path),
             ReviewEntry::Yours => {}
         }
@@ -156,7 +153,7 @@ fn remove_review(root: &Path, warnings: &mut Vec<String>, read_targets: impl FnO
     match own_shortcuts(root, &review, shortcuts, read_targets) {
         Ok(own) => {
             for path in own {
-                recheck_links(root, &review)?;
+                let _pin = pin_into(root, &review)?;
                 fs::remove_file(&path).map_err(|e| io_err("delete file", &path, &e))?;
             }
         }
@@ -164,7 +161,7 @@ fn remove_review(root: &Path, warnings: &mut Vec<String>, read_targets: impl FnO
     }
     let own = review.join(DATA_DIR);
     for file in [INFO_FILENAME, FOOTPRINT_FILENAME] {
-        recheck_links(root, &own)?;
+        let _pin = pin_into(root, &own)?;
         match fs::remove_file(own.join(file)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(io_err("delete file", &own.join(file), &e)),
             _ => {}

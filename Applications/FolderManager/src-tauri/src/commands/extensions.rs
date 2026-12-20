@@ -17,7 +17,7 @@ pub async fn set_extension_enabled(app: AppHandle, id: String, enabled: bool) ->
 
 #[tauri::command]
 pub async fn read_extension_entry(app: AppHandle, id: String) -> R<String> {
-    run_locked(app, move |root| extensions::read_entry(root, &id)).await
+    run_unlocked(app, move |_, root| extensions::read_entry(root, &id)).await
 }
 
 #[tauri::command]
@@ -28,7 +28,7 @@ pub async fn remove_extension(app: AppHandle, id: String) -> R<()> {
 #[tauri::command]
 pub async fn list_registry(app: AppHandle) -> R<Vec<RegistryEntry>> {
     let items = off_thread(extensions::fetch_registry).await??;
-    run_locked(app, move |root| Ok(extensions::entries(root, items))).await
+    run_unlocked(app, move |_, root| Ok(extensions::entries(root, items))).await
 }
 
 #[tauri::command]

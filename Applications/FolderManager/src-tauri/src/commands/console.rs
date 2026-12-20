@@ -1,6 +1,6 @@
 // Commands behind the address bar's terminals and the custom command list of the Advanced settings.
 use super::downloads::base_of;
-use super::{off_thread, run_locked};
+use super::{off_thread, run_unlocked};
 use crate::domain::error::R;
 use crate::infra::fs_safe::resolve;
 use crate::services::console::{self, Custom};
@@ -30,5 +30,6 @@ pub async fn run_console_command(app: AppHandle, name: String, rel_parts: Vec<St
         let (base, below) = (base_of(&app, root)?, below.to_vec());
         return off_thread(move || console::run(&name, &downloads::path_of(&base, &below)?)).await?;
     }
-    run_locked(app, move |root| console::run(&name, &resolve(root, &rel_parts)?)).await
+    // A terminal only starts in the folder, so it never waits behind a long paste or move.
+    run_unlocked(app, move |_, root| console::run(&name, &resolve(root, &rel_parts)?)).await
 }

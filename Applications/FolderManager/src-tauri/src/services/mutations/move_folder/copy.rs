@@ -7,7 +7,7 @@ use serde_yaml::{Mapping, Value};
 use super::insert;
 use crate::domain::tree_types::META_KEYS;
 use crate::domain::error::{FmError, R};
-use crate::infra::fs_safe::{dir_entries, io_err, recheck_links, redirects};
+use crate::infra::fs_safe::{dir_entries, io_err, pin_links, redirects};
 use crate::services::index::footprint;
 use crate::services::mutations::{finish, scope, register_ids, Drift, Mutation};
 use crate::services::transfer as progress;
@@ -22,10 +22,11 @@ pub(super) fn copy_folder(
     mut entry: Mapping,
     (synced, mut warnings): (Drift, Vec<String>),
 ) -> R<Mutation> {
-    recheck_links(root, from)?;
-    recheck_links(root, to)?;
+    let pins = (pin_links(root, from)?, pin_links(root, to)?);
     fs::create_dir(to).map_err(|e| io_err("create folder", to, &e))?;
-    if let Err(e) = copy_contents(from, to, &mut warnings) {
+    let copied = copy_contents(from, to, &mut warnings);
+    drop(pins);
+    if let Err(e) = copied {
         return Err(undo(to, e));
     }
     strip_uids(&mut entry);

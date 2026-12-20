@@ -1,7 +1,7 @@
 // Commands of the one-time support nodes upgrade: the checks and the final root move.
 use tauri::AppHandle;
 
-use super::run_locked;
+use super::{run_locked, run_unlocked};
 use crate::domain::error::R;
 use crate::services::debug_log::valid_stamp;
 use crate::services::upgrade::{self, ExtraReview, SupportCheck};
@@ -13,7 +13,7 @@ pub async fn check_support_upgrade(app: AppHandle) -> R<SupportCheck> {
 
 #[tauri::command]
 pub async fn check_extra_reviews(app: AppHandle) -> R<Vec<ExtraReview>> {
-    run_locked(app, upgrade::extra_reviews).await
+    run_unlocked(app, |_, root| upgrade::extra_reviews(root)).await
 }
 
 #[tauri::command]

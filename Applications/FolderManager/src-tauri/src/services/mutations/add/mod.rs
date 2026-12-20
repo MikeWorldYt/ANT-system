@@ -16,7 +16,7 @@ use crate::services::backup::stamp::local_date;
 use crate::domain::config::{NewKind, DATA_DIR, DATA_FLAG, OWNER_KEYS, REVIEW_PREFIX};
 use crate::domain::error::{FmError, R};
 use crate::domain::support_rules::support_folder_name;
-use crate::infra::fs_safe::{io_err, recheck_links, resolve, validate_component, Journal, StorageLock};
+use crate::infra::fs_safe::{io_err, pin_links, resolve, validate_component, Journal, StorageLock};
 use crate::infra::naming::free_name;
 use crate::services::tree::tree_node::is_reserved;
 use crate::services::tree::tree_store;
@@ -182,8 +182,7 @@ fn add_past_limit(root: &Path, parent: &[String], kind: NewKind, editable: Optio
     validate_component(&name)?;
     ensure_free(&dir, None, &name, &[])?;
     let abs = dir.join(&name);
-    recheck_links(root, &abs)?;
-    fs::create_dir(&abs).map_err(|e| io_err("create folder", &abs, &e))?;
+    pin_links(root, &abs).and_then(|_pin| fs::create_dir(&abs).map_err(|e| io_err("create folder", &abs, &e)))?;
     let mut warnings = Vec::new();
     if worknode {
         if let Err(e) = mark_folder(&abs, true, parent.last().map_or("", String::as_str)) {

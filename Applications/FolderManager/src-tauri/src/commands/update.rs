@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use tauri::AppHandle;
 
-use super::{log_failure, off_thread, run_locked};
+use super::{log_failure, off_thread, run_locked, run_unlocked};
 use crate::domain::error::R;
 use crate::infra::fs_safe::{io_err, write_atomic_io};
 use crate::infra::storage::core_dir::{data_dir, root_file};
@@ -43,7 +43,7 @@ pub struct UpdateInfo {
 #[tauri::command]
 pub async fn check_update(app: AppHandle, manual: bool, beta: bool) -> R<Option<UpdateInfo>> {
     let Some(latest) = off_thread(move || updater::latest_version(beta)).await?? else { return Ok(None) };
-    let skipped = run_locked(app, move |root| skipped_for(root, manual)).await?;
+    let skipped = run_unlocked(app, move |_, root| skipped_for(root, manual)).await?;
     Ok((latest != skipped).then(|| UpdateInfo { current: updater::CURRENT_VERSION.to_string(), latest }))
 }
 

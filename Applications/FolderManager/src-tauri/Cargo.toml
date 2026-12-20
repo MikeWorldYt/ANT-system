@@ -1,6 +1,6 @@
 [package]
 name = "folder-manager"
-version = "2.5.8-beta"
+version = "2.5.9-beta"
 license = "AGPL-3.0-only"
 edition = "2021"
 

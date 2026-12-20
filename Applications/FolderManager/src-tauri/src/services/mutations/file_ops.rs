@@ -9,7 +9,7 @@ use crate::domain::config::is_hidden_dir;
 use crate::domain::error::{FmError, R};
 use crate::domain::names::is_worknode_name;
 use crate::domain::tree_types::type_base;
-use crate::infra::fs_safe::{io_err, recheck_links, rename_no_replace, resolve, validate_component, StorageLock};
+use crate::infra::fs_safe::{io_err, pin_links, rename_no_replace, resolve, validate_component, StorageLock};
 use crate::services::tree::tree_node::lists_files;
 use crate::services::tree::tree_store::get_type;
 
@@ -42,8 +42,7 @@ pub fn rename_file(root: &Path, rel: &[String], new_name: &str) -> R<Mutation> {
         return Err(FmError::InvalidName { name: new_name.to_string(), reason: "reserved name".to_string() });
     }
     let to = from.with_file_name(new_name);
-    recheck_links(root, &from)?;
-    rename_no_replace("rename file", &from, &to)?;
+    pin_links(root, &from).and_then(|_pin| rename_no_replace("rename file", &from, &to))?;
     let parent = parent_of(rel).to_vec();
     let (data, synced) = load_synced_at(root, &parent)?;
     let mut renamed = parent.clone();
@@ -78,8 +77,7 @@ pub fn add_folder(root: &Path, parent: &[String], path: &[String]) -> R<Mutation
     if dir.exists() {
         return Err(FmError::AlreadyExists { name: path.join("/") });
     }
-    recheck_links(root, &dir)?;
-    fs::create_dir_all(&dir).map_err(|e| io_err("create the folder", &dir, &e))?;
+    pin_links(root, &dir).and_then(|_pin| fs::create_dir_all(&dir).map_err(|e| io_err("create the folder", &dir, &e)))?;
     let made = [parent, path].concat();
     Ok(finish(root, &data, false, Some(made), Vec::new(), scope(&synced, vec![parent.to_vec()])))
 }
@@ -90,8 +88,7 @@ pub fn delete_file(root: &Path, rel: &[String], recycle: impl FnOnce(&Path) -> R
     let abs = file_path(root, rel)?;
     let parent = parent_of(rel).to_vec();
     let (data, synced) = load_synced_at(root, &parent)?;
-    recheck_links(root, &abs)?;
-    move_to_bin(&abs, recycle)?;
+    pin_links(root, &abs).and_then(|_pin| move_to_bin(&abs, recycle))?;
     Ok(finish(root, &data, false, None, Vec::new(), scope(&synced, vec![parent])))
 }
 

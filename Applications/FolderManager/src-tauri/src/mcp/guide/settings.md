@@ -2,7 +2,7 @@
 
 ## Settings
 `get_settings` reads them; `set_setting` changes one, with the value as text. The open window picks a change up when it shows the setting again or on its next start.
-- On or off (`"true"` / `"false"`): `pinFavorites`, `hideDone` (hide done worknodes), `hideDirectoryIdentifiers` (hide ids in names), `confirmDelete`, `autoUpdate` (check for updates), `installUpdates`, `betaUpdates`, `debugLogging`, `backupAuto`, `watchExternal` (scheduled sync), `autoOpenColumns`, `showFavorites`, `showDownloads`, `showReview`, `showSystemFolders` (the other native folders), `batchDropToGroup`, `adminIdentifiers` (offers Reorder by id).
+- On or off (`"true"` / `"false"`): `pinFavorites`, `hideDone` (hide done worknodes), `hideDirectoryIdentifiers` (hide ids in names), `confirmDelete`, `autoUpdate` (check for updates), `installUpdates`, `betaUpdates`, `debugLogging`, `backupAuto`, `watchExternal` (background watcher, on unless "false"), `autoOpenColumns`, `showFavorites`, `showDownloads`, `showReview`, `showSystemFolders` (the other native folders), `batchDropToGroup`, `adminIdentifiers` (offers Reorder by id).
 - `onLaunch`: `continue`, `root`.
 - `startView`: `continue`, `columns`, `grid`, `list`, `details`, `cards`, `graph`.
 - `tabView`: `last`, `default`.

@@ -7,7 +7,7 @@ use serde_yaml::Mapping;
 use super::sort_place::check_sortable;
 use super::{child_rel, finish, load_synced_at, locate, persist, scope, Mutation};
 use crate::domain::error::{FmError, R};
-use crate::infra::fs_safe::{recheck_links, validate_component, Journal, StorageLock};
+use crate::infra::fs_safe::{pin_into, validate_component, Journal, StorageLock};
 use crate::services::tree::depth;
 use crate::services::tree::tree_store::{self, get_node_mut};
 
@@ -30,11 +30,11 @@ pub fn move_into_folders(root: &Path, folder: &[String], moves: &[(String, Strin
                 validate_component(part)?;
             }
             let dir = to.abs.join(sub);
-            recheck_links(root, &dir)?;
             if !dir.is_dir() {
-                journal.mkdir(&dir)?;
+                journal.mkdir_in(root, &dir)?;
                 made.insert(sub.clone());
             }
+            let _pin = pin_into(root, &dir)?;
             let target = dir.join(name);
             if target.exists() {
                 return Err(FmError::AlreadyExists { name: format!("{sub}/{name}") });

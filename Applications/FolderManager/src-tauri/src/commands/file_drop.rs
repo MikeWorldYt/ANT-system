@@ -12,6 +12,7 @@ use crate::platform::recycle::send_to_recycle_bin;
 use crate::services::mutations::{self, DropOutcome};
 use crate::services::ops_log;
 use crate::services::transfer::place_name;
+use crate::services::tree::tree_store;
 
 // `replace` names the worknodes the user chose to swap for the one already in the storage.
 #[tauri::command]
@@ -21,7 +22,7 @@ pub async fn drop_files(app: AppHandle, target: Vec<String>, paths: Vec<String>,
     run_locked(app, move |root| {
         let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
         let replace: Vec<PathBuf> = replace.into_iter().map(PathBuf::from).collect();
-        let _progress = track(&sender, &paths, &place_name(root, &target), copy);
+        let _progress = track(&sender, &paths, &landing_name(root, &target, &paths), copy);
         place(root, &target, &paths, copy, &replace)
     })
     .await
@@ -39,10 +40,17 @@ pub async fn paste_files(app: AppHandle, target: Vec<String>) -> R<DropOutcome> 
     let sender = app.clone();
     run_locked(app, move |root| {
         let Paste { paths, copy } = clipboard::paste_plan(clipboard::read()?)?;
-        let _progress = track(&sender, &paths, &place_name(root, &target), copy);
+        let _progress = track(&sender, &paths, &landing_name(root, &target, &paths), copy);
         place(root, &target, &paths, copy, &[])
     })
     .await
+}
+
+// A plain node passes loose files on to its review folder, so the dialog names that folder instead of the node the user aimed at; folders stay in the node.
+pub(super) fn landing_name(root: &Path, target: &[String], paths: &[PathBuf]) -> String {
+    let files_only = paths.iter().all(|p| !p.is_dir());
+    let landed = files_only.then(|| tree_store::load_level(root, target).ok()).flatten().and_then(|data| mutations::landing(&data, target).ok().flatten());
+    place_name(root, landed.as_deref().unwrap_or(target))
 }
 
 fn place(root: &Path, target: &[String], paths: &[PathBuf], copy: bool, replace: &[PathBuf]) -> R<DropOutcome> {
@@ -79,7 +87,7 @@ pub async fn move_files_in(app: AppHandle, sources: Vec<Vec<String>>, target: Ve
     let sender = app.clone();
     run_locked(app, move |root| {
         let paths = sources.iter().map(|rel| mutations::source_path(root, rel)).collect::<R<Vec<PathBuf>>>()?;
-        let _progress = track(&sender, &paths, &place_name(root, &target), copy);
+        let _progress = track(&sender, &paths, &landing_name(root, &target, &paths), copy);
         let done = mutations::move_in(root, &target, &paths, copy, &send_to_recycle_bin);
         ops_log::outcome(root, if copy { "copy files" } else { "move files" }, &listed(root, &paths, &target), &done);
         indexed(root, done?)

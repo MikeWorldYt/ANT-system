@@ -14,7 +14,7 @@ use crate::domain::error::{FmError, R};
 use crate::domain::names::support_kind;
 use crate::domain::support_rules::{allowed_kinds, support_folder_name, LEGACY_KINDS};
 use crate::domain::tree_types::type_base;
-use crate::infra::fs_safe::{dir_entries, recheck_links, validate_component, Journal, StorageLock};
+use crate::infra::fs_safe::{dir_entries, pin_links, validate_component, Journal, StorageLock};
 use crate::infra::scan::visible_folders;
 use crate::services::tree::depth;
 use crate::services::tree::tree_node::is_reserved;
@@ -138,8 +138,7 @@ pub fn remove_support(root: &Path, rel: &[String], name: &str, recycle: impl FnO
         return Err(FmError::InvalidPath { rel_parts: child, reason: "it is not empty, so it stays".to_string() });
     }
     let before = subtrees(&data, &[child.clone()]);
-    recheck_links(root, &abs)?;
-    move_to_bin(&abs, recycle)?;
+    pin_links(root, &abs).and_then(|_pin| move_to_bin(&abs, recycle))?;
     delete_key(&mut data, rel, name);
     persist(root, &data, Journal::new(), "remove support folder", &scope(&synced, vec![child.clone()]))?;
     Ok(finish(root, &data, false, None, Vec::new(), scope(&synced, vec![child])).replacing(before))

@@ -37,7 +37,7 @@ pub async fn read_dictionary(app: AppHandle, folder: Vec<String>) -> R<String> {
     if super::downloads::below_downloads(&folder).is_some() {
         return downloads::read_text();
     }
-    run_locked(app, move |root| dictionary::read_text(root, &folder)).await
+    run_unlocked(app, move |_, root| dictionary::read_text(root, &folder)).await
 }
 
 #[tauri::command]
@@ -72,7 +72,7 @@ pub async fn rename_dictionary_entry(app: AppHandle, folder: Vec<String>, entry:
 // A project group has no entry to refuse, so the batch asks before it keeps a destination picked for one.
 #[tauri::command]
 pub async fn check_batch_target(app: AppHandle, folder: Vec<String>, target: Vec<String>, create: bool) -> R<()> {
-    run_locked(app, move |root| rename_entry::check_target(root, &folder, &target, create, true)).await
+    run_unlocked(app, move |_, root| rename_entry::check_target(root, &folder, &target, create, true)).await
 }
 
 #[tauri::command]

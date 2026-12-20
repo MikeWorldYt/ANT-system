@@ -4,7 +4,7 @@ use std::process::Command;
 
 use tauri::AppHandle;
 
-use super::run_locked;
+use super::run_unlocked;
 use crate::domain::error::{FmError, R};
 use crate::infra::fs_safe::resolve;
 use crate::services::tree::review_links;
@@ -52,9 +52,10 @@ pub(super) fn revealer(path: &Path) -> Command {
 }
 
 // Opens the folder that holds the item, with the item selected, as "here it is".
+// Opening and revealing only read a path and launch the file manager, so they never wait behind a long paste or move.
 #[tauri::command]
 pub async fn reveal_node(app: AppHandle, rel_parts: Vec<String>) -> R<()> {
-    run_locked(app, move |root| {
+    run_unlocked(app, move |_, root| {
         let path = resolve(root, &rel_parts)?;
         if !path.exists() {
             return Err(FmError::NotFound { rel_parts });
@@ -66,7 +67,7 @@ pub async fn reveal_node(app: AppHandle, rel_parts: Vec<String>) -> R<()> {
 
 #[tauri::command]
 pub async fn open_node(app: AppHandle, rel_parts: Vec<String>) -> R<()> {
-    run_locked(app, move |root| {
+    run_unlocked(app, move |_, root| {
         let dir = match review_links::link_folder(root, &rel_parts)? {
             Some(dir) => dir,
             None => resolve(root, &rel_parts)?,

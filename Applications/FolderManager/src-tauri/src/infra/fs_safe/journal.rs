@@ -3,7 +3,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use super::{io_err, recheck_links};
+use super::{io_err, pin_links};
 #[cfg(not(windows))]
 use super::same_name;
 use crate::domain::error::{FmError, R};
@@ -35,10 +35,15 @@ impl Journal {
         Ok(())
     }
 
-    // The parent chain is walked again right before the folder is made, so one swapped for a link since `resolve` is refused.
+    // The parent chain is held open while the folder is made, so one swapped for a link since `resolve` is refused and none can be swapped meanwhile.
     pub fn mkdir_in(&mut self, root: &Path, path: &Path) -> R<()> {
-        recheck_links(root, path)?;
+        let _pin = pin_links(root, path)?;
         self.mkdir(path)
+    }
+
+    pub fn rename_in(&mut self, root: &Path, from: &Path, to: &Path) -> R<()> {
+        let _pins = (pin_links(root, from)?, pin_links(root, to)?);
+        self.rename(from, to)
     }
 
     // Created folders are removed non-recursively so an undo can never take user files with it.
@@ -159,6 +164,28 @@ mod tests {
         assert!(crate::test_support::names(outside.path()).is_empty());
         journal.mkdir_in(dir.path(), &dir.path().join("plain")).unwrap();
         assert!(dir.path().join("plain").is_dir());
+        fs::remove_dir(&link).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn rename_in_refuses_a_destination_behind_a_junction_and_moves_between_held_folders() {
+        let dir = TempDir::new("journal-rename-link");
+        let outside = TempDir::new("journal-rename-link-outside");
+        dir.mkdir("01.A/02.B");
+        dir.mkdir("03.C");
+        let p = |n: &str| dir.path().join(n);
+        let link = p("linked");
+        if !crate::test_support::junction(&link, outside.path()) {
+            eprintln!("skipped: could not create a junction");
+            return;
+        }
+        let mut journal = Journal::new();
+        assert!(matches!(journal.rename_in(dir.path(), &p("01.A/02.B"), &link.join("02.B")), Err(FmError::InvalidPath { .. })));
+        assert!(p("01.A/02.B").is_dir() && crate::test_support::names(outside.path()).is_empty());
+        journal.rename_in(dir.path(), &p("01.A/02.B"), &p("03.C/02.B")).unwrap();
+        assert!(p("03.C/02.B").is_dir() && !p("01.A/02.B").exists());
+        assert!(journal.rollback().is_empty() && p("01.A/02.B").is_dir());
         fs::remove_dir(&link).unwrap();
     }
 

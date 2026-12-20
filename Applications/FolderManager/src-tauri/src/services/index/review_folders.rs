@@ -10,7 +10,7 @@ use crate::domain::names::{editable_part, is_legacy_support, support_kind};
 use crate::infra::scan::{visible_folders, resolves_to_dir};
 use crate::domain::tree_types::{child_entries, type_base};
 use crate::domain::error::R;
-use crate::infra::fs_safe::{io_err, join_rel, recheck_links, StorageLock};
+use crate::infra::fs_safe::{io_err, join_rel, pin_into, pin_links, StorageLock};
 use crate::services::tree::depth;
 use crate::services::tree::tree_node::is_reserved;
 use crate::services::tree::tree_store::{self, delete_key, get_node};
@@ -33,11 +33,12 @@ pub fn restore(root: &Path) -> R<bool> {
         let mut review = owner.clone();
         review.push(keep.clone());
         let target = join_rel(root, &review);
-        recheck_links(root, &dir)?;
+        let pin = pin_into(root, &dir)?;
         if !target.is_dir() {
             fs::create_dir(&target).map_err(|e| io_err("create folder", &target, &e))?;
             changed = true;
         }
+        drop(pin);
         // An entry for a review folder that no longer exists on disk would show as a ghost beside the live one.
         for stale in stale_reviews(&data, &owner, &dir, &keep) {
             changed |= delete_key(&mut data, &owner, &stale);
@@ -82,8 +83,7 @@ fn review_name(root: &Path, data: &mut Mapping, owner: &[String], dir: &Path, ed
     let Some(old) = old_review(data, owner, &names) else { return Ok((current, false)) };
     let expected = if is_legacy_support(&old) { legacy } else { current };
     let from = dir.join(&old);
-    recheck_links(root, &from)?;
-    fs::rename(&from, dir.join(&expected)).map_err(|e| io_err("rename folder", &from, &e))?;
+    pin_links(root, &from).and_then(|_pin| fs::rename(&from, dir.join(&expected)).map_err(|e| io_err("rename folder", &from, &e)))?;
     tree_store::rename_key(data, owner, &old, &expected);
     Ok((expected, true))
 }

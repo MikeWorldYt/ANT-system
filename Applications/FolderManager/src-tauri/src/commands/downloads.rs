@@ -6,7 +6,7 @@ use tauri::{AppHandle, Manager};
 use super::off_thread;
 use super::open::{launcher, revealer};
 use crate::domain::error::{FmError, R};
-use crate::infra::fs_safe::{recheck_links, validate_component};
+use crate::infra::fs_safe::{pin_links, validate_component};
 use crate::platform::clipboard::Paste;
 use crate::platform::{clipboard, recycle::{send_many_to_recycle_bin, send_to_recycle_bin}};
 use crate::services::{downloads, native_guard};
@@ -109,7 +109,7 @@ pub async fn rename_download(app: AppHandle, root: Option<String>, rel_parts: Ve
         if to.exists() && !same {
             return Err(FmError::InvalidName { name: name.to_string(), reason: "a file with this name is already there".to_string() });
         }
-        recheck_links(&base, &from)?;
+        let _pin = pin_links(&base, &from)?;
         std::fs::rename(&from, &to).map_err(|e| FmError::Internal { message: format!("Could not rename {}: {e}", from.display()) })
     })
     .await?
@@ -131,7 +131,7 @@ pub async fn drop_into_downloads(app: AppHandle, root: Option<String>, rel_parts
             if to.exists() {
                 continue;
             }
-            recheck_links(&base, &dir)?;
+            let _pin = pin_links(&base, &to)?;
             crate::services::transfer::copy(path, &to).map_err(|e| {
                 // A cancelled or failed copy leaves no half-written file behind.
                 if let Err(r) = std::fs::remove_file(&to) {
@@ -164,7 +164,7 @@ pub async fn create_download_folder(app: AppHandle, root: Option<String>, rel_pa
         native_guard::guard_target(open_storage(&app).as_deref(), &dir)?;
         validate_component(&name)?;
         let made = free_name(&dir, &name, false);
-        recheck_links(&base, &dir)?;
+        let _pin = pin_links(&base, &dir.join(&made))?;
         std::fs::create_dir(dir.join(&made)).map_err(|e| FmError::Internal { message: format!("Could not create the folder {made}: {e}") })?;
         Ok(made)
     })
@@ -196,8 +196,7 @@ pub async fn paste_into_downloads(app: AppHandle, root: Option<String>, rel_part
                 native_guard::guard_source(storage.as_deref(), from)?;
             }
             let made = free_name(&dir, &name, from.is_file());
-            recheck_links(&base, &dir)?;
-            native_guard::recheck_inside(&roots, from)?;
+            let _pins = (pin_links(&base, &dir.join(&made))?, native_guard::pin_inside(&roots, from)?);
             place_pasted(from, &dir.join(&made), copy, (&base, &roots))?;
             added.push(made);
         }
@@ -230,9 +229,10 @@ pub(super) fn place_pasted(from: &Path, to: &Path, copy: bool, (base, roots): (&
 }
 
 // The copy can take long enough for a folder on either path to become a link, so both are walked again; the copy stays when the original is kept.
+// The shell's Recycle Bin takes a path, not a handle, so the original itself is only re-checked; the folders above both stay held while it goes.
 fn recycle_original(from: &Path, to: &Path, (base, roots): (&Path, &[PathBuf]), recycle: impl FnOnce(&Path) -> Result<(), String>) -> R<()> {
     let kept = |e: &dyn std::fmt::Display| FmError::Internal { message: format!("Copied {}, but the original could not be removed: {e}", from.display()) };
-    recheck_links(base, to).and_then(|()| native_guard::recheck_inside(roots, from)).map_err(|e| kept(&e))?;
+    let _pins = pin_links(base, to).and_then(|to_pin| native_guard::pin_inside(roots, from).map(|from_pin| (to_pin, from_pin))).map_err(|e| kept(&e))?;
     recycle(from).map_err(|e| kept(&e))
 }
 
@@ -288,6 +288,24 @@ mod tests {
         let roots = [dir.path().to_path_buf()];
         recycle_original(&dir.path().join("src/a.txt"), &dir.path().join("dst/a.txt"), (dir.path(), &roots), |p| std::fs::remove_file(p).map_err(|e| e.to_string())).unwrap();
         assert!(!dir.path().join("src/a.txt").exists() && dir.path().join("dst/a.txt").is_file());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_folders_above_both_paths_stay_held_while_the_original_goes() {
+        let dir = TempDir::new("paste-held");
+        dir.mkdir("src");
+        dir.mkdir("dst");
+        let p = |n: &str| dir.path().join(n);
+        std::fs::write(p("src/a.txt"), "a").unwrap();
+        std::fs::write(p("dst/a.txt"), "a").unwrap();
+        recycle_original(&p("src/a.txt"), &p("dst/a.txt"), (dir.path(), &[dir.path().to_path_buf()]), |from| {
+            assert!(std::fs::rename(p("src"), p("moved")).is_err() && std::fs::rename(p("dst"), p("moved")).is_err());
+            std::fs::remove_file(from).map_err(|e| e.to_string())
+        })
+        .unwrap();
+        assert!(!p("src/a.txt").exists());
+        std::fs::rename(p("src"), p("moved")).unwrap();
     }
 
     #[cfg(windows)]

@@ -15,7 +15,7 @@ use crate::domain::tree_types::{child_entries, flags_in};
 use crate::domain::config::{DATA_DIR, HIDDEN_FLAG, REVIEW_PREFIX};
 use crate::domain::names::support_kind;
 use crate::domain::error::R;
-use crate::infra::fs_safe::{dir_entries, io_err, recheck_links, resolve, Journal, StorageLock};
+use crate::infra::fs_safe::{dir_entries, io_err, pin_into, pin_links, resolve, Journal, StorageLock};
 use crate::services::index::{node_names, review_folders};
 use crate::infra::naming::free_name;
 use crate::services::mutations::child_rel;
@@ -110,7 +110,7 @@ pub fn acknowledge(root: &Path, rel: &[String]) -> R<()> {
     let _lock = StorageLock::acquire(root)?;
     let dir = resolve(root, rel)?.join(DATA_DIR);
     if !dir.is_dir() {
-        fs::create_dir(&dir).map_err(|e| io_err("create info folder", &dir, &e))?;
+        pin_links(root, &dir).and_then(|_pin| fs::create_dir(&dir).map_err(|e| io_err("create info folder", &dir, &e)))?;
         hide(&dir);
     }
     Ok(())
@@ -149,7 +149,7 @@ fn move_to_review(root: &Path, dir: &Path, rel: &[String], review: Option<&str>,
             let name = rel.last().map(|n| n.split_once('.').map_or(n.as_str(), |(_, rest)| rest)).unwrap_or_default();
             made = format!("{REVIEW_PREFIX}{name}");
             let path = dir.join(&made);
-            if let Err(e) = fs::create_dir(&path) {
+            if let Err(e) = pin_links(root, &path).and_then(|_pin| fs::create_dir(&path).map_err(|e| io_err("create folder", &path, &e))) {
                 report.warnings.push(format!("{node}: no review folder, {} file(s) left in place ({e})", files.len()));
                 return Ok(());
             }
@@ -168,7 +168,8 @@ fn move_to_review(root: &Path, dir: &Path, rel: &[String], review: Option<&str>,
                 continue;
             }
         };
-        match recheck_links(root, &target).and_then(|()| journal.rename(&dir.join(&file), &target.join(&landing))) {
+        // Holding the review folder holds the node it sits in, where the file comes from.
+        match pin_into(root, &target).and_then(|_pin| journal.rename(&dir.join(&file), &target.join(&landing))) {
             Ok(()) => count += 1,
             // A file still being copied in stays locked, so it is reported and the other files still move.
             Err(e) => report.warnings.push(format!("{node}/{shown}: not moved, {e}")),

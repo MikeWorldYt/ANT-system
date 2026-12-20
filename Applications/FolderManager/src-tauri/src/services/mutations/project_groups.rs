@@ -13,7 +13,7 @@ use crate::domain::error::{FmError, R};
 use crate::domain::names::{next_track_number, sanitize_train_case, untracked_parts};
 use crate::domain::project_group::{group, Tier};
 use crate::domain::tree_types::child_entries;
-use crate::infra::fs_safe::{dir_entries, io_err, join_rel, recheck_links, resolve, validate_component, write_atomic, Journal, StorageLock};
+use crate::infra::fs_safe::{dir_entries, io_err, join_rel, pin_into, pin_links, resolve, validate_component, write_atomic, Journal, StorageLock};
 use crate::infra::scan::visible_folders;
 use crate::infra::storage::info::write_info;
 use crate::services::tree::depth;
@@ -160,9 +160,10 @@ pub fn apply_project_groups(root: &Path, folder: &[String], plans: &[ProjectPlan
             let name = free_name(&to.abs, get_node(&data, folder), &wanted)?;
             let dir = to.abs.join(&name);
             journal.mkdir_in(root, &dir)?;
+            // Renames are quick, so the new project and the folder its files come from stay held for its whole fill.
+            let _pin = pin_into(root, &dir)?;
             for file in &plan.files {
                 validate_component(file)?;
-                recheck_links(root, &dir)?;
                 journal.rename(&to.abs.join(file), &dir.join(file))?;
             }
             fill_project(&dir, plan, &folder.join("/"))?;
@@ -217,7 +218,7 @@ pub fn undo_project_sort(root: &Path) -> R<Mutation> {
                 warnings.push(format!("{file} is no longer in {}", project.name));
                 continue;
             }
-            if let Err(e) = recheck_links(root, &dir).and_then(|()| journal.rename(&dir.join(file), &folder.join(file))) {
+            if let Err(e) = pin_into(root, &dir).and_then(|_pin| journal.rename(&dir.join(file), &folder.join(file))) {
                 return Err(journal.abort("undo the sort", e));
             }
         }
@@ -233,9 +234,9 @@ pub fn undo_project_sort(root: &Path) -> R<Mutation> {
             warnings.push(format!("{name} kept the files added after the sort"));
             continue;
         }
-        recheck_links(root, &dir)?;
-        fs::remove_dir_all(dir.join(DATA_DIR)).map_err(|e| io_err("remove folder", &dir, &e))?;
-        fs::remove_dir(&dir).map_err(|e| io_err("remove folder", &dir, &e))?;
+        let data_dir = dir.join(DATA_DIR);
+        pin_links(root, &data_dir).and_then(|_pin| fs::remove_dir_all(&data_dir).map_err(|e| io_err("remove folder", &dir, &e)))?;
+        pin_links(root, &dir).and_then(|_pin| fs::remove_dir(&dir).map_err(|e| io_err("remove folder", &dir, &e)))?;
         delete_key(&mut data, &last.folder, name);
         touched.push(child_rel(&last.folder, name));
     }

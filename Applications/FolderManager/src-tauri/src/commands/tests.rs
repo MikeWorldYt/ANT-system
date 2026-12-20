@@ -174,6 +174,35 @@ fn commands_release_both_locks_and_fail_without_a_storage() {
 }
 
 #[test]
+fn opening_revealing_dragging_and_previewing_read_while_a_long_change_holds_both_locks() {
+    let dir = work("cmd-unlocked-reads");
+    let storage = Storage::resolve(dir.path().to_path_buf());
+    let outside = TempDir::new("cmd-unlocked-reads-out");
+    let (_guard, _lock) = (storage.guard(), StorageLock::acquire(dir.path()).unwrap());
+    let (root, target, folder) = (storage.root().unwrap(), rel(&["100.WORK", "01.A"]), outside.path().to_path_buf());
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let read = || -> R<PathBuf> {
+            assert!(crate::services::tree::review_links::link_folder(&root, &target)?.is_none());
+            let data = crate::services::tree::tree_store::load_paths(&root, std::slice::from_ref(&target))?;
+            mutations::shortcut_plan(&root, &data, &target, &folder)?;
+            drag_out::drag_plan(&root, &data, &target)?;
+            let parent = rel(&["100.WORK"]);
+            crate::services::automations::dictionary::read_text(&root, &parent)?;
+            mutations::inspect_delete(&root, &target)?;
+            mutations::hidden_choices(&root, &parent)?;
+            mutations::support_rows(&root, &target)?;
+            mutations::outcome_defaults(&root, &target)?;
+            mutations::can_undo_project_sort(&root);
+            crate::infra::fs_safe::resolve(&root, &target)
+        };
+        tx.send(read()).unwrap();
+    });
+    let path = rx.recv_timeout(std::time::Duration::from_secs(10)).expect("the reads waited for a lock").unwrap();
+    assert!(path.is_dir());
+}
+
+#[test]
 fn refresh_syncs_new_folders_then_rebuilds_the_index() {
     let dir = work("cmd-refresh");
     dir.mkdir("100.WORK/05.Fresh");
@@ -355,6 +384,18 @@ fn dropped_files_keep_the_search_index_like_a_full_rebuild() {
     assert_matches_full_rebuild(&dir, &m);
     let search = Store::open_or_create(dir.path()).unwrap().search(&parse_query("in:/100.ACADEMIC/01.Math/98.Math")).unwrap();
     assert_eq!(search, [rel(&["100.ACADEMIC", "01.Math", "98.Math"])]);
+}
+
+#[test]
+fn the_transfer_dialog_names_the_review_folder_files_land_in_but_the_node_for_folders() {
+    let dir = indexed("cmd-landing-name");
+    let outside = TempDir::new("cmd-landing-name-src");
+    let file = outside.path().join("scan.pdf");
+    std::fs::write(&file, "x").unwrap();
+    let math = rel(&["100.ACADEMIC", "01.Math"]);
+    assert_eq!(file_drop::landing_name(dir.path(), &math, std::slice::from_ref(&file)), "98.Math");
+    assert_eq!(file_drop::landing_name(dir.path(), &math, &[file, outside.path().to_path_buf()]), "01.Math");
+    assert_eq!(file_drop::landing_name(dir.path(), &rel(&["100.ACADEMIC", "09.Missing"]), &[]), "09.Missing");
 }
 
 #[test]

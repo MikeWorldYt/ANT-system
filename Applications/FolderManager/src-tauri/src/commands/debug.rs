@@ -2,7 +2,7 @@
 use tauri::{AppHandle, Manager};
 
 use super::open::{launcher, start};
-use super::{locked, off_thread, run_locked};
+use super::{locked, off_thread};
 use crate::app::storage_session::Storage;
 use crate::services::debug_log::{self, sysinfo};
 use crate::domain::error::{FmError, R};
@@ -29,14 +29,15 @@ pub fn log_debug(level: String, message: String) -> R<()> {
 }
 
 #[tauri::command]
-pub async fn open_logs_folder(app: AppHandle) -> R<()> {
-    run_locked(app, |_| {
+pub async fn open_logs_folder() -> R<()> {
+    // The logs folder is not in the storage, so it opens while a long paste or move holds the lock.
+    off_thread(|| {
         let dir = debug_log::logs_dir();
         std::fs::create_dir_all(&dir)
             .map_err(|e| FmError::Internal { message: format!("Could not create {}: {e}", dir.display()) })?;
         start(&mut launcher(&dir), "open the folder")
     })
-    .await
+    .await?
 }
 
 #[tauri::command]

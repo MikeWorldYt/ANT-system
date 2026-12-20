@@ -6,6 +6,7 @@ import { invalidateSizes } from "../services/store/folder-size";
 import { listLevel } from "../services/store/listing";
 import { currentSplit, loadOther, loadOtherVirtual } from "./split";
 import { noteListing } from "./file-trips";
+import { reportError } from "../components/organisms/bars/status-line";
 import { DOWNLOADS_ROOT, SYSTEM_ROOTS, type TreeNode } from "../services/ipc/types";
 
 // Open folders and the path down to the selection, in both halves of a split tab.
@@ -68,6 +69,26 @@ export async function relistSystem(only?: string): Promise<boolean> {
   // The graph lists a native folder itself when its card is open.
   for (const r of roots) if (state.expanded.has(r)) state.system[r] = keepChildren(r, await api.listChildren([r]));
   return relist(open, true);
+}
+
+const ARRIVING_MS = 1_500;
+
+// The transfer window counts files from the first one, so their folders are read again while the work runs; the last read ends before its result applies, so it never overwrites it.
+export async function whileArriving<T>(target: string[], work: Promise<T>): Promise<T> {
+  const review = (findNode(target)?.children ?? []).filter((c) => c.nodeType?.base === "REV").map((c) => c.relParts);
+  const levels = [target, ...review];
+  let reading: Promise<unknown> | null = null;
+  const timer = window.setInterval(() => {
+    reading ??= relist(levels)
+      .catch((e: unknown) => reportError("warning", e, "Refresh"))
+      .finally(() => (reading = null));
+  }, ARRIVING_MS);
+  try {
+    return await work;
+  } finally {
+    window.clearInterval(timer);
+    await reading;
+  }
 }
 
 // Resolves to whether any level gained a folder; levels are read one after another so batches never overlap.

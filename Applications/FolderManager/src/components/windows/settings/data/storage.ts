@@ -141,7 +141,7 @@ export const storagePage: SettingsPage = {
     {
       section: "External changes",
       title: "Watch for external changes",
-      description: "Check once a day for changes made on disk and update the database",
+      description: "Keep the database in sync with changes made on disk while you are logged in",
       control: () => switchControl("Watch for external changes", state.settings.watchExternal, toggleWatch),
     },
   ],

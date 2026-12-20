@@ -1,4 +1,5 @@
 // Reads the 998.Review layout: the links it lists, the owners' 98. folders and the filter kept in its info.json.
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -56,6 +57,17 @@ pub(crate) fn links(root: &Path, data: &Mapping) -> R<Vec<(String, Vec<String>)>
         }
     }
     Ok(links)
+}
+
+// The first characters of the shortcuts in 998.Review; a link name starts like its owner's category.
+pub(crate) fn link_leads(root: &Path) -> BTreeSet<char> {
+    let Ok(Some(review)) = review_dir(root) else { return BTreeSet::new() };
+    let Ok(read) = fs::read_dir(review) else { return BTreeSet::new() };
+    read.flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.to_ascii_lowercase().ends_with(".lnk"))
+        .filter_map(|name| name.chars().next())
+        .collect()
 }
 
 // The owner folder a 998.Review link opens, so files dropped on the link land in its review folder.

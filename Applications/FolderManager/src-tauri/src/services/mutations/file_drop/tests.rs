@@ -197,6 +197,38 @@ fn a_replacement_may_take_the_name_of_the_worknode_it_replaces() {
     assert!(names(&dir.path().join("100.PERSONAL")).iter().all(|n| !n.contains("replacing")));
 }
 
+#[cfg(windows)]
+#[test]
+fn the_destination_stays_held_while_the_replaced_worknode_goes_to_the_bin() {
+    let (dir, _src) = fixture("drop-swap-held");
+    with_uid(&dir, &["100.PERSONAL", "PJ.001_Board"], "EXISTINGID000010");
+    let p = |n: &str| dir.path().join(n);
+    let bin = |path: &Path| {
+        assert!(fs::rename(p("100.PERSONAL"), p("100.Swapped")).is_err());
+        fs::remove_dir_all(path).map_err(|e| e.to_string())
+    };
+    let (out, _outside, _incoming) = replace_at(&dir, &["100.PERSONAL"], "drop-swap-held-in", "PJ.007_Other", "EXISTINGID000010", &bin);
+    assert_eq!(out.placed, [placed("PJ.001_Other", &["100.PERSONAL"], false)]);
+    fs::rename(p("100.PERSONAL"), p("100.Swapped")).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn a_destination_behind_a_junction_takes_no_file() {
+    let (dir, src) = fixture("drop-junction");
+    let outside = TempDir::new("drop-junction-outside");
+    let link = dir.path().join("100.PERSONAL").join("04.Data");
+    fs::remove_dir(&link).unwrap();
+    if !crate::test_support::junction(&link, outside.path()) {
+        eprintln!("skipped: could not create a junction");
+        return;
+    }
+    let out = drop_at(&dir, &src, &["100.PERSONAL", "04.Data"], &["report.pdf"], false);
+    assert!(out.map_or(true, |o| o.placed.is_empty()));
+    assert!(src.path().join("report.pdf").is_file() && names(outside.path()).is_empty());
+    fs::remove_dir(&link).unwrap();
+}
+
 #[test]
 fn a_worknode_copy_keeps_the_original_and_takes_a_track_and_an_id_of_its_own() {
     let (dir, _src) = fixture("drop-wkb-copy");
