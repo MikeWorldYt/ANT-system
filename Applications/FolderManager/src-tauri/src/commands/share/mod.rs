@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use tauri::AppHandle;
 
-use super::run_locked;
+use super::run_unlocked;
 use crate::platform::shortcuts::create_shortcuts;
 use crate::domain::tree_types::flags_in;
 use crate::domain::error::{FmError, R};
@@ -23,9 +23,10 @@ pub struct ShortcutCreated {
 }
 
 // Files and folders go on the clipboard together, as a cut or a copy; a folder refused for cut refuses the whole set.
+// These only read the storage and write outside it, so they run while a long paste or move holds the lock.
 #[tauri::command]
 pub async fn copy_items(app: AppHandle, targets: Vec<Vec<String>>, cut: bool) -> R<()> {
-    run_locked(app, move |root| {
+    run_unlocked(app, move |_, root| {
         let data = tree_store::load_paths(root, &targets)?;
         let mut paths = Vec::with_capacity(targets.len());
         for target in &targets {
@@ -45,7 +46,7 @@ pub async fn copy_items(app: AppHandle, targets: Vec<Vec<String>>, cut: bool) ->
 
 #[tauri::command]
 pub async fn create_shortcut_in(app: AppHandle, target: Vec<String>, folder: String) -> R<ShortcutCreated> {
-    run_locked(app, move |root| {
+    run_unlocked(app, move |_, root| {
         let data = tree_store::load_paths(root, std::slice::from_ref(&target))?;
         let (abs, link) = shortcut_plan(root, &data, &target, Path::new(&folder))?;
         place_link(abs, &link, folder)
@@ -55,7 +56,7 @@ pub async fn create_shortcut_in(app: AppHandle, target: Vec<String>, folder: Str
 
 #[tauri::command]
 pub async fn create_file_shortcut_in(app: AppHandle, target: Vec<String>, folder: String) -> R<ShortcutCreated> {
-    run_locked(app, move |root| {
+    run_unlocked(app, move |_, root| {
         let abs = crate::services::mutations::file_path(root, &target)?;
         let (abs, link) = link_in(root, abs, Path::new(&folder))?;
         place_link(abs, &link, folder)

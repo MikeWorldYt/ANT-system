@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
-use super::{locked, off_thread};
+use super::off_thread;
 use crate::app::storage_session::Storage;
 use crate::domain::error::{FmError, R};
 use crate::infra::fs_safe::resolve;
@@ -40,12 +40,12 @@ async fn target(app: &AppHandle, rel_parts: Vec<String>) -> R<PathBuf> {
         if let Some(path) = super::downloads::system_path(&app, &rel_parts) {
             return path;
         }
-        locked(&app.state::<Storage>(), |root| {
-            match review_links::link_folder(root, &rel_parts)? {
-                Some(dir) => Ok(dir),
-                None => resolve(root, &rel_parts),
-            }
-        })
+        // Only a path is read, so the window opens while a long paste or move holds the storage lock.
+        let root = app.state::<Storage>().root()?;
+        match review_links::link_folder(&root, &rel_parts)? {
+            Some(dir) => Ok(dir),
+            None => resolve(&root, &rel_parts),
+        }
     })
     .await?
 }
