@@ -1,4 +1,5 @@
 // Edit commands: each mutation runs under the storage lock, then refreshes the indexes it changed.
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
 use serde_yaml::Mapping;
@@ -55,9 +56,29 @@ pub async fn rename_file(app: AppHandle, rel_parts: Vec<String>, new_name: Strin
 pub async fn delete_file(app: AppHandle, rel_parts: Vec<String>) -> R<Mutation> {
     off_thread(move || {
         let storage = app.state::<Storage>();
-        locked(&storage, |root| mutations::delete_file(root, &rel_parts, |p| super::transfer::recycle_tracked(p, |p| held_trash::hold(root, p))))
+        locked(&storage, |root| {
+            let held = Cell::new(false);
+            let done = mutations::delete_file(root, &rel_parts, |p| super::transfer::recycle_tracked(p, |p| hold_noted(root, p, &held)))?;
+            Ok(warn_unrecycled(root, held.get(), done))
+        })
     })
     .await?
+}
+
+const NO_RECYCLE_BIN: &str = "This drive has no Recycle Bin: Ctrl+Z restores the deletion for 2 hours, then it stays hidden in the storage's .ant-trash until you erase it in Settings > Advanced";
+
+pub(super) fn hold_noted(root: &Path, path: &Path, held: &Cell<bool>) -> Result<(), String> {
+    held_trash::hold(root, path)?;
+    held.set(true);
+    Ok(())
+}
+
+// hold skips the Recycle Bin check on purpose so Ctrl+Z works anywhere; the user still learns where the item waits.
+pub(super) fn warn_unrecycled(root: &Path, held: bool, mut done: Mutation) -> Mutation {
+    if held && !crate::platform::recycle::has_recycle_bin(root) {
+        done.warnings.push(NO_RECYCLE_BIN.to_string());
+    }
+    done
 }
 
 #[tauri::command]
@@ -261,7 +282,9 @@ pub async fn delete_node(
         let emit = review_emitter(&app);
         let storage = app.state::<Storage>();
         let root = storage.root()?;
-        delete_flow(&storage, &rel_parts, flags, &emit, create_shortcuts, review_index::rebuild, |p| super::transfer::recycle_tracked(p, |p| held_trash::hold(&root, p)))
+        let held = Cell::new(false);
+        let done = delete_flow(&storage, &rel_parts, flags, &emit, create_shortcuts, review_index::rebuild, |p| super::transfer::recycle_tracked(p, |p| hold_noted(&root, p, &held)))?;
+        Ok(warn_unrecycled(&root, held.get(), done))
     })
     .await?
 }
@@ -280,6 +303,27 @@ pub async fn undo_delete(app: AppHandle) -> R<Option<Restored>> {
         let Some(back) = held_trash::undo_last(root)? else { return Ok(None) };
         let rel_parts = back.strip_prefix(root).map(|r| r.iter().map(|p| p.to_string_lossy().into_owned()).collect()).unwrap_or_default();
         Ok(Some(Restored { rel_parts, left: held_trash::pending(root) }))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn count_held_deletions(app: AppHandle) -> R<usize> {
+    run_unlocked(app, |_, root| Ok(held_trash::overdue(root, held_trash::HOLD))).await
+}
+
+// Only deletions past their Ctrl+Z window are erased; the UI asks for an explicit OK first.
+#[tauri::command]
+pub async fn erase_held_deletions(app: AppHandle) -> R<usize> {
+    run_locked(app, |root| {
+        let (erased, failures) = held_trash::erase(root, held_trash::HOLD);
+        if failures.is_empty() {
+            return Ok(erased);
+        }
+        for failure in &failures {
+            crate::log_error!("Could not erase a held deletion: {failure}");
+        }
+        Err(crate::domain::error::FmError::Internal { message: format!("Erased {erased}; could not erase: {}", failures.join("; ")) })
     })
     .await
 }
