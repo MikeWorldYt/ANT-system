@@ -34,7 +34,7 @@ pub fn follow_root(root: &Path) {
 }
 
 fn watch_on(settings: &HashMap<String, String>) -> bool {
-    settings.get("watchExternal").is_some_and(|v| v == "true")
+    settings.get("watchExternal").is_none_or(|v| v != "false")
 }
 
 // The daily run also moves the logon task, which fires only at the next logon.
@@ -109,10 +109,10 @@ mod tests {
     }
 
     #[test]
-    fn only_a_storage_with_the_watch_switch_on_gets_a_watcher() {
+    fn only_a_storage_with_the_watch_switch_off_gets_no_watcher() {
         let settings = |v: Option<&str>| v.map(|v| ("watchExternal".to_string(), v.to_string())).into_iter().collect();
-        assert!(watch_on(&settings(Some("true"))));
-        assert!(!watch_on(&settings(Some("false"))) && !watch_on(&settings(None)));
+        assert!(watch_on(&settings(Some("true"))) && watch_on(&settings(None)));
+        assert!(!watch_on(&settings(Some("false"))));
     }
 
     #[test]
