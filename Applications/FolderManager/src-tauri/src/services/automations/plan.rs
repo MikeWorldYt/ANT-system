@@ -261,8 +261,10 @@ pub(super) fn check_targets(root: &Path, rows: &[PlannedFile]) -> R<()> {
     if targets.is_empty() {
         return Ok(());
     }
-    let data = tree_store::load(root)?;
-    targets.into_iter().try_for_each(|(target, create, fresh)| super::node_path::check(root, &data, target, create, fresh).map(|_| ()))
+    targets.into_iter().try_for_each(|(target, create, fresh)| {
+        let data = tree_store::load_level(root, if create { &target[..target.len().saturating_sub(1)] } else { target.as_slice() })?;
+        super::node_path::check(root, &data, target, create, fresh).map(|_| ())
+    })
 }
 
 fn check_projects(rows: &[PlannedFile]) -> R<()> {

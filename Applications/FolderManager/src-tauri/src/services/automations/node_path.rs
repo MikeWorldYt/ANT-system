@@ -201,7 +201,7 @@ pub fn ensure(root: &Path, target: &[String], project: Option<&ProjectPlan>, mad
     }
     let (parent, last) = target.split_at(target.len().saturating_sub(1));
     let last = last.first().ok_or_else(|| FmError::Internal { message: "empty dictionary target".to_string() })?;
-    let untracked = mutations::holds_untracked(root, &tree_store::load(root)?, parent)?;
+    let untracked = mutations::holds_untracked(root, &tree_store::load_paths(root, &[parent.to_vec()])?, parent)?;
     if let Some(existing) = find_child(&join_rel(root, parent), last)?.filter(|_| !(untracked && project.is_some())) {
         let rel = [parent, std::slice::from_ref(&existing)].concat();
         made.insert(slot, rel.clone());

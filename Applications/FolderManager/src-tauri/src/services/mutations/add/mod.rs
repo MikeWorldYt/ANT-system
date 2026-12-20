@@ -167,7 +167,7 @@ fn add_past_limit(root: &Path, parent: &[String], kind: NewKind, editable: Optio
     if let Some(meta) = parent.iter().find(|p| META_KEYS.contains(&p.as_str())) {
         return Err(FmError::InvalidName { name: meta.clone(), reason: "reserved name".to_string() });
     }
-    let data = tree_store::load(root)?;
+    let data = tree_store::load_paths(root, &[parent.to_vec()])?;
     guard_frozen(parent, &tree_store::get_type(&data, parent))?;
     let dir = resolve(root, parent)?;
     if !dir.is_dir() {
