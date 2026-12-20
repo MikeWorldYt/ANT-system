@@ -43,6 +43,10 @@ impl Watchers {
     // Returns true when the list changed, so the tray rebuilds its menu.
     pub fn poll(&mut self) -> bool {
         let mut changed = self.reap();
+        // Leaves go first, so a stale one never stops a storage that joins in the same poll.
+        for root in guard::drain_leaves(&self.dir) {
+            changed |= self.leave(&root);
+        }
         for root in guard::drain(&self.dir) {
             changed |= self.add(root);
         }
@@ -54,6 +58,17 @@ impl Watchers {
             log("info", &format!("Watch: stopped from the tray on {}", w.root.display()));
             w.stop.store(true, Ordering::Relaxed);
         }
+    }
+
+    fn leave(&self, root: &Path) -> bool {
+        let key = storage_key(root);
+        let mut changed = false;
+        for w in self.list.iter().filter(|w| !w.stop.load(Ordering::Relaxed) && storage_key(&w.root) == key) {
+            log("info", &format!("Watch: stopped because watching was turned off on {}", w.root.display()));
+            w.stop.store(true, Ordering::Relaxed);
+            changed = true;
+        }
+        changed
     }
 
     pub fn stop_all(&self) {
@@ -73,7 +88,13 @@ impl Watchers {
             return false;
         };
         let key = storage_key(&root);
-        if self.list.iter().any(|w| storage_key(&w.root) == key) {
+        if let Some(w) = self.list.iter().find(|w| storage_key(&w.root) == key) {
+            // Its thread still holds the guard, so the join waits for the next poll after the reap.
+            if w.stop.load(Ordering::Relaxed) {
+                if let Err(e) = guard::enqueue(&self.dir, &root) {
+                    log("error", &format!("Watch: request of {} not kept: {e}", root.display()));
+                }
+            }
             return false;
         }
         let guard = match guard::acquire(&self.dir, &root) {
@@ -152,6 +173,65 @@ mod tests {
         watchers.wait();
         assert!(watchers.roots().is_empty() && !watchers.failed);
         drop(guard::acquire(guards.path(), a.path()).unwrap());
+    }
+
+    #[test]
+    fn a_leave_request_stops_only_its_storage_and_a_new_join_waits_for_it() {
+        let guards = TempDir::new("watch-host-leave");
+        let (a, b) = (work("watch-leave-a"), work("watch-leave-b"));
+        let mut watchers = Watchers::new(guards.path().to_path_buf());
+        guard::enqueue(guards.path(), a.path()).unwrap();
+        guard::enqueue(guards.path(), b.path()).unwrap();
+        watchers.poll();
+        guard::request_leave(guards.path(), a.path()).unwrap();
+        assert!(watchers.poll());
+        assert_eq!(watchers.roots().iter().map(|r| storage_key(r)).collect::<Vec<_>>(), [storage_key(b.path())]);
+        assert!(!guard::leaving(guards.path(), a.path()));
+        guard::enqueue(guards.path(), a.path()).unwrap();
+        while watchers.roots().len() < 2 {
+            watchers.poll();
+            thread::sleep(POLL);
+        }
+        assert!(!watchers.failed);
+        watchers.stop_all();
+        watchers.wait();
+        assert!(!watchers.failed);
+    }
+
+    #[test]
+    fn a_leave_request_for_an_unwatched_storage_is_dropped() {
+        let guards = TempDir::new("watch-host-leave-none");
+        let (a, b) = (work("watch-leave-none-a"), work("watch-leave-none-b"));
+        let mut watchers = Watchers::new(guards.path().to_path_buf());
+        guard::enqueue(guards.path(), a.path()).unwrap();
+        watchers.poll();
+        guard::request_leave(guards.path(), b.path()).unwrap();
+        assert!(!watchers.poll());
+        assert!(!guard::leaving(guards.path(), b.path()) && watchers.roots().len() == 1);
+        guard::request_leave(guards.path(), b.path()).unwrap();
+        guard::enqueue(guards.path(), b.path()).unwrap();
+        assert!(watchers.poll());
+        assert_eq!(watchers.roots().len(), 2);
+        watchers.stop_all();
+        watchers.wait();
+        assert!(!watchers.failed);
+    }
+
+    #[test]
+    fn enabling_again_cancels_a_pending_leave() {
+        let guards = TempDir::new("watch-host-rejoin");
+        let a = work("watch-rejoin-a");
+        let mut watchers = Watchers::new(guards.path().to_path_buf());
+        guard::enqueue(guards.path(), a.path()).unwrap();
+        watchers.poll();
+        guard::request_leave(guards.path(), a.path()).unwrap();
+        guard::cancel_leave(guards.path(), a.path()).unwrap();
+        guard::enqueue(guards.path(), a.path()).unwrap();
+        assert!(!watchers.poll());
+        assert_eq!(watchers.roots().len(), 1);
+        watchers.stop_all();
+        watchers.wait();
+        assert!(!watchers.failed);
     }
 
     #[test]
