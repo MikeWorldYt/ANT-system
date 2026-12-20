@@ -20,6 +20,7 @@ pub mod preview;
 pub mod properties;
 pub mod rename;
 pub mod scheduler;
+pub mod settings_trust;
 pub mod snapshot;
 pub mod sync;
 pub mod transfer;

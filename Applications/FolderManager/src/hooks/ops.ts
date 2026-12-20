@@ -13,6 +13,7 @@ import { runIntake } from "./intake";
 import { checkRootFolders } from "./root-check";
 import { checkExtraReviews } from "./extra-reviews";
 import { checkSupportUpgrade } from "./support-upgrade";
+import { confirmPendingSettings } from "./settings-confirm";
 import { onScreen, relist, relistSystem, rereadKept, visibleLevels, whileArriving } from "./relist";
 import { loadOther, loadOtherVirtual } from "./split";
 import { dropNotice, type Notice } from "./drop-summary";
@@ -196,7 +197,7 @@ export async function init(): Promise<boolean> {
   }, "Opening the storage…");
   if (!ready) await retryLoad();
   else if (state.selectedKey !== null && findNode(state.selectedKey.split("/")) === null) fallBackToRoot();
-  if (ok && ready) void checkSupportUpgrade(applySupportUpgrade, finishSupportUpgrade).then(() => checkExtraReviews(mergeExtraReview));
+  if (ok && ready) void checkSupportUpgrade(applySupportUpgrade, finishSupportUpgrade).then(() => checkExtraReviews(mergeExtraReview)).then(confirmPendingSettings);
   if (ok && ready) void reportTaskProblems();
   return ok;
 }

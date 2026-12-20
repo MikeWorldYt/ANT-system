@@ -9,6 +9,7 @@
 - `theme`: `system`, `light`, `dark`. `accent` and `iconColor`: `green`, `blue`, `purple`, `coral`, `gold`, or a custom lowercase `#rrggbb`. `textSize`: `small`, `medium`, `large`.
 - `backupFrequency`: `day`, `week`, `month`. `backupFolder`: a full path.
 - `mcpWrites` is the user's alone and is refused here.
+- `mcpWrites`, `mcpTrusted` and the three update switches count only once the user confirmed them on this computer; until then `get_settings` leaves them out and the defaults apply.
 
 ## Extensions
 - `list_extensions`: the installed ones and their state. `list_extension_library`: what the online library offers.

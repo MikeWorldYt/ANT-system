@@ -10,7 +10,7 @@ use super::tests::{call, exchange, failed, ok, request, server};
 use super::tools::DATA_NOTE;
 use super::Server;
 use crate::infra::storage::db::Store;
-use crate::services::agent_trust;
+use crate::services::{agent_trust, settings_trust};
 use crate::services::bridge::endpoint::{self, Endpoint};
 use crate::services::bridge::server::{bind, serve};
 use crate::services::bridge::{Reply, UiCall};
@@ -20,6 +20,7 @@ type Calls = Arc<Mutex<Vec<UiCall>>>;
 
 fn allow_writes(root: &Path) {
     Store::open_or_create(root).unwrap().set_setting(WRITES_KEY, "true").unwrap();
+    settings_trust::approve(root, &[WRITES_KEY]).unwrap();
 }
 
 // A stand-in window that answers every confirmation the same way, after `delay`.
@@ -231,6 +232,25 @@ fn a_declined_confirmation_and_a_delete_are_never_remembered() {
     assert!(agent_trust::trusted(dir.path()).unwrap().is_empty());
     assert_eq!(asked_titles(&deletes), ["Delete folder", "Delete folder"]);
     assert_eq!(asked_titles(&calls), ["Move folder"]);
+}
+
+#[test]
+fn an_ant_db_that_arrives_with_writes_on_stays_read_only_until_confirmed_here() {
+    let dir = work("mcp-g-arrived");
+    let mut store = Store::open_or_create(dir.path()).unwrap();
+    store.set_setting(WRITES_KEY, "true").unwrap();
+    store.set_setting(agent_trust::TRUSTED_KEY, r#"["Move folder"]"#).unwrap();
+    drop(store);
+    let s = gated(dir.path(), None);
+    let refused = failed(&call(&s, "rename", json!({ "relParts": ["100.WORK", "02.B"], "name": "Bee" })));
+    assert!(refused["message"].as_str().unwrap().contains("only read"), "{refused}");
+    assert!(agent_trust::trusted(dir.path()).unwrap().is_empty());
+    let pending = settings_trust::pending(dir.path()).unwrap();
+    assert_eq!(pending.iter().map(|p| p.key.as_str()).collect::<Vec<_>>(), [WRITES_KEY, agent_trust::TRUSTED_KEY]);
+    assert!(settings_trust::GUARDED.contains(&WRITES_KEY));
+    settings_trust::confirm(dir.path(), &pending[..1]).unwrap();
+    ok(&call(&s, "rename", json!({ "relParts": ["100.WORK", "02.B"], "name": "Bee" })));
+    assert!(agent_trust::trusted(dir.path()).unwrap().is_empty(), "only the confirmed switch counts");
 }
 
 #[test]

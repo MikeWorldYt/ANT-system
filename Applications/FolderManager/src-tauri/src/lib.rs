@@ -57,6 +57,8 @@ pub fn run() {
             use tauri::Manager;
             let remembered = infra::storage::pointer::app_file(app.handle()).ok().and_then(|f| infra::storage::pointer::read(&f));
             let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(std::path::Path::to_path_buf));
+            // Before this launch adds its storage to the list, so the list still holds only what older versions opened.
+            services::settings_trust::seed();
             let state = app.state::<Storage>();
             state.reset(infra::storage::location::launch_start(arg, remembered, cwd, exe_dir));
             if let Ok(root) = state.root() {
@@ -218,6 +220,8 @@ pub fn run() {
             settings::set_setting,
             settings::open_link,
             settings::set_window_effect,
+            settings::pending_settings,
+            settings::confirm_settings,
             commands::check_update,
             commands::start_update,
             commands::search_nodes,

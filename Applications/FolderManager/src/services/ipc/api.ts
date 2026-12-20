@@ -181,6 +181,12 @@ export const setUserFlag = (relParts: string[], on: boolean, flag: "data" | "aut
 export const answerCopy = (relParts: string[], answer: CopyAnswer) => call<void>("answer_copy", { relParts, answer });
 export const getSettings = () => call<Record<string, string>>("get_settings");
 export const setSetting = (key: string, value: string) => call<void>("set_setting", { key, value });
+export interface PendingSetting {
+  key: string;
+  value: string;
+}
+export const pendingSettings = () => call<PendingSetting[]>("pending_settings");
+export const confirmSettings = (settings: PendingSetting[]) => call<void>("confirm_settings", { settings });
 export const setWindowEffect = (effect: WindowEffect) => call<void>("set_window_effect", { effect });
 export const openLink = (link: "issues" | "mail" | "changelog" | "docs") => call<void>("open_link", { link });
 export interface BackupEntry {

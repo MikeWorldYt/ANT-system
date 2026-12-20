@@ -5,6 +5,7 @@ use serde_json::json;
 
 use crate::domain::error::R;
 use crate::infra::storage::db::Store;
+use crate::services::settings_trust;
 
 pub const TRUSTED_KEY: &str = "mcpTrusted";
 const MAX_TRUSTED: usize = 64;
@@ -20,10 +21,12 @@ pub fn valid(value: &str) -> bool {
     serde_json::from_str::<Vec<String>>(value).is_ok_and(|list| list.len() <= MAX_TRUSTED && list.iter().all(|t| can_trust(t) && t.len() <= MAX_TITLE))
 }
 
-// An unreadable list trusts nothing, so a damaged value only brings the dialog back.
+// An unreadable list, or one not confirmed on this machine, trusts nothing, so it only brings the dialog back.
 pub fn trusted(root: &Path) -> R<Vec<String>> {
     let Some(store) = Store::open_existing(root)? else { return Ok(Vec::new()) };
-    Ok(store.settings()?.get(TRUSTED_KEY).and_then(|v| serde_json::from_str(v).ok()).unwrap_or_default())
+    let mut saved = store.settings()?;
+    settings_trust::effective(root, &mut saved);
+    Ok(saved.get(TRUSTED_KEY).and_then(|v| serde_json::from_str(v).ok()).unwrap_or_default())
 }
 
 pub fn is_trusted(root: &Path, title: &str) -> R<bool> {
@@ -36,5 +39,6 @@ pub fn remember(root: &Path, title: &str) -> R<()> {
         return Ok(());
     }
     list.push(title.to_string());
-    Store::open_or_create(root)?.set_setting(TRUSTED_KEY, &json!(list).to_string())
+    Store::open_or_create(root)?.set_setting(TRUSTED_KEY, &json!(list).to_string())?;
+    settings_trust::approve(root, &[TRUSTED_KEY])
 }
