@@ -163,7 +163,7 @@ pub async fn set_node_hidden(app: AppHandle, rel_parts: Vec<String>, on: bool, r
 
 #[tauri::command]
 pub async fn list_hidden_choices(app: AppHandle, parent: Vec<String>) -> R<Vec<mutations::HiddenChoice>> {
-    run_locked(app, move |root| mutations::hidden_choices(root, &parent)).await
+    run_unlocked(app, move |_, root| mutations::hidden_choices(root, &parent)).await
 }
 
 #[tauri::command]
@@ -216,7 +216,7 @@ pub async fn move_folder(app: AppHandle, source: Vec<String>, destination: Vec<S
 
 #[tauri::command]
 pub async fn preview_invalid(app: AppHandle, rows: Vec<mutations::Pending>) -> R<Vec<String>> {
-    run_locked(app, move |root| mutations::preview_names(root, &rows)).await
+    run_unlocked(app, move |_, root| mutations::preview_names(root, &rows)).await
 }
 
 #[tauri::command]
@@ -236,7 +236,7 @@ pub async fn merge_extra_review(app: AppHandle, rel_parts: Vec<String>) -> R<Mut
 
 #[tauri::command]
 pub async fn can_undo_project_sort(app: AppHandle) -> R<bool> {
-    run_locked(app, |root| Ok(mutations::can_undo_project_sort(root))).await
+    run_unlocked(app, |_, root| Ok(mutations::can_undo_project_sort(root))).await
 }
 
 #[tauri::command]
@@ -246,7 +246,7 @@ pub async fn undo_project_sort(app: AppHandle) -> R<Mutation> {
 
 #[tauri::command]
 pub async fn inspect_delete(app: AppHandle, rel_parts: Vec<String>) -> R<DeletePreview> {
-    run_locked(app, move |root| mutations::inspect_delete(root, &rel_parts)).await
+    run_unlocked(app, move |_, root| mutations::inspect_delete(root, &rel_parts)).await
 }
 
 #[tauri::command]

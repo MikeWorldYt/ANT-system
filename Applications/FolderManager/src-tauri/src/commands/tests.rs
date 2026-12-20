@@ -174,7 +174,7 @@ fn commands_release_both_locks_and_fail_without_a_storage() {
 }
 
 #[test]
-fn opening_revealing_and_dragging_read_their_paths_while_a_long_change_holds_both_locks() {
+fn opening_revealing_dragging_and_previewing_read_while_a_long_change_holds_both_locks() {
     let dir = work("cmd-unlocked-reads");
     let storage = Storage::resolve(dir.path().to_path_buf());
     let outside = TempDir::new("cmd-unlocked-reads-out");
@@ -187,6 +187,13 @@ fn opening_revealing_and_dragging_read_their_paths_while_a_long_change_holds_bot
             let data = crate::services::tree::tree_store::load_paths(&root, std::slice::from_ref(&target))?;
             mutations::shortcut_plan(&root, &data, &target, &folder)?;
             drag_out::drag_plan(&root, &data, &target)?;
+            let parent = rel(&["100.WORK"]);
+            crate::services::automations::dictionary::read_text(&root, &parent)?;
+            mutations::inspect_delete(&root, &target)?;
+            mutations::hidden_choices(&root, &parent)?;
+            mutations::support_rows(&root, &target)?;
+            mutations::outcome_defaults(&root, &target)?;
+            mutations::can_undo_project_sort(&root);
             crate::infra::fs_safe::resolve(&root, &target)
         };
         tx.send(read()).unwrap();

@@ -3,7 +3,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::edit::run_indexed;
-use super::{locked, off_thread, review_emitter, run_locked};
+use super::{locked, off_thread, review_emitter, run_unlocked};
 use crate::app::storage_session::Storage;
 use crate::domain::error::R;
 use crate::platform::shortcuts::create_shortcuts;
@@ -33,7 +33,7 @@ pub async fn support_nodes(app: AppHandle, rel_parts: Vec<String>) -> R<Option<V
     if downloads::split_root(&rel_parts).is_some() {
         return Ok(None);
     }
-    run_locked(app, move |root| mutations::support_rows(root, &rel_parts)).await
+    run_unlocked(app, move |_, root| mutations::support_rows(root, &rel_parts)).await
 }
 
 // Null when the item is neither a node holding an Outcomes folder nor one, so the window shows no Worknode Settings.
@@ -42,7 +42,7 @@ pub async fn outcome_defaults(app: AppHandle, rel_parts: Vec<String>) -> R<Optio
     if downloads::split_root(&rel_parts).is_some() {
         return Ok(None);
     }
-    run_locked(app, move |root| mutations::outcome_defaults(root, &rel_parts)).await
+    run_unlocked(app, move |_, root| mutations::outcome_defaults(root, &rel_parts)).await
 }
 
 #[tauri::command]
