@@ -16,17 +16,21 @@ fn path(root: &Path) -> PathBuf {
     root.join(DATA_DIR).join(FILE)
 }
 
-// A log that cannot be written must never stop the operation it describes, so failures only reach stderr.
-pub fn record(root: &Path, action: &str, detail: &str) {
-    let file = path(root);
-    if fs::metadata(&file).is_ok_and(|m| m.len() > MAX_BYTES) {
-        if let Err(e) = fs::rename(&file, root.join(DATA_DIR).join(OLD)) {
+// A failed rotation still appends: losing the size cap is better than losing the line.
+pub(crate) fn append_rotated(file: &Path, old: &Path, max: u64, line: &str) -> std::io::Result<()> {
+    if fs::metadata(file).is_ok_and(|m| m.len() > max) {
+        if let Err(e) = fs::rename(file, old) {
             eprintln!("Could not rotate {}: {e}", file.display());
         }
     }
+    OpenOptions::new().create(true).append(true).open(file).and_then(|mut f| f.write_all(line.as_bytes()))
+}
+
+// A log that cannot be written must never stop the operation it describes, so failures only reach stderr.
+pub fn record(root: &Path, action: &str, detail: &str) {
+    let file = path(root);
     let line = format!("{} | {action} | {detail}\n", local_stamp());
-    let written = OpenOptions::new().create(true).append(true).open(&file).and_then(|mut f| f.write_all(line.as_bytes()));
-    if let Err(e) = written {
+    if let Err(e) = append_rotated(&file, &root.join(DATA_DIR).join(OLD), MAX_BYTES, &line) {
         eprintln!("Could not write {}: {e}", file.display());
     }
 }

@@ -37,7 +37,7 @@ pub(crate) fn track(app: &AppHandle, sources: &[PathBuf], to: &str, copy: bool) 
 
 fn send(app: &AppHandle, p: &Progress) {
     if let Err(e) = app.emit(EVENT, p) {
-        eprintln!("Could not send {EVENT}: {e}");
+        crate::log_error!("Could not send {EVENT}: {e}");
     }
 }
 

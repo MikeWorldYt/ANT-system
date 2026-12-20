@@ -57,7 +57,7 @@ impl Drop for Global {
     fn drop(&mut self) {
         // SAFETY: the block was allocated by GlobalAlloc and never handed to the clipboard.
         if !unsafe { GlobalFree(self.0) }.is_null() {
-            eprintln!("Could not free clipboard memory: {}", Error::last_os_error());
+            crate::log_error!("Could not free clipboard memory: {}", Error::last_os_error());
         }
     }
 }

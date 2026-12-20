@@ -93,7 +93,7 @@ pub(crate) fn sha256_hex(data: &[u8]) -> R<String> {
 
 fn discard(dir: &Path) {
     if let Err(e) = std::fs::remove_dir_all(dir) {
-        eprintln!("Could not remove {}: {e}", dir.display());
+        crate::log_error!("Could not remove {}: {e}", dir.display());
     }
 }
 

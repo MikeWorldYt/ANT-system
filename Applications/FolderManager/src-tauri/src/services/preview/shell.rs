@@ -104,7 +104,7 @@ fn sized(path: &Path, pixels: i32, flags: SIIGBF) -> R<Option<String>> {
         match rx.recv_timeout(THUMBNAIL_WAIT) {
             Ok(result) => return result,
             Err(_) => {
-                eprintln!("Windows did not draw the thumbnail of {} within {THUMBNAIL_WAIT:?}; showing type icons for a while", path.display());
+                crate::log_error!("Windows did not draw the thumbnail of {} within {THUMBNAIL_WAIT:?}; showing type icons for a while", path.display());
                 *stuck_at() = Some(Instant::now());
             }
         }

@@ -135,7 +135,7 @@ pub async fn drop_into_downloads(app: AppHandle, root: Option<String>, rel_parts
             crate::services::transfer::copy(path, &to).map_err(|e| {
                 // A cancelled or failed copy leaves no half-written file behind.
                 if let Err(r) = std::fs::remove_file(&to) {
-                    eprintln!("Could not remove the partial copy {}: {r}", to.display());
+                    crate::log_error!("Could not remove the partial copy {}: {r}", to.display());
                 }
                 FmError::Internal { message: format!("Could not copy {}: {e}", path.display()) }
             })?;
@@ -216,7 +216,7 @@ pub(super) fn place_pasted(from: &Path, to: &Path, copy: bool, (base, roots): (&
         crate::services::transfer::copy(from, to).map(|_| ()).map_err(|e| {
             // A cancelled or failed copy leaves no half-written file behind.
             if let Err(r) = std::fs::remove_file(to) {
-                eprintln!("Could not remove the partial copy {}: {r}", to.display());
+                crate::log_error!("Could not remove the partial copy {}: {r}", to.display());
             }
             e.to_string()
         })

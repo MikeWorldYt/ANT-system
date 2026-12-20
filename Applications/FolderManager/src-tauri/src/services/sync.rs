@@ -23,7 +23,7 @@ pub fn apply(on: bool, root: &Path) -> R<()> {
     // Without this the watcher already running in the host would keep watching until the next logon.
     let live = if on { crate::services::watch::rejoin(root) } else { crate::services::watch::leave(root) };
     if let Err(e) = live {
-        eprintln!("The running watcher of {} was not updated: {e}", root.display());
+        crate::log_error!("The running watcher of {} was not updated: {e}", root.display());
     }
     sync.and(watch)
 }
@@ -34,7 +34,7 @@ pub fn follow_root(root: &Path) {
         return;
     }
     if let Err(e) = scheduler::start_now(&WATCH_TASK, root) {
-        eprintln!("The watcher of {} was not started: {e}", root.display());
+        crate::log_error!("The watcher of {} was not started: {e}", root.display());
     }
 }
 
@@ -52,18 +52,18 @@ fn migrate(root: &Path) -> R<()> {
 fn sync(root: &Path) -> R<()> {
     // A rebuilt db would look healthy and hide the recovery prompt.
     if !db_path(root).is_file() {
-        eprintln!("Sync skipped: {} has no ant.db", root.display());
+        crate::log_error!("Sync skipped: {} has no ant.db", root.display());
         return Ok(());
     }
     // The synced tree comes back from the snapshot, and its save flag says whether ant.db moved, so the tree is read once.
     let (tree, after) = snapshot_data(root, Copies::Ignore, true)?;
     for failure in review_index::rebuild(root, &after) {
-        eprintln!("Review index: {failure}");
+        crate::log_error!("Review index: {failure}");
     }
     // The sync does not know which levels it changed, so an open window rescans.
     if tree.yaml_changed {
         if let Err(e) = changes::record(root, &[], true) {
-            eprintln!("The open Folder Manager was not told about the sync: {e}");
+            crate::log_error!("The open Folder Manager was not told about the sync: {e}");
         }
     }
     Ok(())
@@ -83,12 +83,12 @@ pub fn run_headless(start: Option<OsString>) -> i32 {
         return 1;
     };
     if let Err(e) = migrate(&root) {
-        eprintln!("Scheduled sync not moved: {e}");
+        crate::log_error!("Scheduled sync not moved: {e}");
     }
     match sync(&root) {
         Ok(()) => 0,
         Err(e) => {
-            eprintln!("Sync failed: {e}");
+            crate::log_error!("Sync failed: {e}");
             1
         }
     }

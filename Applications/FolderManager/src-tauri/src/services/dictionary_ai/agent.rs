@@ -37,7 +37,7 @@ fn drain(pipe: Option<impl Read + Send + 'static>, name: &'static str) -> JoinHa
         let mut bytes = Vec::new();
         if let Some(mut pipe) = pipe {
             if let Err(e) = pipe.read_to_end(&mut bytes) {
-                eprintln!("Could not read the {name} output: {e}");
+                crate::log_error!("Could not read the {name} output: {e}");
             }
         }
         String::from_utf8_lossy(&bytes).into_owned()
@@ -47,7 +47,7 @@ fn drain(pipe: Option<impl Read + Send + 'static>, name: &'static str) -> JoinHa
 fn remove(file: &Path) {
     if let Err(e) = fs::remove_file(file) {
         if e.kind() != std::io::ErrorKind::NotFound {
-            eprintln!("Could not remove \"{}\": {e}", file.display());
+            crate::log_error!("Could not remove \"{}\": {e}", file.display());
         }
     }
 }
@@ -69,7 +69,7 @@ pub(super) fn ask(runner: Runner, cli: &Path, cwd: &Path, prompt: String, cancel
             Ok(_) => Ok(Some(stdout)),
             Err(e) => {
                 if e.kind() != std::io::ErrorKind::NotFound {
-                    eprintln!("Could not read the {} answer file: {e}", runner.name());
+                    crate::log_error!("Could not read the {} answer file: {e}", runner.name());
                 }
                 Ok(Some(stdout))
             }
@@ -87,11 +87,11 @@ fn stop(child: &mut Child, name: &str) {
         let mut kill = crate::platform::windows::system::system_command("taskkill.exe");
         kill.args(["/PID", &child.id().to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null());
         if let Err(e) = kill.status() {
-            eprintln!("Could not stop the {name} process tree: {e}");
+            crate::log_error!("Could not stop the {name} process tree: {e}");
         }
     }
     if let Err(e) = child.kill().and_then(|_| child.wait()) {
-        eprintln!("Could not stop the {name} CLI: {e}");
+        crate::log_error!("Could not stop the {name} CLI: {e}");
     }
 }
 
@@ -128,8 +128,8 @@ fn run(runner: Runner, cli: &Path, cwd: &Path, answer: &Path, prompt: String, ca
         thread::sleep(POLL);
     };
     match writer.map(|w| w.join()) {
-        Some(Ok(Err(e))) => eprintln!("Could not send the prompt to the {name} CLI: {e}"),
-        Some(Err(_)) => eprintln!("The prompt writer for the {name} CLI panicked"),
+        Some(Ok(Err(e))) => crate::log_error!("Could not send the prompt to the {name} CLI: {e}"),
+        Some(Err(_)) => crate::log_error!("The prompt writer for the {name} CLI panicked"),
         _ => {}
     }
     let (stdout, stderr) = (out.join().unwrap_or_default(), err.join().unwrap_or_default());

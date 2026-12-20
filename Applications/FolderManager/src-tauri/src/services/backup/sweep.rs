@@ -34,7 +34,7 @@ pub(super) fn clear_leftovers(dir: &Path, stale_after: Duration) -> R<()> {
         }
         let removed = recheck_links(dir, &path).and_then(|()| (if folder { fs::remove_dir_all(&path) } else { fs::remove_file(&path) }).map_err(|e| io_err("delete leftover", &path, &e)));
         if let Err(e) = removed {
-            eprintln!("Could not remove {}: {e}", path.display());
+            crate::log_error!("Could not remove {}: {e}", path.display());
         }
     }
     Ok(())
@@ -45,7 +45,7 @@ pub(super) fn keep_newest(dir: &Path, keep: usize, current: &Path) -> R<()> {
     for old in entries(dir)?.iter().filter(|e| Path::new(&e.path) != current).skip(keep.saturating_sub(1)) {
         let path = Path::new(&old.path);
         if let Err(e) = recheck_links(dir, path).and_then(|()| fs::remove_file(path).map_err(|e| io_err("delete backup", path, &e))) {
-            eprintln!("Could not remove {}: {e}", old.path);
+            crate::log_error!("Could not remove {}: {e}", old.path);
         }
     }
     Ok(())

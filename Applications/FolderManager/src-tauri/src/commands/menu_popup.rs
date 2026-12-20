@@ -70,7 +70,7 @@ pub async fn prepare_menu_popup(app: AppHandle) -> R<()> {
     main.on_window_event(move |event| {
         if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
             if let Err(e) = popup.destroy() {
-                eprintln!("Could not close the menu window: {e}");
+                crate::log_error!("Could not close the menu window: {e}");
             }
         }
     });

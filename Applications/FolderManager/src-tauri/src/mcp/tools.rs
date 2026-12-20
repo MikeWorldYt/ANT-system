@@ -135,7 +135,7 @@ fn result(outcome: R<Value>) -> Value {
         // The note goes after the JSON in its own block, so clients that parse the first block see no change.
         Ok(value) => json!({ "content": [{ "type": "text", "text": value.to_string() }, { "type": "text", "text": DATA_NOTE }], "structuredContent": value, "isError": false }),
         Err(err) => {
-            eprintln!("MCP: tool failed: {err}");
+            crate::log_error!("MCP: tool failed: {err}");
             let text = serde_json::to_string(&err).unwrap_or_else(|e| json!({ "kind": "internal", "message": format!("{err} ({e})") }).to_string());
             json!({ "content": [{ "type": "text", "text": text }, { "type": "text", "text": DATA_NOTE }], "isError": true })
         }

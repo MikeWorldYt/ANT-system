@@ -46,7 +46,7 @@ pub async fn start_drag_out(app: AppHandle, targets: Vec<Vec<String>>) -> R<u32>
     let (tx, rx) = mpsc::channel();
     app.run_on_main_thread(move || {
         if tx.send(drag_folders(&paths, effects)).is_err() {
-            eprintln!("The drag finished after its command was dropped");
+            crate::log_error!("The drag finished after its command was dropped");
         }
     })
     .map_err(|e| FmError::Internal { message: format!("Could not start the drag: {e}") })?;

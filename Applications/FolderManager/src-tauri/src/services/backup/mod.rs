@@ -137,7 +137,7 @@ fn write_zip(zip: &Path, compress: impl FnOnce(&Path) -> R<()>) -> R<()> {
     let dir = zip.parent().unwrap_or(zip);
     let written = compress(&part).and_then(|()| recheck_links(dir, &part)).and_then(|()| rename_no_replace("rename file", &part, zip));
     if let Err(e) = remove_part(&part) {
-        eprintln!("Could not remove {}: {e}", part.display());
+        crate::log_error!("Could not remove {}: {e}", part.display());
     }
     written
 }
@@ -150,7 +150,7 @@ pub fn create(root: &Path, stamp: &str) -> R<PathBuf> {
     let dir = backup_dir(root, &s)?;
     fs::create_dir_all(&dir).map_err(|e| io_err("create folder", &dir, &e))?;
     if let Err(e) = sweep::clear_leftovers(&dir, sweep::STALE_AFTER) {
-        eprintln!("Could not clear leftovers in {}: {e}", dir.display());
+        crate::log_error!("Could not clear leftovers in {}: {e}", dir.display());
     }
     let skip = fs::canonicalize(&dir).map_err(|e| io_err("resolve folder", &dir, &e))?;
     let zip = free_zip(&dir, stamp);
@@ -161,7 +161,7 @@ pub fn create(root: &Path, stamp: &str) -> R<PathBuf> {
     })?;
     Store::open_or_create(root)?.set_setting("backupLast", &now().to_string())?;
     if let Err(e) = sweep::keep_newest(&dir, keep_count(&s), &zip) {
-        eprintln!("Could not remove old backups in {}: {e}", dir.display());
+        crate::log_error!("Could not remove old backups in {}: {e}", dir.display());
     }
     Ok(zip)
 }
@@ -274,12 +274,12 @@ pub fn run_headless(start: Option<OsString>) -> i32 {
     let chosen = settings(&root).map(|s| s.get("backupFrequency").map_or(DEFAULT_FREQUENCY.to_string(), String::clone));
     // A task under the old fixed name reaches this run, so it moves itself with no window open.
     if let Err(e) = chosen.and_then(|frequency| schedule::migrate(&frequency, &root)) {
-        eprintln!("Scheduled backup not moved: {e}");
+        crate::log_error!("Scheduled backup not moved: {e}");
     }
     match if_due(&root, &stamp::local_stamp()) {
         Ok(_) => 0,
         Err(e) => {
-            eprintln!("Backup failed: {e}");
+            crate::log_error!("Backup failed: {e}");
             1
         }
     }

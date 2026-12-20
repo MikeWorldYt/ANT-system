@@ -70,7 +70,7 @@ pub(super) fn send(path: &Path) -> Result<(), String> {
             .and_then(|()| move_into(path, &target));
         if let Err(e) = moved {
             if let Err(cleanup) = fs::remove_file(&info_path) {
-                eprintln!("Could not remove {}: {cleanup}", info_path.display());
+                crate::log_error!("Could not remove {}: {cleanup}", info_path.display());
             }
             return Err(e);
         }

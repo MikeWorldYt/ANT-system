@@ -84,7 +84,7 @@ impl Drop for StorageLock {
         let released = self.file.set_modified(SystemTime::now()).and(release(&self.file, &self.path, &self.stamp));
         // A lock file left behind is reported by the next mutation and lifted by Refresh, so a failure is only logged.
         if let Err(e) = released {
-            eprintln!("Could not remove the storage lock {}: {e}", self.path.display());
+            crate::log_error!("Could not remove the storage lock {}: {e}", self.path.display());
         }
     }
 }

@@ -182,7 +182,7 @@ pub fn create_template(root: &Path, identifier: Option<&str>, name: &str, descri
     if let Some((_, abs)) = &source {
         if let Err(e) = pin_links(root, abs).and_then(|_from| copy_into(abs, &dir)) {
             if let Err(cleanup) = fs::remove_dir_all(&dir) {
-                eprintln!("Could not remove the partial template {}: {cleanup}", dir.display());
+                crate::log_error!("Could not remove the partial template {}: {cleanup}", dir.display());
             }
             return Err(e);
         }

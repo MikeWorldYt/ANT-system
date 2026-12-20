@@ -88,7 +88,7 @@ fn remembered() -> Option<PathBuf> {
     match local_data_dir() {
         Ok(dir) => pointer::remembered(&dir),
         Err(e) => {
-            eprintln!("MCP: no remembered storage: {e}");
+            crate::log_error!("MCP: no remembered storage: {e}");
             None
         }
     }
@@ -102,16 +102,16 @@ pub fn run_headless(arg: Option<OsString>) -> i32 {
             eprintln!("MCP: serving {}", root.display());
             // A path given to the server never went through the app's open flow, so it joins the list here.
             if let Err(e) = local_data_dir().map_err(|e| e.to_string()).and_then(|d| known::touch(&known::file(&d), &root).map_err(|e| e.to_string())) {
-                eprintln!("MCP: could not add the storage to the list: {e}");
+                crate::log_error!("MCP: could not add the storage to the list: {e}");
             }
         }
-        Ok(Err(e)) => eprintln!("MCP: {e}"),
-        Err(message) => eprintln!("MCP: {message}"),
+        Ok(Err(e)) => crate::log_error!("MCP: {e}"),
+        Err(message) => crate::log_error!("MCP: {message}"),
     }
     match protocol::serve(&server, std::io::stdin().lock(), std::io::stdout().lock()) {
         Ok(()) => 0,
         Err(e) => {
-            eprintln!("MCP: stopped: {e}");
+            crate::log_error!("MCP: stopped: {e}");
             1
         }
     }

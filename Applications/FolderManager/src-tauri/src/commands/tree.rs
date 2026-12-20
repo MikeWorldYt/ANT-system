@@ -160,7 +160,7 @@ pub async fn folder_sizes(app: AppHandle, targets: Vec<Vec<String>>) -> R<()> {
             .collect();
         crate::services::folder_size::run(&jobs, ticket, |rel_parts, size| {
             if let Err(e) = app.emit("fm://folder-size", FolderSize { rel_parts: rel_parts.clone(), size }) {
-                eprintln!("Could not report a folder size: {e}");
+                crate::log_error!("Could not report a folder size: {e}");
             }
         });
     })

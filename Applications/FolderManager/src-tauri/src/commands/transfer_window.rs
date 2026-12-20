@@ -51,7 +51,7 @@ pub(super) fn open_window(app: &AppHandle) {
         .visible(false)
         .build();
     if let Err(e) = built {
-        eprintln!("Could not open the transfer window: {e}");
+        crate::log_error!("Could not open the transfer window: {e}");
     }
     if rx.recv_timeout(READY_WAIT).is_err() {
         app.unlisten(id);
@@ -61,7 +61,7 @@ pub(super) fn open_window(app: &AppHandle) {
 fn close_window(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(LABEL) {
         if let Err(e) = w.destroy() {
-            eprintln!("Could not close the transfer window: {e}");
+            crate::log_error!("Could not close the transfer window: {e}");
         }
     }
 }

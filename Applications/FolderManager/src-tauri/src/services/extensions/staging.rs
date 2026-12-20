@@ -63,9 +63,7 @@ pub fn clear_old(root: &Path) -> R<()> {
 pub fn discard(dir: &Path) {
     if let Err(e) = fs::remove_dir_all(dir) {
         if e.kind() != std::io::ErrorKind::NotFound {
-            if let Err(log) = crate::services::debug_log::line("error", &io_err("delete folder", dir, &e).to_string()) {
-                eprintln!("{log}");
-            }
+            crate::log_error!("{}", io_err("delete folder", dir, &e));
         }
     }
 }

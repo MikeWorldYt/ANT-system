@@ -21,7 +21,7 @@ pub fn bind() -> std::io::Result<(TcpListener, u16)> {
 pub fn serve(listener: TcpListener, token: String, open: impl Fn() -> Option<PathBuf>, run: impl Fn(UiCall) -> Reply) {
     for stream in listener.incoming() {
         if let Err(e) = stream.and_then(|s| handle(&s, &token, &open, &run)) {
-            eprintln!("UI bridge: {e}");
+            crate::log_error!("UI bridge: {e}");
         }
     }
 }

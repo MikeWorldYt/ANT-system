@@ -44,7 +44,7 @@ pub fn record(root: &Path, levels: &[Vec<String>], rescan: bool) -> R<()> {
     let _lock = StorageLock::acquire(root)?;
     // The log holds only signals, so an unreadable one starts over; the window reads the restart as a rescan.
     let mut entries = read(root).unwrap_or_else(|e| {
-        eprintln!("Change log started over: {e}");
+        crate::log_error!("Change log started over: {e}");
         Vec::new()
     });
     entries.push(Entry { seq: newest(&entries) + 1, writer: std::process::id(), levels: levels.to_vec(), rescan });

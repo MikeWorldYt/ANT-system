@@ -57,7 +57,7 @@ pub fn run_headless(start: Option<OsString>) -> i32 {
         Ok((_, Role::Joined)) => return 0,
         Ok((dir, Role::Host(host))) => (dir, host),
         Err(e) => {
-            eprintln!("Watch not started: {e}");
+            crate::log_error!("Watch not started: {e}");
             return 1;
         }
     };

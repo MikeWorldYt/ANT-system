@@ -98,7 +98,7 @@ fn center_final_rect(app: &AppHandle, window: &tauri::WebviewWindow, zoom: f64) 
     let x = area.position.x + (area.size.width as i32 - outer.width as i32) / 2;
     let y = area.position.y + (area.size.height as i32 - full) / 2;
     if let Err(e) = window.set_position(tauri::PhysicalPosition::new(x, y)) {
-        eprintln!("Could not center the properties window: {e}");
+        crate::log_error!("Could not center the properties window: {e}");
     }
 }
 
@@ -120,7 +120,7 @@ fn grow_if_stuck(window: tauri::WebviewWindow, zoom: f64) {
             return;
         }
         if let Err(e) = set_height(&window, FULL_HEIGHT, zoom) {
-            eprintln!("Could not grow the properties window: {e}");
+            crate::log_error!("Could not grow the properties window: {e}");
         }
     });
 }
@@ -170,7 +170,7 @@ pub async fn item_totals(app: AppHandle, window: tauri::WebviewWindow, rel_parts
             if last.elapsed() >= TICK {
                 last = Instant::now();
                 if let Err(e) = app.emit_to(&label, EVENT, partial) {
-                    eprintln!("Could not report the properties totals: {e}");
+                    crate::log_error!("Could not report the properties totals: {e}");
                 }
             }
             true

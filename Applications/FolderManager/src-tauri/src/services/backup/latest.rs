@@ -38,7 +38,7 @@ pub fn restore_latest(root: &Path, stamp: &str) -> R<()> {
         match try_restore(root, dir, &entry.name, stamp)? {
             Ok(()) => return Ok(()),
             Err(e) => {
-                eprintln!("Skipping backup {}: {e}", entry.name);
+                crate::log_error!("Skipping backup {}: {e}", entry.name);
                 damaged = Some(e);
             }
         }

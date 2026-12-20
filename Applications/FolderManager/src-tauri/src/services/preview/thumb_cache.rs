@@ -39,7 +39,7 @@ fn remove(path: &Path, what: &str) -> bool {
         Ok(()) => true,
         Err(e) if e.kind() == ErrorKind::NotFound => true,
         Err(e) => {
-            eprintln!("Could not {what} {}: {e}", path.display());
+            crate::log_error!("Could not {what} {}: {e}", path.display());
             false
         }
     }
@@ -87,7 +87,7 @@ pub fn cached(dir: &Path, path: &Path, pixels: u32, draw: impl FnOnce() -> Optio
                 drop_stale(dir, &key, &stamp);
             }
         }
-        Err(e) => eprintln!("Could not cache the thumbnail of {}: {e}", path.display()),
+        Err(e) => crate::log_error!("Could not cache the thumbnail of {}: {e}", path.display()),
     }
     Some(png)
 }

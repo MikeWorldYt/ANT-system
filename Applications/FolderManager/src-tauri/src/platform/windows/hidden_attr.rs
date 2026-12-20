@@ -8,8 +8,8 @@ pub(crate) fn hide(dir: &Path) {
     let hidden = system_command("attrib.exe").arg("+h").arg(dir).status();
     match hidden {
         Ok(status) if status.success() => {}
-        Ok(status) => eprintln!("Could not hide {}: attrib exited with {status}", dir.display()),
-        Err(e) => eprintln!("Could not hide {}: {e}", dir.display()),
+        Ok(status) => crate::log_error!("Could not hide {}: attrib exited with {status}", dir.display()),
+        Err(e) => crate::log_error!("Could not hide {}: {e}", dir.display()),
     }
 }
 

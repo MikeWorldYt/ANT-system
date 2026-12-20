@@ -40,7 +40,7 @@ pub fn read(file: &Path) -> Option<Endpoint> {
 pub fn remove(file: &Path, token: &str) {
     if read(file).is_some_and(|e| e.token == token) {
         if let Err(e) = fs::remove_file(file) {
-            eprintln!("Could not remove the UI bridge file {}: {e}", file.display());
+            crate::log_error!("Could not remove the UI bridge file {}: {e}", file.display());
         }
     }
 }

@@ -20,7 +20,7 @@ pub fn window_title(name: &str) -> String {
 fn retire_tasks(old: &Path) {
     let backup = schedule::apply(false, DEFAULT_FREQUENCY, old);
     if let Err(e) = backup.and(sync::apply(false, old)) {
-        eprintln!("Could not remove the scheduled tasks of {}: {e}", old.display());
+        crate::log_error!("Could not remove the scheduled tasks of {}: {e}", old.display());
     }
 }
 
@@ -59,10 +59,10 @@ const WINDOW_TITLE: &str = "fm://window-title";
 fn adopt(window: &WebviewWindow, root: &Path) -> String {
     let title = window_title(&rename::folder_name(root));
     if let Err(e) = window.set_title(&title) {
-        eprintln!("Could not update the window title: {e}");
+        crate::log_error!("Could not update the window title: {e}");
     }
     if let Err(e) = window.emit_to(window.label(), WINDOW_TITLE, &title) {
-        eprintln!("Could not send {WINDOW_TITLE}: {e}");
+        crate::log_error!("Could not send {WINDOW_TITLE}: {e}");
     }
     pointer::remember(window.app_handle(), root);
     root.to_string_lossy().into_owned()
@@ -180,11 +180,11 @@ fn sample_template(app: &AppHandle) -> Option<PathBuf> {
     match app.path().resolve("template-storage", tauri::path::BaseDirectory::Resource) {
         Ok(dir) if dir.is_dir() => Some(dir),
         Ok(dir) => {
-            eprintln!("The sample Storage is not bundled at {}; the new Storage starts empty.", dir.display());
+            crate::log_error!("The sample Storage is not bundled at {}; the new Storage starts empty.", dir.display());
             None
         }
         Err(e) => {
-            eprintln!("Could not locate the sample Storage: {e}");
+            crate::log_error!("Could not locate the sample Storage: {e}");
             None
         }
     }
