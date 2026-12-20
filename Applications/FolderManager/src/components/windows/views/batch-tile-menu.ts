@@ -71,8 +71,8 @@ export function renameTile(tile: HTMLElement, parts: string[]): void {
 }
 
 async function remove(all: string[][]): Promise<void> {
-  const what = all.length === 1 ? `"${all[0]?.at(-1) ?? ""}" goes` : `${plural(all.length, "file")} go`;
-  if (state.settings.confirmDelete && !(await warningConfirmDialog("Delete", [`${what} to the Recycle Bin`], "Delete", "danger"))) return;
+  const what = all.length === 1 ? `"${all[0]?.at(-1) ?? ""}" is` : `${plural(all.length, "file")} are`;
+  if (state.settings.confirmDelete && !(await warningConfirmDialog("Delete", [`${what} deleted`], "Delete", "danger"))) return;
   const downloads = all.filter(inDownloads);
   if (downloads.length > 0) await api.deleteDownloads(downloads);
   for (const parts of all.filter((p) => !inDownloads(p))) await api.deleteFile(parts);

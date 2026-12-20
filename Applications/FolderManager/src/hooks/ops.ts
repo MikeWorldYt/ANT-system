@@ -739,7 +739,7 @@ export const resolveInvalid = (relParts: string[], resolution: Resolution) =>
 
 function deleteFolderLine(name: string, { files, dirs }: { files: number; dirs: number }): string {
   const inside = [files > 0 ? plural(files, "file") : "", dirs > 0 ? plural(dirs, "folder") : ""].filter(Boolean).join(" and ");
-  return inside ? `"${name}" goes to the Recycle Bin with the ${inside} inside` : `"${name}" goes to the Recycle Bin`;
+  return inside ? `"${name}" is deleted with the ${inside} inside` : `"${name}" is deleted`;
 }
 
 // The invalid folder may not be in the loaded tree, so the backend inspects it and the dialog asks like a tree delete does.
@@ -790,7 +790,7 @@ function selectionAfterMoving(moving: string[][]): void {
 
 // Files have no contents to count, so they only need the confirmation and the sibling choice.
 async function removeFile(node: TreeNode): Promise<void> {
-  if (state.settings.confirmDelete && !(await warningConfirmDialog("Delete file", [`"${node.name}" goes to the Recycle Bin`, UNDO_HINT], "Delete", "danger"))) return;
+  if (state.settings.confirmDelete && !(await warningConfirmDialog("Delete file", [`"${node.name}" is deleted`, UNDO_HINT], "Delete", "danger"))) return;
   beginOperationStatus(`Deleting "${node.name}"…`);
   const sibling = nearestSibling(node);
   await applyMutation(await tracked([node.relParts], () => api.deleteFile(node.relParts)), sibling ?? node.relParts.slice(0, -1));
@@ -843,7 +843,7 @@ export const removeMany = (nodes: TreeNode[]) =>
   run(async () => {
     const keep = new Set(outermost(nodes.map((n) => n.relParts)));
     const picked = nodes.filter((n) => keep.has(n.relParts));
-    if (state.settings.confirmDelete && !(await warningConfirmDialog("Delete items", [`${picked.length} items go to the Recycle Bin. Folders go with their contents.`, UNDO_HINT], "Delete", "danger"))) return;
+    if (state.settings.confirmDelete && !(await warningConfirmDialog("Delete items", [`${picked.length} items are deleted. Folders go with their contents.`, UNDO_HINT], "Delete", "danger"))) return;
     beginOperationStatus(`Deleting ${picked.length} items…`);
     const failures: string[] = [];
     await tracked(picked.map((n) => n.relParts), async () => {

@@ -3,7 +3,7 @@ import { plural } from "../../../services/plural";
 import type { TransferProgress } from "../../../services/ipc/types";
 
 // Said once the job ends, so it reads as finished rather than stuck at 100%.
-const DONE: Record<string, string> = { Copying: "Copied successfully", Moving: "Moved successfully", Deleting: "Sent to the Recycle Bin" };
+const DONE: Record<string, string> = { Copying: "Copied successfully", Moving: "Moved successfully", Deleting: "Deleted successfully" };
 const FAILED: Record<string, string> = { Copying: "not copied", Moving: "not moved" };
 const UNITS = ["B", "KB", "MB", "GB", "TB"];
 
