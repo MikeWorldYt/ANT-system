@@ -3,7 +3,13 @@
 use std::path::{Path, PathBuf};
 
 #[cfg(windows)]
-pub(crate) use crate::platform::windows::recycle::{send_many_to_recycle_bin, send_to_recycle_bin};
+pub(crate) use crate::platform::windows::recycle::{has_recycle_bin, send_many_to_recycle_bin, send_to_recycle_bin};
+
+// The desktop trash takes items from any mounted volume.
+#[cfg(not(windows))]
+pub(crate) fn has_recycle_bin(_path: &Path) -> bool {
+    true
+}
 
 #[cfg(not(windows))]
 pub(crate) fn send_to_recycle_bin(path: &Path) -> Result<(), String> {

@@ -179,7 +179,7 @@ fn write_logon(task: &Task, root: &Path) -> R<()> {
     let args = ["/Create".to_string(), "/F".into(), "/TN".into(), task_name(task, root), "/XML".into(), file.display().to_string()];
     let out = schtasks(&args);
     if let Err(e) = std::fs::remove_file(&file) {
-        eprintln!("Could not remove the task file: {e}");
+        crate::log_error!("Could not remove the task file: {e}");
     }
     task_result(task, &out?)
 }

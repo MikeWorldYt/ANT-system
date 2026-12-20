@@ -73,7 +73,7 @@ pub fn run() {
                 loop {
                     if let Ok(root) = held.state::<Storage>().root() {
                         for failure in services::held_trash::flush(&root, older_than, platform::recycle::send_many_to_recycle_bin) {
-                            eprintln!("Could not send a held deletion to the Recycle Bin: {failure}");
+                            crate::log_error!("Could not send a held deletion to the Recycle Bin: {failure}");
                         }
                     }
                     older_than = Some(services::held_trash::HOLD);
@@ -87,7 +87,7 @@ pub fn run() {
                 move |event| {
                     use tauri::Emitter;
                     if let Err(e) = emitter.emit(STORAGE_CHANGED, event) {
-                        eprintln!("Could not send {STORAGE_CHANGED}: {e}");
+                        crate::log_error!("Could not send {STORAGE_CHANGED}: {e}");
                     }
                 },
             ));
@@ -99,17 +99,17 @@ pub fn run() {
                     services::watch::watch_system_folder(dir, move || {
                         use tauri::Emitter;
                         if let Err(e) = emitter.emit("fm://downloads-changed", marker) {
-                            eprintln!("Could not send fm://downloads-changed: {e}");
+                            crate::log_error!("Could not send fm://downloads-changed: {e}");
                         }
                     });
                 }
-                Err(e) => eprintln!("No {marker} folder to watch: {e}"),
+                Err(e) => crate::log_error!("No {marker} folder to watch: {e}"),
             }
             match app::ui_bridge::UiBridge::start(app.handle()) {
                 Ok(bridge) => {
                     app.manage(bridge);
                 }
-                Err(e) => eprintln!("UI bridge unavailable, so ui_* tools will report the app as closed: {e}"),
+                Err(e) => crate::log_error!("UI bridge unavailable, so ui_* tools will report the app as closed: {e}"),
             }
             if let Some(window) = app.get_webview_window("main") {
                 window_state::restore(&window);
@@ -208,6 +208,8 @@ pub fn run() {
             commands::begin_delete,
             commands::pdf_page,
             commands::undo_delete,
+            commands::count_held_deletions,
+            commands::erase_held_deletions,
             commands::end_delete,
             commands::create_file_shortcut_in,
             commands::answer_copy,
@@ -301,7 +303,7 @@ pub fn run() {
                 // Closing the app ends the undo window: everything held goes to the Recycle Bin now.
                 if let Ok(root) = app.state::<Storage>().root() {
                     for failure in services::held_trash::flush(&root, None, platform::recycle::send_many_to_recycle_bin) {
-                        eprintln!("Could not send a held deletion to the Recycle Bin: {failure}");
+                        crate::log_error!("Could not send a held deletion to the Recycle Bin: {failure}");
                     }
                 }
             }

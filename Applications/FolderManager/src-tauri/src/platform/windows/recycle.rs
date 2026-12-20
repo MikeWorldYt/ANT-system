@@ -93,6 +93,13 @@ fn delete_items(paths: &[PathBuf]) -> Result<(), String> {
     Ok(())
 }
 
+pub(crate) fn has_recycle_bin(path: &Path) -> bool {
+    let Ok(path) = shell_path(path) else { return false };
+    let root: Vec<u16> = drive_root(&path).as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: root is a null-terminated UTF-16 string that outlives the call.
+    unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_FIXED }
+}
+
 // One shell call for every path that passes the checks; an item still there afterwards is the one that did not go.
 pub(crate) fn send_many_to_recycle_bin(paths: &[PathBuf]) -> Vec<Result<(), String>> {
     let checked: Vec<Result<PathBuf, String>> = paths.iter().map(|p| recyclable(p)).collect();

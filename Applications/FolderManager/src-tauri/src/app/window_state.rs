@@ -37,11 +37,11 @@ pub fn restore(window: &WebviewWindow) {
     let Ok(path) = file(window) else { return };
     let Some(state) = std::fs::read_to_string(path).ok().and_then(|text| parse(&text)) else { return };
     if let Err(e) = window.set_size(LogicalSize::new(state.width, state.height)) {
-        eprintln!("Could not restore the window size: {e}");
+        crate::log_error!("Could not restore the window size: {e}");
     }
     if state.maximized {
         if let Err(e) = window.maximize() {
-            eprintln!("Could not restore the maximized window: {e}");
+            crate::log_error!("Could not restore the maximized window: {e}");
         }
     }
 }
@@ -68,7 +68,7 @@ pub fn save(window: &WebviewWindow) {
         crate::infra::fs_safe::write_atomic_io(&path, render(&State { width, height, maximized }).as_bytes()).map_err(|e| e.to_string())
     })();
     if let Err(e) = result {
-        eprintln!("Could not save the window size: {e}");
+        crate::log_error!("Could not save the window size: {e}");
     }
 }
 

@@ -8,7 +8,9 @@ import { importantMark } from "../../molecules/name-cell";
 import { emptyState } from "../../molecules/empty-state";
 import { displayNodeName, statusLabel } from "../../../services/store/node-info";
 import { BOARD_COLUMNS, boardLists, type BoardLists } from "../../../services/store/board";
-import { virtualNodes } from "../../../services/store/virtual";
+import { filterChips, renderBoardFilter } from "../../organisms/bars/board-filter-bar";
+import { resetBoardFilters } from "../../../services/store/board-filter";
+import { boardCategories, virtualNodes } from "../../../services/store/virtual";
 import { isSelected, keyOf, select, state } from "../../../services/store/state";
 import { goToReal } from "../../../hooks/virtual-nav";
 import { moveCard } from "../../../hooks/board";
@@ -19,11 +21,13 @@ import { boardCardMenu } from "../../organisms/menus/board-card-menu";
 import { isMenuKey, openMenuWith } from "../../organisms/menus/context-menu";
 import type { BoardColumn, TreeNode } from "../../../services/ipc/types";
 
+const EMPTY_BOARD = "No worknodes yet. Create one from a node's context menu.";
+
 export function createBoardView(host: HTMLElement, editDetails: () => void): { element: HTMLElement; render(): void } {
   const columns = el("div", { class: "board-columns" });
-  const none = emptyState("board-none", "No worknodes yet. Create one from a node's context menu.");
+  const none = emptyState("board-none", EMPTY_BOARD);
   none.hidden = true;
-  const element = el("section", { class: "board", "aria-label": "Board" }, none, columns);
+  const element = el("section", { class: "board", "aria-label": "Board" }, filterChips, none, columns);
   element.hidden = true;
   let lists: BoardLists = boardLists([]);
   // Finished work piles up, so Done starts folded out of the way.
@@ -156,9 +160,13 @@ export function createBoardView(host: HTMLElement, editDetails: () => void): { e
     const opening = open && !shown;
     shown = open;
     if (!open) return;
+    if (opening) resetBoardFilters();
+    renderBoardFilter();
     const focused = document.activeElement instanceof HTMLElement ? document.activeElement.closest<HTMLElement>(".board-card")?.dataset.card : undefined;
     lists = boardLists(virtualNodes());
     none.hidden = Object.values(lists).some((list) => list.length > 0);
+    const message = none.querySelector("p");
+    if (message) message.textContent = boardCategories().length > 0 ? "No worknode matches the filters." : EMPTY_BOARD;
     columns.replaceChildren(...BOARD_COLUMNS.map(([id, label]) => buildColumn(id, label)));
     const again = focused ? columns.querySelector<HTMLElement>(`[data-card="${CSS.escape(focused)}"]`) : null;
     // The board replaces the views, so the keyboard lands on it.

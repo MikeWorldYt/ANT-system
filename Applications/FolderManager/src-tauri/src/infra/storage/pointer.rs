@@ -57,10 +57,10 @@ pub fn app_file(app: &AppHandle) -> Result<PathBuf, String> {
 // A pointer that cannot be saved only costs the next launch its memory, so the caller's flow goes on.
 pub fn remember(app: &AppHandle, root: &Path) {
     if let Err(e) = app_file(app).and_then(|f| write(&f, root).map_err(|e| e.to_string())) {
-        eprintln!("Could not remember the Storage path: {e}");
+        crate::log_error!("Could not remember the Storage path: {e}");
     }
     if let Err(e) = super::known::app_file(app).and_then(|f| super::known::touch(&f, root).map_err(|e| e.to_string())) {
-        eprintln!("Could not add the Storage to the list: {e}");
+        crate::log_error!("Could not add the Storage to the list: {e}");
     }
 }
 

@@ -108,7 +108,7 @@ impl Watchers {
         // In tests the process-wide debug log would catch the lines of every other test.
         if cfg!(not(test)) {
             if let Err(e) = debug_log::start(&local_stamp(), &root, &sysinfo::collect()) {
-                eprintln!("Debug log not started: {e}");
+                crate::log_error!("Debug log not started: {e}");
             }
         }
         log("info", &format!("Watch: started on {}", root.display()));
@@ -136,8 +136,7 @@ impl Watchers {
                 Ok(Err(e)) => e.to_string(),
                 Err(_) => "the watcher thread panicked".to_string(),
             };
-            log("error", &format!("Watch: stopped on {}: {failure}", root.display()));
-            eprintln!("Watch failed on {}: {failure}", root.display());
+            crate::log_error!("Watch: stopped on {}: {failure}", root.display());
             self.failed = true;
         }
         changed

@@ -42,7 +42,7 @@ impl UiBridge {
     pub fn answer(&self, id: u64, reply: Reply) {
         let Some(waiter) = self.pending.lock().unwrap_or_else(PoisonError::into_inner).remove(&id) else { return };
         if waiter.send(reply).is_err() {
-            eprintln!("UI bridge: answer {id} came after its request timed out");
+            crate::log_error!("UI bridge: answer {id} came after its request timed out");
         }
     }
 
@@ -103,7 +103,7 @@ fn draw_attention(app: &AppHandle) {
         Ok(())
     })();
     if let Err(e) = result {
-        eprintln!("Could not draw attention to the agent's confirmation: {e}");
+        crate::log_error!("Could not draw attention to the agent's confirmation: {e}");
     }
 }
 

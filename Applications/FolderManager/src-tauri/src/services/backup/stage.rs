@@ -140,7 +140,7 @@ struct Swap {
 
 fn remove_tmp(tmp: &Path) {
     match fs::remove_file(tmp) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => eprintln!("Could not remove {}: {e}", tmp.display()),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => crate::log_error!("Could not remove {}: {e}", tmp.display()),
         _ => {}
     }
 }
@@ -244,7 +244,7 @@ pub(super) fn apply_tagged(root: &Path, stage: &Path, tag: &str) -> R<()> {
     let result = prepare(root, stage, tag, &mut made, &mut swaps).and_then(|()| commit(root, &swaps, tag));
     swaps.iter().for_each(|s| remove_tmp(&s.tmp));
     if result.is_err() {
-        made.rollback().iter().for_each(|e| eprintln!("Could not undo a restore folder: {e}"));
+        made.rollback().iter().for_each(|e| crate::log_error!("Could not undo a restore folder: {e}"));
     } else {
         made.commit();
     }

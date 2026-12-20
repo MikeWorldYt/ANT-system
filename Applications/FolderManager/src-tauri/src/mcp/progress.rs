@@ -57,7 +57,7 @@ impl Window {
         let ticker = thread::spawn(move || {
             while !done.load(Ordering::Relaxed) {
                 if let Err(e) = sender.tick(job, &flag) {
-                    eprintln!("MCP: the transfer window stopped answering: {e}");
+                    crate::log_error!("MCP: the transfer window stopped answering: {e}");
                     // A pause nobody can lift any more must not hold the work.
                     transfer::set_paused(job, false);
                     return;
@@ -73,13 +73,13 @@ impl Window {
         self.stop.store(true, Ordering::Relaxed);
         self.ticker.thread().unpark();
         if self.ticker.join().is_err() {
-            eprintln!("MCP: the transfer window thread failed");
+            crate::log_error!("MCP: the transfer window thread failed");
         }
         if let Err(e) = self.link.tick(self.job, &self.cancelled) {
-            eprintln!("MCP: the transfer window missed the last numbers: {e}");
+            crate::log_error!("MCP: the transfer window missed the last numbers: {e}");
         }
         if let Err(e) = self.link.send(UiCall::TransferEnd { id: self.link.shown }) {
-            eprintln!("MCP: the transfer window was not told the end: {e}");
+            crate::log_error!("MCP: the transfer window was not told the end: {e}");
         }
         self.cancelled.load(Ordering::Relaxed)
     }
@@ -110,7 +110,7 @@ impl Server {
             Ok(id) => id,
             Err(e) => {
                 if e != client::NOT_RUNNING {
-                    eprintln!("MCP: no transfer window: {e}");
+                    crate::log_error!("MCP: no transfer window: {e}");
                 }
                 return run();
             }

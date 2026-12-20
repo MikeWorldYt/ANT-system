@@ -54,11 +54,11 @@ pub fn stdout_of(mut command: Command, limit: Duration) -> Option<Vec<u8>> {
             Ok(None) if Instant::now() < deadline => std::thread::sleep(POLL),
             waited => {
                 if let Err(e) = waited {
-                    eprintln!("Could not wait for a thumbnail helper: {e}");
+                    crate::log_error!("Could not wait for a thumbnail helper: {e}");
                 }
-                eprintln!("A thumbnail helper was stopped after {limit:?}");
+                crate::log_error!("A thumbnail helper was stopped after {limit:?}");
                 if let Err(e) = child.kill().and_then(|()| child.wait().map(|_| ())) {
-                    eprintln!("Could not stop a thumbnail helper: {e}");
+                    crate::log_error!("Could not stop a thumbnail helper: {e}");
                 }
                 break None;
             }

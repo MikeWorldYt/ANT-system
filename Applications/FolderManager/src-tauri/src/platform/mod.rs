@@ -2,6 +2,7 @@
 pub mod clipboard;
 pub mod drag_out;
 pub mod hidden;
+pub(crate) mod process;
 #[cfg(any(test, all(unix, not(target_os = "macos"))))]
 mod hidden_list;
 pub mod random;

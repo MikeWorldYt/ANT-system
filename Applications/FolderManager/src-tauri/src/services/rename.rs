@@ -16,7 +16,7 @@ pub fn rename_flow(storage: &Storage, stamp: &str, target: impl FnOnce(&Path) ->
     storage.set_root(new_root.clone());
     // The folder already has its new name, so a missing log must not report the rename as failed.
     if let Err(e) = rename::write_log(&new_root, stamp, &rename::folder_name(&root), &new_name) {
-        eprintln!("Could not write the Storage rename log: {e}");
+        crate::log_error!("Could not write the Storage rename log: {e}");
     }
     Ok(new_root)
 }

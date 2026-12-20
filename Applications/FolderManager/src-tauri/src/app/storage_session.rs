@@ -7,7 +7,6 @@ use serde::Serialize;
 use crate::domain::config::{DEPTH_CEILING, MAX_DEPTH};
 use crate::domain::error::{FmError, R};
 use crate::infra::storage::db::{tree_cache, Store};
-use crate::services::debug_log;
 use crate::services::index::{file_index, search_index};
 use crate::services::tree::depth;
 use crate::services::tree::tree_node::TreeNode;
@@ -50,9 +49,7 @@ impl Storage {
     // Nothing waits on the answer here, so a failed write goes to the debug log; the next manual refresh rebuilds the index.
     pub(crate) fn settle_index_or_log(&self) {
         if let Err(e) = self.settle_index() {
-            if let Err(log) = debug_log::line("error", &format!("Could not write the search index: {e}")) {
-                eprintln!("{log}");
-            }
+            crate::log_error!("Could not write the search index: {e}");
         }
     }
 

@@ -9,7 +9,7 @@ use crate::domain::error::R;
 use crate::platform::shortcuts::create_shortcuts;
 use crate::services::index::review_index;
 use crate::services::mutations::{self, Mutation, OutcomeDefaults, SupportRow};
-use crate::services::{downloads, edit, held_trash};
+use crate::services::{downloads, edit};
 
 #[derive(Serialize, Clone)]
 struct Changed<'a> {
@@ -23,7 +23,7 @@ struct Changed<'a> {
 fn announce(app: &AppHandle, node: &[String]) {
     let event = Changed { paths: 1, folders: [node], rescan: false, dictionary: false };
     if let Err(e) = app.emit(crate::STORAGE_CHANGED, event) {
-        eprintln!("Could not send {}: {e}", crate::STORAGE_CHANGED);
+        crate::log_error!("Could not send {}: {e}", crate::STORAGE_CHANGED);
     }
 }
 
@@ -61,7 +61,9 @@ pub async fn remove_support_node(app: AppHandle, rel_parts: Vec<String>, name: S
         let emit = review_emitter(&handle);
         let storage = handle.state::<Storage>();
         locked(&storage, |root| {
-            edit::remove_support(root, &rel_parts, &name, &emit, create_shortcuts, review_index::rebuild, |p| super::transfer::recycle_tracked(p, |p| held_trash::hold(root, p)))
+            let held = std::cell::Cell::new(false);
+            let done = edit::remove_support(root, &rel_parts, &name, &emit, create_shortcuts, review_index::rebuild, |p| super::transfer::recycle_tracked(p, |p| super::edit::hold_noted(root, p, &held)))?;
+            Ok(super::edit::warn_unrecycled(root, held.get(), done))
         })
     })
     .await??;

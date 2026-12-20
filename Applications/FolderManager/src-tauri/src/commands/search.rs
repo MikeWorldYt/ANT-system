@@ -40,7 +40,7 @@ pub async fn search_disk(app: AppHandle, request: u32, query: String, on_hit: Ch
         disk_search::search_disk_each(&root, &parse_query(&query), || ticket.cancelled(), |parts| {
             // A closed window stops listening; the walk simply finishes unheard.
             if let Err(e) = on_hit.send(parts.to_vec()) {
-                eprintln!("Could not send a disk search hit: {e}");
+                crate::log_error!("Could not send a disk search hit: {e}");
             }
         })
     })

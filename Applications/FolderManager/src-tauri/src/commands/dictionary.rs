@@ -51,7 +51,7 @@ pub async fn pin_dictionary_file(app: AppHandle, folder: Vec<String>, entry: Opt
     if super::downloads::below_downloads(&folder).is_some() {
         crate::services::automations::pins::pin(&downloads::dictionary_path(), entry.as_deref(), &file)?;
         if let Err(e) = app.emit("fm://downloads-dictionary", ()) {
-            eprintln!("Could not send fm://downloads-dictionary: {e}");
+            crate::log_error!("Could not send fm://downloads-dictionary: {e}");
         }
         return Ok(());
     }
@@ -64,7 +64,7 @@ pub async fn rename_dictionary_entry(app: AppHandle, folder: Vec<String>, entry:
     let in_downloads = super::downloads::below_downloads(&folder).is_some();
     run_locked(app.clone(), move |root| if in_downloads { rename_entry::rename_in_downloads(root, &downloads::dictionary_path(), &entry, &to) } else { rename_entry::rename_in_storage(root, &folder, &entry, &to) }).await?;
     if let Err(e) = app.emit("fm://downloads-dictionary", ()) {
-        eprintln!("Could not send fm://downloads-dictionary: {e}");
+        crate::log_error!("Could not send fm://downloads-dictionary: {e}");
     }
     Ok(())
 }
@@ -81,7 +81,7 @@ pub async fn save_dictionary(app: AppHandle, folder: Vec<String>, text: String) 
         downloads::write_text(&text)?;
         // The storage watcher never sees the temp folder, so the open batch is told here to read the dictionary again.
         if let Err(e) = app.emit("fm://downloads-dictionary", ()) {
-            eprintln!("Could not send fm://downloads-dictionary: {e}");
+            crate::log_error!("Could not send fm://downloads-dictionary: {e}");
         }
         return Ok(lint(&text));
     }
@@ -92,7 +92,7 @@ pub async fn save_dictionary(app: AppHandle, folder: Vec<String>, text: String) 
     .await?;
     // The watcher skips `.ant`, so an open batch is told here to plan again with the new entries.
     if let Err(e) = app.emit("fm://downloads-dictionary", ()) {
-        eprintln!("Could not send fm://downloads-dictionary: {e}");
+        crate::log_error!("Could not send fm://downloads-dictionary: {e}");
     }
     Ok(issues)
 }

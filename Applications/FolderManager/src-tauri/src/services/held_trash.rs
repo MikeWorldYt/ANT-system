@@ -10,6 +10,7 @@ use crate::services::ops_log;
 
 pub const HOLD: Duration = Duration::from_secs(2 * 60 * 60);
 const ORIGIN: &str = "origin.txt";
+const LEFTOVER_GRACE: Duration = Duration::from_secs(60);
 
 fn trash(root: &Path) -> PathBuf {
     root.join(TRASH_DIR)
@@ -46,7 +47,7 @@ fn hold_in(root: &Path, path: &Path) -> Result<(), String> {
     drop(pins);
     if let Err(e) = moved {
         if let Err(r) = fs::remove_dir_all(&entry) {
-            eprintln!("Could not remove the empty trash entry {}: {r}", entry.display());
+            crate::log_error!("Could not remove the empty trash entry {}: {r}", entry.display());
         }
         drop_if_empty(root);
         return Err(io_err("move to the trash", path, &e).to_string());
@@ -61,19 +62,19 @@ fn drop_if_empty(root: &Path) {
         Ok(mut it) => {
             if it.next().is_none() {
                 if let Err(e) = fs::remove_dir(&bin) {
-                    eprintln!("Could not remove the empty trash {}: {e}", bin.display());
+                    crate::log_error!("Could not remove the empty trash {}: {e}", bin.display());
                 }
             }
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => eprintln!("Could not inspect the trash {}: {e}", bin.display()),
+        Err(e) => crate::log_error!("Could not inspect the trash {}: {e}", bin.display()),
     }
 }
 
 struct Entry {
     dir: PathBuf,
     item: PathBuf,
-    origin: String,
+    origin: Option<String>,
     held_ms: u128,
 }
 
@@ -83,6 +84,7 @@ fn origin_path(root: &Path, origin: &str) -> R<PathBuf> {
     resolve(root, &parts)
 }
 
+// A folder not named by hold is left alone; one of ours without its item is a leftover and is cleared, and one without origin.txt still goes to the Recycle Bin, only Ctrl+Z cannot place it.
 fn entries(root: &Path) -> Vec<Entry> {
     let mut found: Vec<Entry> = fs::read_dir(trash(root))
         .into_iter()
@@ -91,8 +93,21 @@ fn entries(root: &Path) -> Vec<Entry> {
         .filter_map(|e| {
             let dir = e.path();
             let held_ms = e.file_name().to_string_lossy().split('-').next()?.parse().ok()?;
-            let origin = fs::read_to_string(dir.join(ORIGIN)).ok()?.trim().to_string();
-            let item = fs::read_dir(&dir).ok()?.flatten().map(|f| f.path()).find(|p| p.file_name().is_some_and(|n| n != ORIGIN))?;
+            let origin = fs::read_to_string(dir.join(ORIGIN)).ok().map(|o| o.trim().to_string());
+            let item = match fs::read_dir(&dir) {
+                Ok(it) => it.flatten().map(|f| f.path()).find(|p| p.file_name().is_some_and(|n| n != ORIGIN)),
+                Err(why) => {
+                    crate::log_error!("Could not read the trash entry {}: {why}", dir.display());
+                    return None;
+                }
+            };
+            let Some(item) = item else {
+                // A minute's grace keeps an entry that hold is still filling from being cleared under it.
+                if held_ms <= cutoff(LEFTOVER_GRACE) {
+                    clear_leftover(root, &dir);
+                }
+                return None;
+            };
             Some(Entry { dir, item, origin, held_ms })
         })
         .collect();
@@ -100,14 +115,72 @@ fn entries(root: &Path) -> Vec<Entry> {
     found
 }
 
+fn clear_leftover(root: &Path, dir: &Path) {
+    crate::log_error!("Removing the trash entry {} that holds no item", dir.display());
+    let gone = pin_above(root, dir).map_err(|e| e.to_string()).and_then(|_pin| fs::remove_dir_all(dir).map_err(|e| e.to_string()));
+    if let Err(e) = gone {
+        crate::log_error!("Could not remove the trash entry {}: {e}", dir.display());
+    }
+}
+
+fn restorable(root: &Path) -> Vec<Entry> {
+    entries(root).into_iter().filter(|e| e.origin.is_some()).collect()
+}
+
 pub fn pending(root: &Path) -> usize {
-    entries(root).len()
+    restorable(root).len()
+}
+
+fn cutoff(older_than: Duration) -> u128 {
+    now_ms().saturating_sub(older_than.as_millis())
+}
+
+// Held past `older_than`: on a drive without a Recycle Bin these stay until the user erases them.
+pub fn overdue(root: &Path, older_than: Duration) -> usize {
+    let limit = cutoff(older_than);
+    entries(root).iter().filter(|e| e.held_ms <= limit).count()
+}
+
+// A held link goes as the link itself, never what it points to; Windows removes a directory link with remove_dir.
+fn remove_item(item: &Path) -> std::io::Result<()> {
+    let kind = item.symlink_metadata()?.file_type();
+    if kind.is_symlink() {
+        fs::remove_file(item).or_else(|_| fs::remove_dir(item))
+    } else if kind.is_dir() {
+        fs::remove_dir_all(item)
+    } else {
+        fs::remove_file(item)
+    }
+}
+
+// Erases for good what is held past `older_than`, so a deletion still inside its Ctrl+Z window is never lost.
+pub fn erase(root: &Path, older_than: Duration) -> (usize, Vec<String>) {
+    let limit = cutoff(older_than);
+    let mut erased = 0;
+    let mut failures = Vec::new();
+    for e in entries(root).into_iter().filter(|e| e.held_ms <= limit) {
+        let label = e.origin.as_deref().map_or_else(|| e.item.display().to_string(), |o| o.replace('\\', "/"));
+        // The item is removed while the folders above it are pinned, so a swapped link cannot point the removal outside the storage.
+        let gone = pin_above(root, &e.item).map_err(|why| why.to_string()).and_then(|_pin| remove_item(&e.item).map_err(|why| why.to_string()));
+        ops_log::outcome(root, "erase held deletion", &label, &gone);
+        match gone {
+            Ok(()) => {
+                erased += 1;
+                if let Err(r) = fs::remove_dir_all(&e.dir) {
+                    failures.push(format!("{}: {r}", e.dir.display()));
+                }
+            }
+            Err(why) => failures.push(format!("{}: {why}", e.item.display())),
+        }
+    }
+    drop_if_empty(root);
+    (erased, failures)
 }
 
 // The newest deletion goes back where it was; its parent folder is made again if it went too.
 pub fn undo_last(root: &Path) -> R<Option<PathBuf>> {
-    let Some(last) = entries(root).pop() else { return Ok(None) };
-    let origin = origin_path(root, &last.origin)?;
+    let Some(last) = restorable(root).pop() else { return Ok(None) };
+    let origin = origin_path(root, last.origin.as_deref().unwrap_or_default())?;
     recheck_links(root, &last.dir)?;
     if origin.exists() {
         return Err(FmError::Internal { message: format!("{} already exists, so the deleted item was not put back", origin.display()) });
@@ -122,7 +195,7 @@ pub fn undo_last(root: &Path) -> R<Option<PathBuf>> {
     ops_log::outcome(root, "restore (Ctrl+Z)", &ops_log::rel(root, &origin), &back);
     back.map_err(|e| io_err("put back from the trash", &last.item, &e))?;
     if let Err(e) = fs::remove_dir_all(&last.dir) {
-        eprintln!("Could not remove the trash entry {}: {e}", last.dir.display());
+        crate::log_error!("Could not remove the trash entry {}: {e}", last.dir.display());
     }
     drop_if_empty(root);
     Ok(Some(origin))
@@ -130,7 +203,7 @@ pub fn undo_last(root: &Path) -> R<Option<PathBuf>> {
 
 // Sends held items older than `older_than` (every item when None) to the Recycle Bin; one that will not go stays for the next pass.
 pub fn flush(root: &Path, older_than: Option<Duration>, recycle: impl FnOnce(&[PathBuf]) -> Vec<Result<(), String>>) -> Vec<String> {
-    let limit = older_than.map(|d| now_ms().saturating_sub(d.as_millis()));
+    let limit = older_than.map(cutoff);
     let mut failures = Vec::new();
     let mut pins = Vec::new();
     // A trash folder swapped for a link would hand the Recycle Bin items from outside the storage, so each entry stays held until the shell is done.
@@ -151,8 +224,15 @@ pub fn flush(root: &Path, older_than: Option<Duration>, recycle: impl FnOnce(&[P
     // The whole batch goes in one call, which answers item by item.
     let results = recycle(&due.iter().map(|e| e.item.clone()).collect::<Vec<_>>());
     drop(pins);
-    for (e, sent) in due.into_iter().zip(results) {
-        ops_log::outcome(root, "to Recycle Bin", &e.origin.replace('\\', "/"), &sent);
+    // A short answer must not pass for a full one: an item it skipped stays held and is reported.
+    if results.len() != due.len() {
+        crate::log_error!("The Recycle Bin answered {} of {} held deletions", results.len(), due.len());
+    }
+    let mut answers = results.into_iter();
+    for e in due {
+        let sent = answers.next().unwrap_or_else(|| Err("the Recycle Bin gave no answer for it".to_string()));
+        let label = e.origin.as_deref().map_or_else(|| format!("{} (origin unknown)", e.item.display()), |o| o.replace('\\', "/"));
+        ops_log::outcome(root, "to Recycle Bin", &label, &sent);
         match sent {
             Ok(()) => {
                 if let Err(r) = fs::remove_dir_all(&e.dir) {
@@ -294,6 +374,54 @@ mod tests {
             assert!(!entry.exists());
             fs::remove_dir_all(root.join("100.A")).unwrap();
         }
+    }
+
+    #[test]
+    fn an_entry_without_origin_is_flushed_and_an_empty_one_is_cleared() {
+        let dir = TempDir::new("held-trash-incomplete");
+        let root = dir.path();
+        let orphan = crafted_entry(root, "100.A/payload.txt");
+        fs::remove_file(orphan.join(ORIGIN)).unwrap();
+        let empty = root.join(TRASH_DIR).join("2-0");
+        fs::create_dir_all(&empty).unwrap();
+        assert_eq!(pending(root), 0, "an item with no origin cannot be put back");
+        assert!(!empty.exists(), "an old entry with no item is cleared");
+        assert_eq!(undo_last(root).unwrap(), None);
+        assert!(flush(root, None, |items| items.iter().map(|p| fs::remove_file(p).map_err(|e| e.to_string())).collect()).is_empty());
+        assert!(!root.join(TRASH_DIR).exists());
+    }
+
+    #[test]
+    fn a_short_recycle_answer_keeps_the_unanswered_items() {
+        let dir = TempDir::new("held-trash-short");
+        let root = dir.path();
+        crafted_entry(root, "100.A/payload.txt");
+        let second = root.join(TRASH_DIR).join("3-0");
+        fs::create_dir_all(&second).unwrap();
+        fs::write(second.join(ORIGIN), "100.A/other.txt").unwrap();
+        fs::write(second.join("other.txt"), "x").unwrap();
+        let failures = flush(root, None, |items| vec![fs::remove_file(&items[0]).map_err(|e| e.to_string())]);
+        assert_eq!(failures.len(), 1, "{failures:?}");
+        assert!(second.join("other.txt").is_file());
+        assert_eq!(pending(root), 1);
+    }
+
+    #[test]
+    fn erase_removes_only_deletions_past_the_hold() {
+        let dir = TempDir::new("held-trash-erase");
+        let root = dir.path();
+        fs::create_dir_all(root.join("100.A/01.B")).unwrap();
+        fs::write(root.join("100.A/01.B/x.txt"), "x").unwrap();
+        let old = crafted_entry(root, "100.A/payload.txt");
+        hold(root, &root.join("100.A/01.B")).unwrap();
+        assert_eq!(overdue(root, HOLD), 1);
+        let (erased, failures) = erase(root, HOLD);
+        assert!(erased == 1 && failures.is_empty(), "{erased} {failures:?}");
+        assert!(!old.exists());
+        assert_eq!(pending(root), 1, "a fresh deletion keeps its Ctrl+Z");
+        assert_eq!(undo_last(root).unwrap(), Some(root.join("100.A/01.B")));
+        assert!(root.join("100.A/01.B/x.txt").is_file());
+        assert!(!root.join(TRASH_DIR).exists());
     }
 
     #[test]

@@ -2,6 +2,7 @@
 import { listChildren, listFavorites, listReview, listWorknodes } from "../ipc/api";
 import { listLevel } from "./listing";
 import { currentSearch } from "./advanced-search";
+import { narrowByFilters } from "./board-filter";
 import { arrangeReview } from "./review-list";
 import { sortedForColumns, steady } from "./sort";
 import { boardCategory, findNode, isVirtualShown, keyOf, SEARCH_SORT_KEY, sortOf, state, virtualRoot, type VirtualId } from "./state";
@@ -73,12 +74,20 @@ function arrangeList(id: VirtualId, keys: string[]): TreeNode[] {
 }
 
 // The board narrows to one main category when the breadcrumb picks it.
-function narrowed(nodes: TreeNode[]): TreeNode[] {
+function inCategory(nodes: TreeNode[]): TreeNode[] {
   const category = state.virtual === "board" ? boardCategory() : null;
   return category === null ? nodes : nodes.filter((n) => n.relParts[0] === category);
 }
 
+const narrowed = (nodes: TreeNode[]): TreeNode[] => (state.virtual === "board" ? narrowByFilters(inCategory(nodes)) : nodes);
+
 export const virtualNodes = (): TreeNode[] => (state.virtual === null ? [] : narrowed(arrangeList(state.virtual, state.virtualKeys)));
+
+// The board's cards before the toolbar filters, so each filter lists the values it can still pick.
+export const boardPool = (): TreeNode[] => inCategory(arrangeList("board", state.virtualKeys));
+
+// Every category with a card, so the picked one can still be switched or unpicked.
+export const boardCategories = (): string[] => [...new Set(arrangeList("board", state.virtualKeys).map((n) => n.relParts[0] ?? ""))].sort();
 
 // Entries unfolded in the navigation pane with the folders each lists, null while loading; apart from the entry open in the views.
 const unfolded = new Map<VirtualId, string[] | null>();

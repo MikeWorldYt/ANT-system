@@ -1,9 +1,17 @@
 // Drives the Claude Code CLI, since ~/.claude.json is rewritten by running sessions and must not be edited.
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Command;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use super::{exe_path, internal, server_entry, AiClient, SERVER_NAME};
 use crate::domain::error::R;
+use crate::platform::process::{run_with_timeout, Ran};
+
+// Each CLI call boots Node, so the panel reuses a fresh status instead of asking on every open.
+static STATUS_CACHE: Mutex<Option<(Instant, AiClient)>> = Mutex::new(None);
+const STATUS_TTL: Duration = Duration::from_secs(15);
+const CLI_TIMEOUT: Duration = Duration::from_secs(30);
 
 fn find_cli() -> Option<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
@@ -14,12 +22,12 @@ fn find_cli() -> Option<PathBuf> {
     })
 }
 
-fn run(cli: &Path, args: &[&str]) -> R<Output> {
+fn run(cli: &Path, args: &[&str]) -> R<Ran> {
     let mut cmd = Command::new(cli);
     cmd.args(args);
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut cmd, crate::platform::windows::powershell::CREATE_NO_WINDOW);
-    cmd.output().map_err(|e| internal(format!("Could not run the Claude Code CLI: {e}")))
+    run_with_timeout(&mut cmd, "the Claude Code CLI", None, CLI_TIMEOUT).map_err(internal)
 }
 
 fn run_checked(cli: &Path, args: &[&str]) -> R<()> {
@@ -27,9 +35,7 @@ fn run_checked(cli: &Path, args: &[&str]) -> R<()> {
     if out.status.success() {
         return Ok(());
     }
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    let detail = if stderr.trim().is_empty() { stdout.trim() } else { stderr.trim() };
+    let detail = if out.stderr.is_empty() { out.stdout } else { out.stderr };
     Err(internal(format!("claude {} failed: {detail}", args[..2].join(" "))))
 }
 
@@ -48,13 +54,23 @@ fn client(cli: Option<&Path>, connected: bool) -> AiClient {
     }
 }
 
+fn cache(client: AiClient) -> AiClient {
+    *STATUS_CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), client.clone()));
+    client
+}
+
 pub(super) fn status() -> R<AiClient> {
+    if let Some((at, client)) = STATUS_CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        if at.elapsed() < STATUS_TTL {
+            return Ok(client.clone());
+        }
+    }
     let cli = find_cli();
     let connected = match &cli {
         Some(cli) => is_connected(cli)?,
         None => false,
     };
-    Ok(client(cli.as_deref(), connected))
+    Ok(cache(client(cli.as_deref(), connected)))
 }
 
 pub(super) fn required_cli() -> R<PathBuf> {
@@ -67,18 +83,20 @@ fn remove(cli: &Path) -> R<()> {
 
 pub(super) fn connect() -> R<AiClient> {
     let cli = required_cli()?;
+    *STATUS_CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None;
     if is_connected(&cli)? {
         remove(&cli)?;
     }
     let json = server_entry(&exe_path()?).to_string();
     run_checked(&cli, &["mcp", "add-json", SERVER_NAME, &json, "-s", "user"])?;
-    Ok(client(Some(&cli), is_connected(&cli)?))
+    Ok(cache(client(Some(&cli), is_connected(&cli)?)))
 }
 
 pub(super) fn disconnect() -> R<AiClient> {
     let cli = required_cli()?;
+    *STATUS_CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None;
     if is_connected(&cli)? {
         remove(&cli)?;
     }
-    Ok(client(Some(&cli), is_connected(&cli)?))
+    Ok(cache(client(Some(&cli), is_connected(&cli)?)))
 }

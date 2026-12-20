@@ -38,7 +38,7 @@ impl Drop for OpenClipboardGuard {
     fn drop(&mut self) {
         // SAFETY: the guard exists only after OpenClipboard succeeded on this thread.
         if unsafe { CloseClipboard() } == 0 {
-            eprintln!("Could not close the clipboard: {}", std::io::Error::last_os_error());
+            crate::log_error!("Could not close the clipboard: {}", std::io::Error::last_os_error());
         }
     }
 }

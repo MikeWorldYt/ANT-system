@@ -21,6 +21,7 @@
 @import "./components/atoms/status-mark.css";
 @import "./components/molecules/name-cell.css";
 @import "./components/organisms/bars/side-panel.css";
+@import "./components/organisms/bars/board-filters.css";
 @import "./components/atoms/checkbox.css";
 @import "./components/molecules/side-action.css";
 @import "./components/organisms/bars/details-panel.css";

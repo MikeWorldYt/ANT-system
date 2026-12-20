@@ -25,7 +25,7 @@ pub fn health(start: &Path, root: Option<&Path>) -> StorageHealth {
         return StorageHealth::Ok { path };
     }
     let backup = backup::newest_default(root).unwrap_or_else(|e| {
-        eprintln!("Could not list the backups: {e}");
+        crate::log_error!("Could not list the backups: {e}");
         None
     });
     StorageHealth::NoDatabase { path, backup }

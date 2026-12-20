@@ -443,3 +443,5 @@ export const beginDelete = (targets: string[][]) => call<number>("begin_delete",
 export const endDelete = (id: number) => call<void>("end_delete", { id });
 export const pdfPage = (relParts: string[], page: number) => call<{ url: string; count: number } | null>("pdf_page", { relParts, page });
 export const undoDelete = () => call<{ relParts: string[]; left: number } | null>("undo_delete");
+export const countHeldDeletions = () => call<number>("count_held_deletions");
+export const eraseHeldDeletions = () => call<number>("erase_held_deletions");

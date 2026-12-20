@@ -1,10 +1,11 @@
-// Advanced page: the developer debug log, custom address-bar commands, its folder, the webview console, AI agent write access, id administration and the way back to default preferences.
+// Advanced page: the developer debug log, custom address-bar commands, its folder, the webview console, AI agent write access, id administration, held deletions and the way back to default preferences.
 import { resetPreferences, changeSetting } from "../../../../hooks/ops";
 import { startDebugLog } from "../../../../hooks/debug-log";
-import { openDevtools, openLogsFolder, stopDebugLog } from "../../../../services/ipc/api";
+import { countHeldDeletions, eraseHeldDeletions, openDevtools, openLogsFolder, stopDebugLog } from "../../../../services/ipc/api";
+import { plural } from "../../../../services/plural";
 import { state } from "../../../../services/store/state";
 import { confirmDialog, warningConfirmDialog } from "../../../organisms/dialogs/info-dialog/info-dialog";
-import { reportError } from "../../../organisms/bars/status-line";
+import { reportError, setStatus } from "../../../organisms/bars/status-line";
 import { buttonControl } from "../../../atoms/button";
 import { switchControl } from "../../../atoms/switch";
 import type { SettingsPage } from "../page";
@@ -29,6 +30,14 @@ async function toggleAgentWrites(on: boolean): Promise<boolean> {
   const message = "AI agents connected through MCP will be able to create, rename, move and change folders in this storage. Deletes, moves and changes to many items still wait for your OK in this window.";
   if (on && !(await warningConfirmDialog("Let AI agents change this storage?", [message], "Allow changes", "danger"))) return false;
   return changeSetting("mcpWrites", on);
+}
+
+async function eraseHeld(): Promise<void> {
+  const overdue = await countHeldDeletions();
+  if (overdue === 0) return setStatus("info", "No deletions are waiting to be erased.");
+  const line = `${plural(overdue, "deleted item")} older than 2 hours could not go to the Recycle Bin, as on a USB or network drive. Erasing removes them for good: they cannot be restored.`;
+  if (!(await warningConfirmDialog("Erase held deletions?", [line], "Erase permanently", "danger"))) return;
+  setStatus("info", `Erased ${plural(await eraseHeldDeletions(), "item")}.`);
 }
 
 export const advancedPage: SettingsPage = {
@@ -62,6 +71,11 @@ export const advancedPage: SettingsPage = {
       title: "Custom commands",
       description: "Each one shows in the address bar as \"> name\" and starts in the open folder. {path} becomes the folder as one argument; no shell runs unless \"Through cmd /c\" is on. Saved on this computer, not in the storage",
       control: customCommandsEditor,
+    },
+    {
+      title: "Held deletions",
+      description: "Drives without a Recycle Bin keep deleted items hidden in the storage after the 2 hours of Ctrl+Z, until you erase them here",
+      control: () => buttonControl("Erase…", () => void report(eraseHeld), "danger"),
     },
     {
       title: "Reset preferences",

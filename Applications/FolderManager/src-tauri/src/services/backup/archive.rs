@@ -35,10 +35,11 @@ pub fn expand(zip: &Path, stage: &Path) -> R<()> {
 
 #[cfg(not(windows))]
 fn run(op: &str, cmd: &mut std::process::Command) -> R<()> {
-    match cmd.output() {
+    // Same ceiling as the Windows path, so a stuck zip never pins the backup thread.
+    match crate::platform::process::run_with_timeout(cmd, "zip/unzip", None, std::time::Duration::from_secs(120)) {
         Ok(out) if out.status.success() => Ok(()),
-        Ok(out) => Err(fail(op, String::from_utf8_lossy(&out.stderr).trim().to_string())),
-        Err(e) => Err(fail(op, format!("zip/unzip is not available ({e})"))),
+        Ok(out) => Err(fail(op, out.stderr)),
+        Err(e) => Err(fail(op, e)),
     }
 }
 
