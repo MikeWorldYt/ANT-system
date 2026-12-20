@@ -30,3 +30,11 @@
 .board-empty { padding: 8px 2px; color: var(--muted); font-size: var(--fs-label); text-align: center; }
 .board-slot { height: 3px; flex: none; background: var(--accent); border-radius: var(--radius-xs); }
 .board-col-sort.active { color: var(--accent); }
+.board-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 12px 0; }
+.board-clear { padding: 4px 10px; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; }
+.board-clear:hover { color: var(--accent); }
+.board-clear:focus-visible, .board-chip-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.board-chips { display: contents; list-style: none; margin: 0; padding: 0; }
+.board-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-full); }
+.board-chip-x { padding: 0 4px; color: var(--muted); background: none; border: 0; cursor: pointer; }
+.board-chip-x:hover { color: var(--accent); }

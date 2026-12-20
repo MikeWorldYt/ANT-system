@@ -13,6 +13,7 @@ import { toggleBox } from "../../../services/motion";
 import { shownEntry } from "../../molecules/virtual-entry";
 import { roveStrip } from "../../molecules/menu";
 import { canEdit, createDetailsPanel } from "./details-panel";
+import { createBoardFiltersPanel } from "./board-filters-panel";
 import { createPreviewPanel } from "./preview-panel";
 import { slideSwap } from "./side-slide";
 import { createReviewAutomations } from "./review-automations";
@@ -49,6 +50,7 @@ export function createSidePanel({ openSelected, openSettings }: SidePanelActions
 
   const reviewTools = createReviewAutomations();
   const preview = createPreviewPanel();
+  const boardFilters = createBoardFiltersPanel();
   const details = createDetailsPanel(() => {
     if (!collapseAfterEdit) return;
     collapseAfterEdit = false;
@@ -88,7 +90,7 @@ export function createSidePanel({ openSelected, openSettings }: SidePanelActions
     toggleHidingLinks();
   });
   const categoriesSection = section("side-categories", "Filters", categories, hideLinks);
-  const panel = el("aside", { class: "details-panel", "aria-label": "Side panel" }, head, details.welcome, quick, categoriesSection, reviewTools.element, details.element, preview.element, foot);
+  const panel = el("aside", { class: "details-panel", "aria-label": "Side panel" }, head, details.welcome, quick, categoriesSection, boardFilters.element, reviewTools.element, details.element, preview.element, foot);
   // The panel is one Tab stop and the arrows walk its controls head to foot; text fields keep their own Tab stops.
   const PANEL_STOPS = "button, a[href], input[type=\"checkbox\"], select";
   const panelStops = () => [...panel.querySelectorAll<HTMLElement>(PANEL_STOPS)].filter((c) => !c.matches(":disabled") && c.closest("[hidden]") === null);
@@ -241,6 +243,8 @@ export function createSidePanel({ openSelected, openSettings }: SidePanelActions
     toggleBox(details.element, !(review || n?.nodeType?.base === "OUT" || n?.nodeType?.base === "REV"));
     toggleBox(categoriesSection, filtered);
     if (filtered) syncCategories();
+    toggleBox(boardFilters.element, state.virtual === "board");
+    if (state.virtual === "board") boardFilters.render();
     hideLinks.classList.toggle("is-active", state.hidingLinks);
     toggleBox(quick, n !== null && quickActionsShown());
     open.setLabel(n?.file ? "Open" : "Open folder location");
@@ -290,7 +294,7 @@ export function createSidePanel({ openSelected, openSettings }: SidePanelActions
   panel.hidden = collapsed;
   rail.hidden = !collapsed;
   // Hidden before the first render, so only a later change animates.
-  quick.hidden = categoriesSection.hidden = footTools.hidden = true;
+  quick.hidden = categoriesSection.hidden = boardFilters.element.hidden = footTools.hidden = true;
   return {
     elements: [panel, rail],
     render,
