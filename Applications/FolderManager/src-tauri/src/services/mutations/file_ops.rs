@@ -28,7 +28,7 @@ pub fn file_path(root: &Path, rel: &[String]) -> R<PathBuf> {
 // A folder the database does not track is moved like a file, straight on disk.
 pub fn source_path(root: &Path, rel: &[String]) -> R<PathBuf> {
     let path = resolve(root, rel)?;
-    if path.is_dir() && !rel.is_empty() && crate::services::tree::tree_store::get_node(&crate::services::tree::tree_store::load(root)?, rel).is_none() {
+    if path.is_dir() && !rel.is_empty() && crate::services::tree::tree_store::get_node(&crate::services::tree::tree_store::load_paths(root, &[rel.to_vec()])?, rel).is_none() {
         return Ok(path);
     }
     file_path(root, rel)

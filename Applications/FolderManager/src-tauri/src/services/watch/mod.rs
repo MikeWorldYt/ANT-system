@@ -37,6 +37,25 @@ pub fn apply_batch(root: &Path, changed: &[PathBuf]) -> R<ApplyReport> {
     apply::apply(root, changed, None)
 }
 
+// With no host running there is no watcher to stop, and a request would only wait for a host that drops it.
+pub(crate) fn leave(root: &Path) -> R<()> {
+    let dir = guard::guard_dir()?;
+    if guard::host_elsewhere(&dir)? {
+        guard::request_leave(&dir, root)?;
+    }
+    Ok(())
+}
+
+// A leave still pending would stop the watcher right after it is turned back on; the app runs this at every start, so a storage stopped from the tray is watched again then.
+pub(crate) fn rejoin(root: &Path) -> R<()> {
+    let dir = guard::guard_dir()?;
+    guard::cancel_leave(&dir, root)?;
+    if guard::host_elsewhere(&dir)? {
+        guard::enqueue(&dir, root)?;
+    }
+    Ok(())
+}
+
 // Logging must never stop the watcher, so a failed write only reaches stderr.
 pub(crate) fn log(level: &str, message: &str) {
     if let Err(e) = debug_log::line(level, message) {

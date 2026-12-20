@@ -11,7 +11,8 @@ use std::path::Path;
 
 use serde_yaml::Mapping;
 
-use super::{child_rel, ensure_free, finish, load_synced_at, locate, parent_of, persist, scope, split, subtrees, sync_branch_drift, Mutation};
+use super::save::{finish_loaded, load_scoped};
+use super::{child_rel, ensure_free, load_synced_at, locate, parent_of, persist, scope, split, subtrees, sync_branch_drift, Mutation};
 use crate::domain::names::{same_slot, with_next_slot};
 use crate::domain::tree_types::child_entries;
 use crate::domain::error::{FmError, R};
@@ -27,8 +28,14 @@ pub fn move_folder(root: &Path, source: &[String], destination: &[String], copy:
 // An undone move passes `keep`, the original name, taken when its slot is free and it differs from the source only by its id.
 pub fn move_folder_as(root: &Path, source: &[String], destination: &[String], copy: bool, keep: Option<&str>) -> R<Mutation> {
     let _lock = StorageLock::acquire(root)?;
-    let (mut data, mut synced) = load_synced_at(root, parent_of(source))?;
-    synced.absorb(sync_branch_drift(root, &mut data, destination)?);
+    // A copy registers ids and saves across the whole tree, so only a move reads just its two branches.
+    let (mut data, synced, partial) = if copy {
+        let (mut data, mut synced) = load_synced_at(root, parent_of(source))?;
+        synced.absorb(sync_branch_drift(root, &mut data, destination)?);
+        (data, synced, false)
+    } else {
+        load_scoped(root, &[parent_of(source), destination])?
+    };
     let from = locate(root, &data, source)?;
     let node = get_node(&data, source).ok_or_else(|| FmError::NotFound { rel_parts: source.to_vec() })?;
     rules::check_source(source, &from, node)?;
@@ -84,7 +91,7 @@ pub fn move_folder_as(root: &Path, source: &[String], destination: &[String], co
         return Err(journal.abort("move folder", e));
     }
     persist(root, &data, journal, "move folder", &scope(&synced, vec![source.to_vec(), new_rel.clone()]))?;
-    let m = finish(root, &data, false, Some(select), warnings, scope(&synced, vec![source.to_vec(), new_rel]));
+    let m = finish_loaded(root, &data, partial, Some(select), warnings, scope(&synced, vec![source.to_vec(), new_rel]));
     Ok(m.replacing(before))
 }
 

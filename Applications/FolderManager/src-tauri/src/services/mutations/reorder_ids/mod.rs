@@ -30,7 +30,7 @@ pub struct IdTarget {
 
 // Read without the lock: the dialog only shows it, and the reorder checks everything again.
 pub fn reorder_plan(root: &Path, parent: &[String]) -> R<ReorderPlan> {
-    groups(root, &tree_store::load(root)?, parent)
+    groups(root, &tree_store::load_level(root, parent)?, parent)
 }
 
 pub fn reorder_ids(root: &Path, parent: &[String], targets: &[IdTarget]) -> R<Mutation> {

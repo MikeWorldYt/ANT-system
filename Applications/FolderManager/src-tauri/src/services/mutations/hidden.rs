@@ -38,7 +38,7 @@ pub fn set_hidden(root: &Path, rel: &[String], on: bool, recursive: bool) -> R<M
 
 // Every folder a level holds, with whether it is hidden, so the manage dialog can show them all.
 pub fn hidden_choices(root: &Path, parent: &[String]) -> R<Vec<HiddenChoice>> {
-    let data = tree_store::load(root)?;
+    let data = tree_store::load_level(root, parent)?;
     Ok(managed_children(root, &data, parent)?
         .into_iter()
         .map(|node| {

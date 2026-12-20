@@ -4,6 +4,9 @@ use std::path::Path;
 
 use serde_yaml::{Mapping, Value};
 
+use super::result::after_commit;
+use super::{finish, Mutation};
+use crate::domain::config::REVIEW_FOLDER;
 use crate::domain::tree_types::child_entries;
 use crate::domain::model::Copies;
 use crate::domain::error::R;
@@ -101,6 +104,46 @@ pub(crate) fn load_synced_at(root: &Path, dir: &[String]) -> R<(Mapping, Drift)>
 pub(crate) fn sync_loaded_at(root: &Path, dir: &[String], mut data: Mapping) -> R<(Mapping, Drift)> {
     let drift = sync_branch_drift(root, &mut data, dir)?;
     Ok((data, drift))
+}
+
+// Reads only the branches of `dirs`; true marks that partial tree. Drift beyond the subtrees read, a legacy rename, the root or the review root (whose links come from every branch) read the whole tree, as a save or a level built from a partial one would lose rows.
+pub(crate) fn load_scoped(root: &Path, dirs: &[&[String]]) -> R<(Mapping, Drift, bool)> {
+    let review = |dir: &[String]| matches!(dir, [top] if top.eq_ignore_ascii_case(REVIEW_FOLDER));
+    if !dirs.iter().any(|dir| dir.is_empty() || review(*dir)) {
+        let mut data = tree_store::load_branches(root, dirs)?;
+        let drift = sync_dirs(root, &mut data, dirs)?;
+        let inside = drift.paths.iter().all(|p| dirs.iter().any(|dir| p.len() > dir.len() && p.starts_with(dir)));
+        if !drift.unscoped && inside {
+            return Ok((data, drift, true));
+        }
+    }
+    let mut data = tree_store::load(root)?;
+    let drift = sync_dirs(root, &mut data, dirs)?;
+    Ok((data, drift, false))
+}
+
+fn sync_dirs(root: &Path, data: &mut Mapping, dirs: &[&[String]]) -> R<Drift> {
+    let mut drift = Drift::default();
+    for dir in dirs {
+        drift.absorb(sync_branch_drift(root, data, dir)?);
+    }
+    Ok(drift)
+}
+
+// Drift inside a touched subtree makes finish return the whole tree, which a partial tree cannot build, so that case reads the full tree just saved.
+pub(crate) fn finish_loaded(root: &Path, data: &Mapping, partial: bool, select: Option<Vec<String>>, warnings: Vec<String>, touched: Vec<Vec<String>>) -> Mutation {
+    if !partial || !subtree_drifts(root, data, &touched) {
+        return finish(root, data, false, select, warnings, touched);
+    }
+    match tree_store::load(root) {
+        Ok(full) => finish(root, &full, false, select, warnings, touched),
+        Err(e) => after_commit(root, Err(e), select, warnings, touched),
+    }
+}
+
+// A failed sync counts as no drift here, so finish meets it again and reports it.
+fn subtree_drifts(root: &Path, data: &Mapping, touched: &[Vec<String>]) -> bool {
+    touched.iter().any(|rel| tree_store::get_node(data, rel).is_some_and(|node| matches!(tree_store::sync_subtree(root, rel, &mut node.clone()), Ok(true))))
 }
 
 pub(crate) fn sync_branch_drift(root: &Path, data: &mut Mapping, dir: &[String]) -> R<Drift> {

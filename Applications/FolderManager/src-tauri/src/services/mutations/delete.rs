@@ -4,7 +4,8 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use super::{finish, load_synced_at, locate, parent_of, persist, scope, split, subtrees, Mutation, Target};
+use super::save::{finish_loaded, load_scoped};
+use super::{locate, parent_of, persist, scope, split, subtrees, Mutation, Target};
 use crate::domain::config::is_meta_dir;
 use crate::domain::error::{FmError, R};
 use crate::infra::fs_safe::{dir_entries, io_err, pin_links, redirects, Journal, StorageLock};
@@ -20,7 +21,7 @@ pub struct DeletePreview {
 }
 
 pub fn inspect_delete(root: &Path, rel: &[String]) -> R<DeletePreview> {
-    let (data, _) = load_synced_at(root, parent_of(rel))?;
+    let (data, _, _) = load_scoped(root, &[parent_of(rel)])?;
     let target = locate(root, &data, rel)?;
     guard_delete(rel, &target)?;
     if target.ghost {
@@ -39,7 +40,7 @@ pub fn delete_node(
     recycle: impl FnOnce(&Path) -> Result<(), String>,
 ) -> R<Mutation> {
     let _lock = StorageLock::acquire(root)?;
-    let (mut data, synced) = load_synced_at(root, parent_of(rel))?;
+    let (mut data, synced, partial) = load_scoped(root, &[parent_of(rel)])?;
     let target = locate(root, &data, rel)?;
     if target.ghost != expect_ghost {
         return Err(FmError::Stale { rel_parts: rel.to_vec() });
@@ -52,7 +53,7 @@ pub fn delete_node(
             return Err(FmError::NotFound { rel_parts: rel.to_vec() });
         }
         tree_store::save_paths(root, &data, &scope(&synced, vec![rel.to_vec()]))?;
-        return Ok(finish(root, &data, false, None, Vec::new(), scope(&synced, vec![rel.to_vec()])).replacing(before));
+        return Ok(finish_loaded(root, &data, partial, None, Vec::new(), scope(&synced, vec![rel.to_vec()])).replacing(before));
     }
     let (files, dirs) = count_contents(&target.abs)?;
     if files + dirs > 0 && !confirm_non_empty {
@@ -62,7 +63,7 @@ pub fn delete_node(
     pin_links(root, &target.abs).and_then(|_pin| move_to_bin(&target.abs, recycle))?;
     delete_key(&mut data, parent, name);
     persist(root, &data, Journal::new(), "delete", &scope(&synced, vec![rel.to_vec()]))?;
-    Ok(finish(root, &data, false, None, Vec::new(), scope(&synced, vec![rel.to_vec()])).replacing(before))
+    Ok(finish_loaded(root, &data, partial, None, Vec::new(), scope(&synced, vec![rel.to_vec()])).replacing(before))
 }
 
 // A locked ghost is only a stale record, so it may go; a locked real folder may not.
@@ -200,6 +201,26 @@ mod tests {
         delete_with(dir.path(), &p, true, false, |_| panic!("no disk delete")).unwrap();
         assert!(dir.path().join("100.WORK/02.B").is_dir());
         assert_eq!(yaml_type(dir.path(), &["100.WORK", "02.B"]), "NODE-L2");
+    }
+
+    #[test]
+    fn a_synced_delete_reads_only_its_branch_and_drift_elsewhere_reads_the_whole_tree() {
+        let dir = storage("delete-scoped", &["100.WORK/01.A/01.Keep", "100.WORK/02.B", "200.HOME/01.Deep/01.Leaf"], "{}");
+        synced_yaml(dir.path());
+        let work = rel(&["100.WORK"]);
+        let (data, _, partial) = load_scoped(dir.path(), &[work.as_slice()]).unwrap();
+        assert!(partial);
+        assert!(get_node(&data, &rel(&["200.HOME"])).is_some() && get_node(&data, &rel(&["200.HOME", "01.Deep"])).is_none());
+        assert!(get_node(&data, &rel(&["100.WORK", "01.A", "01.Keep"])).is_some());
+        let m = delete_with(dir.path(), &rel(&["100.WORK", "02.B"]), false, false, ok_recycle).unwrap();
+        assert!(m.tree.is_none() && m.levels.len() == 1);
+        let stored = yaml(dir.path());
+        assert!(get_node(&stored, &rel(&["100.WORK", "02.B"])).is_none());
+        assert!(get_node(&stored, &rel(&["200.HOME", "01.Deep", "01.Leaf"])).is_some());
+        dir.mkdir("300.NEW");
+        let (data, drift, partial) = load_scoped(dir.path(), &[work.as_slice()]).unwrap();
+        assert!(!partial && drift.any());
+        assert!(get_node(&data, &rel(&["200.HOME", "01.Deep", "01.Leaf"])).is_some());
     }
 
     #[test]

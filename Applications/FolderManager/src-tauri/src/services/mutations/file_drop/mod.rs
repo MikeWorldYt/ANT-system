@@ -89,7 +89,7 @@ fn place_all(
 ) -> R<DropOutcome> {
     let copy = placement == Placement::Copy;
     // Made before the lock is taken, since the restore takes it itself.
-    let tree = tree_store::load(root)?;
+    let tree = tree_store::load_level(root, target)?;
     if !review_links::is_link_path(target) && !inside_support(&tree, target) && get_node(&tree, target).is_some_and(|n| lacks_review(target, n)) {
         crate::services::index::review_folders::restore(root)?;
     }

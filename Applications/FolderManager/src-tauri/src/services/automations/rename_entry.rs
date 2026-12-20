@@ -117,7 +117,7 @@ fn check_reach(root: &Path, base: &[String], batch: &[String], to: &str) -> R<()
 // A folder the tree gives no type takes no files, unless it lies past the depth the tree tracks.
 pub fn check_target(root: &Path, batch: &[String], rel: &[String], create: bool, fresh: bool) -> R<()> {
     let refuse = |reason: &str| FmError::InvalidPath { rel_parts: rel.to_vec(), reason: reason.to_string() };
-    let data = tree_store::load(root)?;
+    let data = tree_store::load_level(root, if create { &rel[..rel.len().saturating_sub(1)] } else { rel })?;
     let landing = node_path::check(root, &data, rel, create, fresh)?;
     if rel == batch || landing.as_deref() == Some(batch) {
         return Err(refuse("the files are already in this folder"));

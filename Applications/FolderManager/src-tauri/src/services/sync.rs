@@ -20,6 +20,11 @@ pub(crate) const WATCH_TASK: Task = Task { name: "ANT System Manager Watch", fla
 pub fn apply(on: bool, root: &Path) -> R<()> {
     let sync = scheduler::apply(&TASK, on.then_some("DAILY"), root);
     let watch = scheduler::apply_logon(&WATCH_TASK, on, root);
+    // Without this the watcher already running in the host would keep watching until the next logon.
+    let live = if on { crate::services::watch::rejoin(root) } else { crate::services::watch::leave(root) };
+    if let Err(e) = live {
+        eprintln!("The running watcher of {} was not updated: {e}", root.display());
+    }
     sync.and(watch)
 }
 

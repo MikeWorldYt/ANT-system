@@ -1,7 +1,7 @@
 {
   "name": "folder-manager",
   "private": true,
-  "version": "2.5.9-beta",
+  "version": "2.5.10-beta",
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {

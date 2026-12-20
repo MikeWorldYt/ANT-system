@@ -67,36 +67,73 @@ pub(super) fn host(dir: &Path) -> R<Option<File>> {
     }
 }
 
-fn join_path(dir: &Path, root: &Path) -> PathBuf {
-    dir.join(format!("join-{}.txt", storage_key(root)))
+// The probe holds the lock only for an instant; a `--watch` waiting on it simply retries.
+pub(super) fn host_elsewhere(dir: &Path) -> R<bool> {
+    Ok(host(dir)?.is_none())
+}
+
+const JOIN: &str = "join-";
+const LEAVE: &str = "leave-";
+
+fn request_path(dir: &Path, kind: &str, root: &Path) -> PathBuf {
+    dir.join(format!("{kind}{}.txt", storage_key(root)))
 }
 
 // Written aside and renamed, so the host never reads half a path.
-pub(super) fn enqueue(dir: &Path, root: &Path) -> R<()> {
+fn put(dir: &Path, kind: &str, root: &Path) -> R<()> {
     std::fs::create_dir_all(dir).map_err(|e| io_err("create folder", dir, &e))?;
-    let (path, tmp) = (join_path(dir, root), dir.join(format!("join-{}.tmp", storage_key(root))));
+    let (path, tmp) = (request_path(dir, kind, root), dir.join(format!("{kind}{}.tmp", storage_key(root))));
     std::fs::write(&tmp, root.to_string_lossy().as_bytes()).map_err(|e| io_err("write watch request", &tmp, &e))?;
     std::fs::rename(&tmp, &path).map_err(|e| io_err("write watch request", &path, &e))
 }
 
-pub(super) fn queued(dir: &Path, root: &Path) -> bool {
-    join_path(dir, root).is_file()
-}
-
-pub(super) fn dequeue(dir: &Path, root: &Path) -> R<()> {
-    let path = join_path(dir, root);
+fn remove(dir: &Path, kind: &str, root: &Path) -> R<()> {
+    let path = request_path(dir, kind, root);
     match std::fs::remove_file(&path) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(io_err("remove watch request", &path, &e)),
         _ => Ok(()),
     }
 }
 
+pub(super) fn enqueue(dir: &Path, root: &Path) -> R<()> {
+    put(dir, JOIN, root)
+}
+
+pub(super) fn queued(dir: &Path, root: &Path) -> bool {
+    request_path(dir, JOIN, root).is_file()
+}
+
+pub(super) fn dequeue(dir: &Path, root: &Path) -> R<()> {
+    remove(dir, JOIN, root)
+}
+
+pub(super) fn request_leave(dir: &Path, root: &Path) -> R<()> {
+    put(dir, LEAVE, root)
+}
+
+pub(super) fn cancel_leave(dir: &Path, root: &Path) -> R<()> {
+    remove(dir, LEAVE, root)
+}
+
+#[cfg(test)]
+pub(super) fn leaving(dir: &Path, root: &Path) -> bool {
+    request_path(dir, LEAVE, root).is_file()
+}
+
 pub(super) fn drain(dir: &Path) -> Vec<PathBuf> {
+    take(dir, JOIN)
+}
+
+pub(super) fn drain_leaves(dir: &Path) -> Vec<PathBuf> {
+    take(dir, LEAVE)
+}
+
+fn take(dir: &Path, kind: &str) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
     let mut roots = Vec::new();
     for path in entries.flatten().map(|e| e.path()) {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        if !name.starts_with("join-") || !name.ends_with(".txt") {
+        if !name.starts_with(kind) || !name.ends_with(".txt") {
             continue;
         }
         match std::fs::read_to_string(&path).and_then(|text| std::fs::remove_file(&path).map(|()| text)) {
@@ -163,5 +200,30 @@ mod tests {
         dequeue(guards.path(), b).unwrap();
         assert_eq!(drain(guards.path()), vec![a.to_path_buf()]);
         assert!(!queued(guards.path(), a) && drain(guards.path()).is_empty());
+    }
+
+    #[test]
+    fn leave_requests_are_apart_from_joins_and_can_be_cancelled() {
+        let guards = TempDir::new("watch-leave");
+        let (a, b) = (Path::new(r"D:\Store & Co"), Path::new(r"E:\Other"));
+        enqueue(guards.path(), a).unwrap();
+        request_leave(guards.path(), a).unwrap();
+        request_leave(guards.path(), b).unwrap();
+        cancel_leave(guards.path(), b).unwrap();
+        cancel_leave(guards.path(), b).unwrap();
+        assert!(leaving(guards.path(), a) && !leaving(guards.path(), b));
+        assert_eq!(drain_leaves(guards.path()), vec![a.to_path_buf()]);
+        assert!(!leaving(guards.path(), a) && queued(guards.path(), a));
+        assert_eq!(drain(guards.path()), vec![a.to_path_buf()]);
+    }
+
+    #[test]
+    fn a_host_is_seen_only_while_another_holds_its_lock() {
+        let guards = TempDir::new("watch-host-probe");
+        assert!(!host_elsewhere(guards.path()).unwrap());
+        let held = host(guards.path()).unwrap().unwrap();
+        assert!(host_elsewhere(guards.path()).unwrap());
+        drop(held);
+        assert!(!host_elsewhere(guards.path()).unwrap());
     }
 }
