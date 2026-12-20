@@ -39,6 +39,48 @@ pub fn load_paths(root: &Path, rels: &[Vec<String>]) -> R<Mapping> {
     }
 }
 
+// What a branch sync of each dir looks at: the entries the disk lists on every level above it, plus the dir's whole subtree.
+pub fn load_branches(root: &Path, dirs: &[&[String]]) -> R<Mapping> {
+    let Some(store) = Store::open_existing(root)? else { return Ok(Mapping::new()) };
+    let limit = depth::limit(root)?;
+    let mut rels = Vec::new();
+    for dir in dirs {
+        let mut path = root.to_path_buf();
+        for (depth, part) in dir.iter().enumerate().take(limit) {
+            let names = list_tracked_subdirs(&path)?;
+            for name in names.iter().filter(|n| !META_KEYS.contains(&n.as_str())) {
+                let mut rel = dir[..depth].to_vec();
+                rel.push(name.clone());
+                rels.push(rel);
+            }
+            if !names.contains(part) {
+                break;
+            }
+            path.push(part);
+        }
+    }
+    let mut data = store.read_paths(&rels)?;
+    for dir in dirs {
+        merge(&mut data, store.read_level(dir)?);
+    }
+    Ok(data)
+}
+
+fn merge(into: &mut Mapping, from: Mapping) {
+    for (key, value) in from {
+        match value {
+            Value::Mapping(more) if matches!(into.get(&key), Some(Value::Mapping(_))) => {
+                if let Some(Value::Mapping(held)) = into.get_mut(&key) {
+                    merge(held, more);
+                }
+            }
+            value => {
+                into.insert(key, value);
+            }
+        }
+    }
+}
+
 pub fn save(root: &Path, data: &Mapping) -> R<()> {
     save_paths(root, data, &[])
 }
