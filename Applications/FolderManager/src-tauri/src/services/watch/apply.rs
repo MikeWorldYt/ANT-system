@@ -1,13 +1,14 @@
-// Applies one batch of changed paths to ant.db, syncing only the subtrees the paths fall in.
+// Applies one batch of changed paths to ant.db, reading, syncing and writing only the subtrees the paths fall in.
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use serde_yaml::Mapping;
+use serde_yaml::{Mapping, Value};
 
 use super::filter::{is_own_write, needs_full, relative};
 use super::targets::targets;
 use super::{log, ApplyReport};
 use crate::domain::error::R;
+use crate::domain::tree_types::META_KEYS;
 use crate::infra::fs_safe::StorageLock;
 use crate::infra::storage::db::db_path;
 use crate::services::tree::tree_store;
@@ -37,28 +38,50 @@ pub(super) fn apply(root: &Path, changed: &[PathBuf], rescan: Option<&str>) -> R
     if rels.is_empty() && !report.full {
         return Ok(report);
     }
+    if report.full {
+        return apply_full(root, changed.len(), report);
+    }
     // The unlocked pass keeps a batch that changes nothing from taking the lock or writing ant.db.
-    let (mut data, mark) = tree_store::load_marked(root)?;
-    let (dirty, mut touched) = sync(root, &mut data, &rels, report.full)?;
-    report.full = touched.is_none();
-    if !dirty {
+    let Some((_, touched)) = scoped(root, &rels)? else { return apply_full(root, changed.len(), ApplyReport { full: true, ..report }) };
+    if touched.is_empty() {
         return Ok(report);
     }
-    // Reloading under the file lock keeps this save from overwriting another process's edit.
-    let _lock = StorageLock::acquire(root)?;
+    // Reloading under the file lock keeps this save from overwriting another process's edit; the scoped walk is cheap to repeat.
+    let lock = StorageLock::acquire(root)?;
     if let Some(report) = skip_without_db(root, changed.len()) {
+        return Ok(report);
+    }
+    let Some((data, touched)) = scoped(root, &rels)? else {
+        drop(lock);
+        return apply_full(root, changed.len(), ApplyReport { full: true, ..report });
+    };
+    if !touched.is_empty() {
+        tree_store::save_paths(root, &data, &touched)?;
+        report.saved = true;
+    }
+    Ok(report)
+}
+
+// Overflow, a rescan or a change at the storage root: the whole tree is synced, but saved subtree by subtree like any batch.
+fn apply_full(root: &Path, changed: usize, mut report: ApplyReport) -> R<ApplyReport> {
+    let (mut data, mark) = tree_store::load_marked(root)?;
+    let mut touched = sync_full(root, &mut data)?;
+    if touched.is_empty() {
+        return Ok(report);
+    }
+    let _lock = StorageLock::acquire(root)?;
+    if let Some(report) = skip_without_db(root, changed) {
         return Ok(report);
     }
     // An untouched db means the unlocked pass already holds the synced tree, so the disk walk is not repeated.
     if let Some(fresh) = tree_store::reload_changed(root, &mark)? {
         data = fresh;
-        touched = sync(root, &mut data, &rels, report.full)?.1;
+        touched = sync_full(root, &mut data)?;
     }
-    match touched {
-        Some(paths) if !paths.is_empty() => tree_store::save_paths(root, &data, &paths)?,
-        _ => tree_store::save(root, &data)?,
+    if !touched.is_empty() {
+        tree_store::save_paths(root, &data, &touched)?;
+        report.saved = true;
     }
-    report.saved = true;
     Ok(report)
 }
 
@@ -77,21 +100,64 @@ fn parents(rels: &[Vec<String>]) -> Vec<Vec<String>> {
     set.into_iter().collect()
 }
 
-// A change at the storage root makes its target the root itself, which is a full sync; `None` marks the whole tree as touched.
-fn sync(root: &Path, data: &mut Mapping, rels: &[Vec<String>], full: bool) -> R<(bool, Option<Vec<Vec<String>>>)> {
-    let nodes = targets(data, rels);
-    if full || nodes.iter().any(Vec::is_empty) {
-        return Ok((tree_store::sync(root, data)?, None));
+// Reads only the target subtrees and their ancestors; `None` when a target is the storage root itself, which needs a full sync.
+fn scoped(root: &Path, rels: &[Vec<String>]) -> R<Option<(Mapping, Vec<Vec<String>>)>> {
+    let nodes = targets(&tree_store::load_paths(root, rels)?, rels);
+    if nodes.iter().any(Vec::is_empty) {
+        return Ok(None);
+    }
+    let mut data = Mapping::new();
+    for rel in &nodes {
+        merge(&mut data, tree_store::load_level(root, rel)?);
     }
     let mut touched = Vec::new();
     for rel in nodes {
-        if let Some(node) = tree_store::get_node_mut(data, &rel) {
+        if let Some(node) = tree_store::get_node_mut(&mut data, &rel) {
             if tree_store::sync_subtree(root, &rel, node)? {
                 touched.push(rel);
             }
         }
     }
-    Ok((!touched.is_empty(), Some(touched)))
+    Ok(Some((data, touched)))
+}
+
+// Targets never nest, so the loaded levels only overlap on their shared ancestors' own entries.
+fn merge(into: &mut Mapping, from: Mapping) {
+    for (key, value) in from {
+        match value {
+            Value::Mapping(more) if matches!(into.get(&key), Some(Value::Mapping(_))) => {
+                if let Some(Value::Mapping(held)) = into.get_mut(&key) {
+                    merge(held, more);
+                }
+            }
+            value => {
+                if !into.contains_key(&key) {
+                    into.insert(key, value);
+                }
+            }
+        }
+    }
+}
+
+// Every top-level folder before and after the sync, so one the sync dropped is written as gone too.
+fn sync_full(root: &Path, data: &mut Mapping) -> R<Vec<Vec<String>>> {
+    let mut tops = top_level(data);
+    if !tree_store::sync(root, data)? {
+        return Ok(Vec::new());
+    }
+    tops.extend(top_level(data));
+    tops.sort();
+    tops.dedup();
+    Ok(tops)
+}
+
+fn top_level(data: &Mapping) -> Vec<Vec<String>> {
+    data.iter()
+        .filter(|(_, value)| value.is_mapping())
+        .filter_map(|(key, _)| key.as_str())
+        .filter(|name| !META_KEYS.contains(name))
+        .map(|name| vec![name.to_string()])
+        .collect()
 }
 
 #[cfg(test)]
@@ -111,6 +177,23 @@ mod tests {
         assert_eq!(tree_store::get_type(&data, &rel(&["100.WORK", "06.New"])), "NODE-L2");
         assert_eq!(tree_store::get_type(&data, &rel(&["100.WORK", "06.New", "01.Deep"])), "NODE-L3");
         assert!(tree_store::get_node(&data, &rel(&["200.Other"])).is_none());
+    }
+
+    #[test]
+    fn a_batch_in_two_branches_keeps_their_ghosts_and_leaves_the_rest_unsynced() {
+        let dir = work("watch-scoped");
+        dir.mkdir("100.WORK/01.A/02.New");
+        dir.mkdir("100.WORK/02.B/01.Deep");
+        dir.mkdir("100.WORK/03.C/01.Unwatched");
+        let batch = ["100.WORK/01.A/02.New", "100.WORK/02.B/01.Deep", "100.WORK/05.Ghost"].map(|p| dir.path().join(p));
+        let report = apply_batch(dir.path(), &batch).unwrap();
+        assert!(report.saved && !report.full, "{report:?}");
+        let data = yaml(dir.path());
+        assert_eq!(tree_store::get_type(&data, &rel(&["100.WORK", "01.A", "02.New"])), "NODE-L3");
+        assert_eq!(tree_store::get_type(&data, &rel(&["100.WORK", "02.B", "01.Deep"])), "NODE-L3");
+        assert!(tree_store::get_node(&data, &rel(&["100.WORK", "01.A", "01.Keep"])).is_some());
+        assert!(tree_store::get_node(&data, &rel(&["100.WORK", "05.Ghost"])).is_some());
+        assert!(tree_store::get_node(&data, &rel(&["100.WORK", "03.C", "01.Unwatched"])).is_none());
     }
 
     #[test]
