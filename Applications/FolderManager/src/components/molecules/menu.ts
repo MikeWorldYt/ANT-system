@@ -106,13 +106,16 @@ const visibleBottom = (): number => Math.min(window.innerHeight, screen.availHei
 
 // The menu must already be in the document so it can be measured.
 export function place(menu: HTMLElement, x: number, y: number): void {
-  const { width, height } = menu.getBoundingClientRect();
+  // A blurred dialog becomes the containing block of its fixed menus, so the menu's own origin is where left and top count from.
+  menu.style.left = "0px";
+  menu.style.top = "0px";
+  const { width, height, left: originX, top: originY } = menu.getBoundingClientRect();
   // Past an edge it opens from its other corner, as native menus do, instead of sliding under the pointer.
   const left = x + width > window.innerWidth - EDGE && x - width >= EDGE ? x - width : x;
   const bottom = visibleBottom();
   const top = y + height > bottom - EDGE && y - height >= EDGE ? y - height : y;
-  menu.style.left = `${Math.max(EDGE, Math.min(left, window.innerWidth - width - EDGE))}px`;
-  menu.style.top = `${Math.max(EDGE, Math.min(top, bottom - height - EDGE))}px`;
+  menu.style.left = `${Math.max(EDGE, Math.min(left, window.innerWidth - width - EDGE)) - originX}px`;
+  menu.style.top = `${Math.max(EDGE, Math.min(top, bottom - height - EDGE)) - originY}px`;
 }
 
 // Under the anchor when it fits, else above it as long as that stays on screen.
