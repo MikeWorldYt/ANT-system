@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "dictionary-window",
+  "description": "The dictionary editor reaches only the app commands it calls",
+  "windows": ["dictionary"],
+  "permissions": ["dictionary-commands"]
+}

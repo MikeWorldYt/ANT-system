@@ -1,0 +1,80 @@
+{
+  "set": [
+    {
+      "identifier": "main-commands",
+      "description": "Every app command: the main window hosts the storage, settings and all actions",
+      "permissions": [
+        "allow-get-storage", "allow-load-tree", "allow-list-children", "allow-stream-children", "allow-cancel-listing",
+        "allow-open-node", "allow-reveal-node", "allow-refresh", "allow-check-root", "allow-rename-node",
+        "allow-set-node-type", "allow-add-node", "allow-add-child", "allow-add-plain-folder", "allow-reorder-plan",
+        "allow-reorder-ids", "allow-move-folder", "allow-preview-invalid", "allow-resolve-invalid", "allow-inspect-delete",
+        "allow-delete-node", "allow-skip-version", "allow-set-node-details", "allow-set-node-tags", "allow-set-node-output",
+        "allow-set-outcome-default", "allow-create-template", "allow-deliver-output", "allow-restore-output", "allow-set-node-hidden",
+        "allow-set-review-automation", "allow-plan-automations", "allow-open-properties-window", "allow-grow-properties-window", "allow-prepare-menu-popup",
+        "allow-menu-popup-screen", "allow-place-menu-popup", "allow-hide-menu-popup", "allow-pass-menu-clicks", "allow-focus-main-window",
+        "allow-item-properties", "allow-item-totals", "allow-support-nodes", "allow-outcome-defaults", "allow-add-support-node",
+        "allow-remove-support-node", "allow-open-dictionary-window", "allow-read-dictionary", "allow-check-dictionary", "allow-save-dictionary",
+        "allow-build-dictionary-ai", "allow-cancel-dictionary-build", "allow-apply-automations", "allow-list-hidden-choices", "allow-set-favorite",
+        "allow-set-important", "allow-set-link-hidden", "allow-file-image", "allow-list-downloads", "allow-folder-sizes",
+        "allow-system-folders", "allow-open-download", "allow-copy-downloads", "allow-reveal-download", "allow-rename-download",
+        "allow-create-download-folder", "allow-paste-into-downloads", "allow-delete-downloads", "allow-drop-into-downloads", "allow-place-in-native",
+        "allow-pin-dictionary-file", "allow-rename-dictionary-entry", "allow-check-batch-target", "allow-download-image", "allow-rename-file",
+        "allow-delete-file", "allow-copy-items", "allow-move-files-in", "allow-cancel-transfer", "allow-pause-transfer",
+        "allow-fit-transfer-window", "allow-dismiss-transfer-window", "allow-begin-delete", "allow-pdf-page", "allow-undo-delete",
+        "allow-count-held-deletions", "allow-erase-held-deletions", "allow-end-delete", "allow-create-file-shortcut-in", "allow-answer-copy",
+        "allow-set-user-flag", "allow-get-settings", "allow-set-setting", "allow-pending-settings", "allow-confirm-settings",
+        "allow-open-link", "allow-set-window-effect", "allow-check-update", "allow-start-update", "allow-search-nodes",
+        "allow-list-favorites", "allow-list-review", "allow-list-worknodes", "allow-set-board", "allow-can-undo-project-sort",
+        "allow-undo-project-sort", "allow-search-disk", "allow-search-files", "allow-cancel-search", "allow-suggest-search",
+        "allow-start-debug-log", "allow-stop-debug-log", "allow-log-debug", "allow-open-logs-folder", "allow-open-devtools",
+        "allow-reset-settings", "allow-backup-now", "allow-backup-if-due", "allow-list-backups", "allow-restore-backup",
+        "allow-backup-schedule", "allow-rename-storage", "allow-revert-storage-rename", "allow-storage-health", "allow-use-latest-backup",
+        "allow-prepare-scan", "allow-change-storage-path", "allow-known-storages", "allow-forget-storage", "allow-create-storage",
+        "allow-rename-listed-storage", "allow-move-listed-storage", "allow-reveal-storage", "allow-storage-locations", "allow-storage-rename-status",
+        "allow-sync-schedule", "allow-scheduled-task-problems", "allow-list-extensions", "allow-set-extension-enabled", "allow-read-extension-entry",
+        "allow-remove-extension", "allow-list-registry", "allow-install-registry-extension", "allow-inspect-extension-repo", "allow-install-inspected-extension",
+        "allow-run-intake", "allow-acknowledge-intake", "allow-check-support-upgrade", "allow-apply-support-upgrade", "allow-finish-support-upgrade",
+        "allow-check-extra-reviews", "allow-merge-extra-review", "allow-drop-files", "allow-drop-copies", "allow-paste-files",
+        "allow-start-drag-out", "allow-create-shortcut-in", "allow-answer-ui-request", "allow-ai-clients", "allow-console-names",
+        "allow-get-custom-commands", "allow-set-custom-commands", "allow-run-console-command", "allow-ai-connect", "allow-ai-disconnect",
+        "allow-ai-restart-client", "allow-ai-config-snippet"
+      ]
+    },
+    {
+      "identifier": "dictionary-commands",
+      "description": "What the dictionary editor reads, checks, saves and builds",
+      "permissions": [
+        "allow-list-children", "allow-stream-children", "allow-cancel-listing", "allow-read-dictionary", "allow-check-dictionary",
+        "allow-save-dictionary", "allow-build-dictionary-ai", "allow-cancel-dictionary-build", "allow-list-downloads"
+      ]
+    },
+    {
+      "identifier": "properties-commands",
+      "description": "What a properties window reads and edits for its one item",
+      "permissions": [
+        "allow-list-children", "allow-stream-children", "allow-cancel-listing", "allow-set-node-details", "allow-set-node-tags",
+        "allow-set-node-output", "allow-set-outcome-default", "allow-set-node-hidden", "allow-grow-properties-window", "allow-item-properties",
+        "allow-item-totals", "allow-support-nodes", "allow-outcome-defaults", "allow-add-support-node", "allow-remove-support-node",
+        "allow-file-image", "allow-list-downloads", "allow-download-image", "allow-get-settings", "allow-set-window-effect",
+        "allow-suggest-search"
+      ]
+    },
+    {
+      "identifier": "transfer-commands",
+      "description": "What the transfer panel needs to pause, cancel and size itself",
+      "permissions": [
+        "allow-list-children", "allow-stream-children", "allow-cancel-listing", "allow-file-image", "allow-list-downloads",
+        "allow-download-image", "allow-cancel-transfer", "allow-pause-transfer", "allow-fit-transfer-window", "allow-dismiss-transfer-window",
+        "allow-get-settings", "allow-set-window-effect"
+      ]
+    },
+    {
+      "identifier": "menu-popup-commands",
+      "description": "What the context menu window needs to place, hide and hand focus back",
+      "permissions": [
+        "allow-list-children", "allow-stream-children", "allow-cancel-listing", "allow-menu-popup-screen", "allow-place-menu-popup",
+        "allow-hide-menu-popup", "allow-pass-menu-clicks", "allow-focus-main-window", "allow-list-downloads"
+      ]
+    }
+  ]
+}

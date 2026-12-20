@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "menu-popup-window",
+  "description": "The context menu window reaches only the app commands it calls",
+  "windows": ["menu-popup"],
+  "permissions": ["menu-popup-commands"]
+}

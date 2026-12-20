@@ -3,5 +3,5 @@
   "identifier": "properties",
   "description": "Properties windows, one per item, which close themselves from the OK and Cancel buttons and draw their own title bar",
   "windows": ["properties-*"],
-  "permissions": ["core:default", "core:window:allow-close", "core:window:allow-minimize", "core:window:allow-start-dragging"]
+  "permissions": ["core:default", "core:window:allow-close", "core:window:allow-minimize", "core:window:allow-start-dragging", "properties-commands"]
 }

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main-window",
-  "description": "The main window draws its own title bar, so its buttons and corners drive the window",
+  "description": "The main window draws its own title bar, so its buttons and corners drive the window; it hosts every action, so it gets every app command",
   "windows": ["main"],
-  "permissions": ["core:window:allow-toggle-maximize", "core:window:allow-close", "core:window:allow-start-resize-dragging"]
+  "permissions": ["core:window:allow-toggle-maximize", "core:window:allow-close", "core:window:allow-start-resize-dragging", "main-commands"]
 }

@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "transfer-window",
+  "description": "The transfer panel reaches only the app commands it calls",
+  "windows": ["transfer"],
+  "permissions": ["transfer-commands"]
+}

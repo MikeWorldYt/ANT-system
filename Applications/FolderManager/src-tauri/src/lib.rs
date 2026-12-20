@@ -1,4 +1,6 @@
 // Library root so the app builds as both a desktop binary and a Tauri library.
+#[cfg(test)]
+mod acl_tests;
 mod app;
 mod commands;
 mod domain;
@@ -55,10 +57,10 @@ pub fn run() {
         })
         .setup(move |app| {
             use tauri::Manager;
-            let remembered = infra::storage::pointer::app_file(app.handle()).ok().and_then(|f| infra::storage::pointer::read(&f));
-            let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(std::path::Path::to_path_buf));
             // Before this launch adds its storage to the list, so the list still holds only what older versions opened.
             services::settings_trust::seed();
+            let remembered = infra::storage::pointer::app_file(app.handle()).ok().and_then(|f| infra::storage::pointer::read(&f));
+            let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(std::path::Path::to_path_buf));
             let state = app.state::<Storage>();
             state.reset(infra::storage::location::launch_start(arg, remembered, cwd, exe_dir));
             if let Ok(root) = state.root() {
@@ -218,10 +220,10 @@ pub fn run() {
             commands::set_user_flag,
             settings::get_settings,
             settings::set_setting,
-            settings::open_link,
-            settings::set_window_effect,
             settings::pending_settings,
             settings::confirm_settings,
+            settings::open_link,
+            settings::set_window_effect,
             commands::check_update,
             commands::start_update,
             commands::search_nodes,
