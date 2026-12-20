@@ -12,7 +12,7 @@ use super::rename::cascade_linked;
 use super::{child_rel, editable_target, ensure_free, finish, load_synced_at, persist, scope, subtrees, Mutation};
 use crate::domain::error::{FmError, R};
 use crate::domain::names::editable_part;
-use crate::infra::fs_safe::{join_rel, recheck_links, same_name, validate_component, Journal, StorageLock};
+use crate::infra::fs_safe::{join_rel, pin_links, same_name, validate_component, Journal, StorageLock};
 use crate::services::automations::dictionary::rename_node_refs;
 use crate::services::tree::tree_store::{self, get_node, get_node_mut};
 use plan::{groups, renamed, IdKind};
@@ -76,9 +76,7 @@ pub fn reorder_ids(root: &Path, parent: &[String], targets: &[IdTarget]) -> R<Mu
     let old_rels: Vec<Vec<String>> = renames.iter().map(|(old, _, _)| child_rel(parent, old)).collect();
     let before = subtrees(&data, &old_rels);
     let temps: Vec<String> = (0..renames.len()).map(|i| format!("~fm-reorder-{}-{i}", std::process::id())).collect();
-    for (old, _, _) in &renames {
-        recheck_links(root, &parent_abs.join(old))?;
-    }
+    let pins = renames.iter().map(|(old, _, _)| pin_links(root, &parent_abs.join(old))).collect::<R<Vec<_>>>()?;
     let mut journal = Journal::new();
     for ((old, _, _), temp) in renames.iter().zip(&temps) {
         if let Err(e) = journal.rename(&parent_abs.join(old), &parent_abs.join(temp)) {
@@ -90,6 +88,7 @@ pub fn reorder_ids(root: &Path, parent: &[String], targets: &[IdTarget]) -> R<Mu
             return Err(journal.abort("reorder", e));
         }
     }
+    drop(pins);
     if let Some(siblings) = get_node_mut(&mut data, parent) {
         let entries: Vec<Option<Value>> = renames.iter().map(|(old, _, _)| siblings.remove(old.as_str())).collect();
         for ((_, new, _), entry) in renames.iter().zip(entries) {

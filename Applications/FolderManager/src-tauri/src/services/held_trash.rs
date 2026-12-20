@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::domain::config::TRASH_DIR;
 use crate::domain::error::{FmError, R};
-use crate::infra::fs_safe::{io_err, recheck_links, resolve};
+use crate::infra::fs_safe::{io_err, pin_above, pin_into, pin_links, recheck_links, resolve};
 use crate::services::ops_log;
 
 pub const HOLD: Duration = Duration::from_secs(2 * 60 * 60);
@@ -35,16 +35,16 @@ fn hold_in(root: &Path, path: &Path) -> Result<(), String> {
         .map(|n| bin.join(format!("{}-{n}", now_ms())))
         .find(|p| !p.exists())
         .ok_or("no free name in the trash")?;
-    let check = || recheck_links(root, &entry).map_err(|e| e.to_string());
-    check()?;
-    fs::create_dir_all(&entry).map_err(|e| io_err("create the trash entry", &entry, &e).to_string())?;
+    pin_links(root, &entry).and_then(|_pin| fs::create_dir_all(&entry).map_err(|e| io_err("create the trash entry", &entry, &e))).map_err(|e| e.to_string())?;
     if fresh {
         crate::infra::storage::db::hide(&bin);
     }
-    check()?;
-    fs::write(entry.join(ORIGIN), rel.to_string_lossy().as_bytes()).map_err(|e| io_err("note the origin", &entry, &e).to_string())?;
-    check()?;
-    if let Err(e) = fs::rename(path, entry.join(name)) {
+    pin_into(root, &entry).and_then(|_pin| fs::write(entry.join(ORIGIN), rel.to_string_lossy().as_bytes()).map_err(|e| io_err("note the origin", &entry, &e))).map_err(|e| e.to_string())?;
+    // The item may itself be a link, which goes to the trash as it is; the entry is released before a failed one is cleared.
+    let pins = pin_into(root, &entry).and_then(|to| pin_above(root, path).map(|from| (to, from))).map_err(|e| e.to_string())?;
+    let moved = fs::rename(path, entry.join(name));
+    drop(pins);
+    if let Err(e) = moved {
         if let Err(r) = fs::remove_dir_all(&entry) {
             eprintln!("Could not remove the empty trash entry {}: {r}", entry.display());
         }
@@ -113,11 +113,12 @@ pub fn undo_last(root: &Path) -> R<Option<PathBuf>> {
         return Err(FmError::Internal { message: format!("{} already exists, so the deleted item was not put back", origin.display()) });
     }
     if let Some(parent) = origin.parent() {
-        recheck_links(root, parent)?;
-        fs::create_dir_all(parent).map_err(|e| io_err("make the folder again", parent, &e))?;
+        pin_links(root, parent).and_then(|_pin| fs::create_dir_all(parent).map_err(|e| io_err("make the folder again", parent, &e)))?;
     }
-    recheck_links(root, &origin)?;
+    // The trash entry is released before it is cleared away.
+    let pins = (pin_above(root, &last.item)?, pin_links(root, &origin)?);
     let back = fs::rename(&last.item, &origin);
+    drop(pins);
     ops_log::outcome(root, "restore (Ctrl+Z)", &ops_log::rel(root, &origin), &back);
     back.map_err(|e| io_err("put back from the trash", &last.item, &e))?;
     if let Err(e) = fs::remove_dir_all(&last.dir) {
@@ -131,12 +132,16 @@ pub fn undo_last(root: &Path) -> R<Option<PathBuf>> {
 pub fn flush(root: &Path, older_than: Option<Duration>, recycle: impl FnOnce(&[PathBuf]) -> Vec<Result<(), String>>) -> Vec<String> {
     let limit = older_than.map(|d| now_ms().saturating_sub(d.as_millis()));
     let mut failures = Vec::new();
-    // A trash folder swapped for a link would hand the Recycle Bin items from outside the storage.
+    let mut pins = Vec::new();
+    // A trash folder swapped for a link would hand the Recycle Bin items from outside the storage, so each entry stays held until the shell is done.
     let due: Vec<Entry> = entries(root)
         .into_iter()
         .filter(|e| limit.is_none_or(|l| e.held_ms <= l))
-        .filter(|e| match recheck_links(root, &e.dir) {
-            Ok(()) => true,
+        .filter(|e| match pin_above(root, &e.item) {
+            Ok(pin) => {
+                pins.push(pin);
+                true
+            }
             Err(why) => {
                 failures.push(format!("{}: {why}", e.item.display()));
                 false
@@ -145,6 +150,7 @@ pub fn flush(root: &Path, older_than: Option<Duration>, recycle: impl FnOnce(&[P
         .collect();
     // The whole batch goes in one call, which answers item by item.
     let results = recycle(&due.iter().map(|e| e.item.clone()).collect::<Vec<_>>());
+    drop(pins);
     for (e, sent) in due.into_iter().zip(results) {
         ops_log::outcome(root, "to Recycle Bin", &e.origin.replace('\\', "/"), &sent);
         match sent {
@@ -256,6 +262,25 @@ mod tests {
         assert!(root.join("100.A").is_dir());
         assert!(crate::test_support::names(outside.path()).is_empty());
         fs::remove_dir(&trash).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_due_entry_stays_held_while_the_recycle_bin_takes_it() {
+        let dir = TempDir::new("held-trash-held");
+        let root = dir.path();
+        fs::create_dir_all(root.join("100.A")).unwrap();
+        fs::write(root.join("100.A/x.txt"), "x").unwrap();
+        hold(root, &root.join("100.A/x.txt")).unwrap();
+        let trash = root.join(TRASH_DIR);
+        let failures = flush(root, None, |items| {
+            items.iter().map(|p| {
+                assert!(fs::rename(p.parent().unwrap(), trash.join("swapped")).is_err());
+                fs::remove_file(p).map_err(|e| e.to_string())
+            }).collect()
+        });
+        assert!(failures.is_empty(), "{failures:?}");
+        assert!(!trash.exists());
     }
 
     #[test]

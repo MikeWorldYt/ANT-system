@@ -12,7 +12,7 @@ use crate::infra::scan::visible_folders;
 use crate::platform::shortcuts::create_shortcuts;
 use crate::domain::tree_types::type_base;
 use crate::domain::error::{FmError, R};
-use crate::infra::fs_safe::{dir_entries, io_err, join_rel, recheck_links, resolve, validate_component, Journal, StorageLock};
+use crate::infra::fs_safe::{dir_entries, io_err, join_rel, pin_into, pin_links, resolve, validate_component, Journal, StorageLock};
 use crate::infra::storage::info::{field_of, read_info, write_info};
 use crate::services::tree::tree_store::{self, delete_key, get_type};
 
@@ -54,12 +54,11 @@ pub fn deliver(root: &Path, rel: &[String], date: &str, all: bool) -> R<Mutation
     let sources = if all { children_of(&target.abs)? } else { output_sources(rel, &target.abs)? };
     let title = title_of(rel.last().map_or("", String::as_str));
     let (dest, name) = free_name(&outcomes, &format!("({date})_{title}"));
-    recheck_links(root, &dest)?;
-    fs::create_dir(&dest).map_err(|e| io_err("create outcome", &dest, &e))?;
+    pin_links(root, &dest).and_then(|_pin| fs::create_dir(&dest).map_err(|e| io_err("create outcome", &dest, &e)))?;
     let mut journal = Journal::new();
     for src in &sources {
         let (Some(file), Some(from)) = (src.file_name(), src.parent()) else { continue };
-        let moved = recheck_links(root, from).and_then(|()| recheck_links(root, &dest)).and_then(|()| journal.rename(src, &dest.join(file)));
+        let moved = pin_into(root, from).and_then(|from_pin| pin_into(root, &dest).map(|to_pin| (from_pin, to_pin))).and_then(|_pins| journal.rename(src, &dest.join(file)));
         if let Err(error) = moved {
             return Err(journal.abort("deliver output", error));
         }
@@ -102,7 +101,7 @@ pub fn restore(root: &Path, rel: &[String]) -> R<Mutation> {
                 warnings.push(format!("{} already exists, the delivered copy was not restored", name.to_string_lossy()));
                 continue;
             }
-            recheck_links(root, &dir)?;
+            let _pin = pin_into(root, &dir)?;
             if file.is_dir() {
                 copy_tree(&file, &to).map_err(|message| FmError::Internal { message })?;
             } else {
@@ -110,8 +109,7 @@ pub fn restore(root: &Path, rel: &[String]) -> R<Mutation> {
             }
         }
         let link_path = dir.join(&link);
-        recheck_links(root, &dir)?;
-        fs::remove_file(&link_path).map_err(|e| io_err("remove link", &link_path, &e))?;
+        pin_links(root, &link_path).and_then(|_pin| fs::remove_file(&link_path).map_err(|e| io_err("remove link", &link_path, &e)))?;
     }
     tree_store::sync_branch(root, &mut data, rel)?;
     tree_store::save(root, &data)?;

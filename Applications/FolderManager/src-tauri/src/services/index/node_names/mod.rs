@@ -14,7 +14,7 @@ use crate::services::backup::stamp::local_date;
 use crate::infra::storage::core_dir::logs_dir;
 use crate::domain::config::OWNER_KEYS;
 use crate::domain::error::R;
-use crate::infra::fs_safe::{io_err, recheck_links, Journal, StorageLock};
+use crate::infra::fs_safe::{io_err, pin_links, Journal, StorageLock};
 use crate::infra::scan::is_real_dir;
 use crate::infra::storage::info::{field_of, read_info, write_info};
 use crate::services::tree::depth;
@@ -109,7 +109,7 @@ fn is_free(dir: &Path, node: &Mapping, from: &str, to: &str) -> bool {
 fn rename_entry(dir: &Path, node: &mut Mapping, rel: &[String], old: &str, new: &str, journal: &mut Journal, renames: &mut Vec<Rename>) -> R<()> {
     // The walk keeps `dir` as the root joined with `rel`, so the root is that many levels up.
     let root = dir.ancestors().nth(rel.len()).unwrap_or(dir);
-    recheck_links(root, &dir.join(old))?;
+    let _pin = pin_links(root, &dir.join(old))?;
     journal.rename(&dir.join(old), &dir.join(new))?;
     if let Some(entry) = node.remove(old) {
         node.insert(Value::String(new.to_string()), entry);

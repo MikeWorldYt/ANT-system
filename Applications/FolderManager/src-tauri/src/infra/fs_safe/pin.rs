@@ -15,24 +15,36 @@ pub(crate) struct LinkPin {
     _held: Vec<File>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Upto {
+    Above,
+    Looked,
+    Held,
+}
+
 pub(crate) fn pin_links(root: &Path, path: &Path) -> R<LinkPin> {
-    pin(root, path, true)
+    pin(root, path, Upto::Looked)
 }
 
 // A source from another app may itself be a link, which a move takes as it is, so only the folders above it are checked.
 pub(crate) fn pin_above(root: &Path, path: &Path) -> R<LinkPin> {
-    pin(root, path, false)
+    pin(root, path, Upto::Above)
+}
+
+// For a folder things land in under names picked later: it is held too, since nothing renames or deletes it.
+pub(crate) fn pin_into(root: &Path, dir: &Path) -> R<LinkPin> {
+    pin(root, dir, Upto::Held)
 }
 
 #[cfg(not(windows))]
-fn pin(root: &Path, path: &Path, leaf: bool) -> R<LinkPin> {
-    let checked = if leaf || path == root { path } else { path.parent().unwrap_or(path) };
+fn pin(root: &Path, path: &Path, upto: Upto) -> R<LinkPin> {
+    let checked = if upto != Upto::Above || path == root { path } else { path.parent().unwrap_or(path) };
     super::recheck_links(root, checked).map(|()| LinkPin::default())
 }
 
 // Each folder is opened as itself, never through a link, and judged on that handle; the last part is only looked at, since the change renames or deletes it.
 #[cfg(windows)]
-fn pin(root: &Path, path: &Path, leaf: bool) -> R<LinkPin> {
+fn pin(root: &Path, path: &Path, upto: Upto) -> R<LinkPin> {
     let Ok(inside) = path.strip_prefix(root) else {
         return Err(FmError::InvalidPath { rel_parts: Vec::new(), reason: format!("{} is outside the storage", path.display()) });
     };
@@ -48,16 +60,17 @@ fn pin(root: &Path, path: &Path, leaf: bool) -> R<LinkPin> {
     let mut current = root.to_path_buf();
     for (i, part) in rel_parts.iter().enumerate() {
         let last = i + 1 == rel_parts.len();
-        if last && !leaf {
+        if last && upto == Upto::Above {
             break;
         }
+        let hold = !last || upto == Upto::Held;
         current.push(part);
-        let Some(file) = open(&current, !last)? else { break };
+        let Some(file) = open(&current, hold)? else { break };
         let meta = file.metadata().map_err(|e| super::io_err("inspect path", &current, &e))?;
         if super::redirects(&current, &meta)? {
             return Err(FmError::InvalidPath { rel_parts: rel_parts.clone(), reason: format!("{part} is a link or junction") });
         }
-        if !last {
+        if hold {
             held.push(file);
         }
     }
@@ -128,6 +141,21 @@ mod tests {
         fs::rename(p("01.A/02.B"), p("01.A/03.C/02.B")).unwrap();
         fs::remove_dir(p("01.A/03.C/02.B")).unwrap();
         assert!(names(&p("01.A/03.C")).is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_pinned_to_land_in_is_held_itself_yet_takes_new_entries() {
+        let dir = TempDir::new("pin-into");
+        dir.mkdir("01.A/02.B");
+        let p = |n: &str| dir.path().join(n);
+        let pin = pin_into(dir.path(), &p("01.A/02.B")).unwrap();
+        assert!(fs::rename(p("01.A/02.B"), p("01.A/02.Old")).is_err());
+        fs::write(p("01.A/02.B/a.txt"), "a").unwrap();
+        fs::create_dir(p("01.A/02.B/03.C")).unwrap();
+        drop(pin);
+        fs::rename(p("01.A/02.B"), p("01.A/02.Old")).unwrap();
+        assert_eq!(names(&p("01.A/02.Old")), ["03.C", "a.txt"]);
     }
 
     #[cfg(windows)]

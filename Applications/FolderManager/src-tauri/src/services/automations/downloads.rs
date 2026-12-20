@@ -10,7 +10,7 @@ use super::node_path::{self, Made};
 use super::plan::{check_targets, plan_with, project_of, Picks, PlannedFile};
 use super::run_order::run_order;
 use crate::domain::error::{FmError, R};
-use crate::infra::fs_safe::{io_err, recheck_links, resolve, validate_component, write_atomic};
+use crate::infra::fs_safe::{io_err, pin_into, pin_links, resolve, validate_component, write_atomic};
 use crate::services::mutations;
 
 pub fn dictionary_path() -> PathBuf {
@@ -72,9 +72,7 @@ fn move_to(base: &Path, from: &Path, to: &Path) -> R<()> {
     if to.exists() && !same {
         return Err(FmError::InvalidName { name: to.display().to_string(), reason: "a file with this name is already there".to_string() });
     }
-    for dir in [from, to].into_iter().filter_map(Path::parent) {
-        recheck_links(base, dir)?;
-    }
+    let _pins = [from, to].into_iter().filter_map(Path::parent).map(|dir| pin_into(base, dir)).collect::<R<Vec<_>>>()?;
     fs::rename(from, to).map_err(|e| io_err("move the file", from, &e))
 }
 
@@ -93,7 +91,7 @@ fn send_to_node(storage: &Path, (base, dir): (&Path, &Path), row: &PlannedFile, 
 
 // The copy into the storage can outlast the check, so the original's folders are walked again before it goes.
 fn remove_original(base: &Path, path: &Path) -> Result<(), String> {
-    recheck_links(base, path).map_err(|e| e.to_string())?;
+    let _pin = pin_links(base, path).map_err(|e| e.to_string())?;
     fs::remove_file(path).map_err(|e| e.to_string())
 }
 
@@ -129,8 +127,7 @@ pub fn apply(storage: &Path, base: &Path, sub: &[String], rows: &[PlannedFile]) 
     for row in rows {
         let (Some(folder), None) = (subfolder(row), &row.target) else { continue };
         let target = dir.join(folder);
-        recheck_links(base, &target)?;
-        fs::create_dir_all(&target).map_err(|e| io_err("create the folder", &target, &e))?;
+        pin_links(base, &target).and_then(|_pin| fs::create_dir_all(&target).map_err(|e| io_err("create the folder", &target, &e)))?;
         move_to(base, &dir.join(&row.file), &target.join(&row.name))?;
         changed += 1;
     }
@@ -207,6 +204,22 @@ mod tests {
         }
         assert!(remove_original(dir.path(), &link.join("a.txt")).is_err());
         assert!(outside.path().join("a.txt").is_file());
+        fs::remove_dir(&link).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_rename_inside_a_junction_folder_is_refused() {
+        let dir = TempDir::new("downloads-rename-junction");
+        let outside = TempDir::new("downloads-rename-junction-outside");
+        fs::write(outside.path().join("a.txt"), "a").unwrap();
+        let link = dir.path().join("Docs");
+        if !crate::test_support::junction(&link, outside.path()) {
+            eprintln!("skipped: could not create a junction");
+            return;
+        }
+        assert!(matches!(move_to(dir.path(), &link.join("a.txt"), &link.join("b.txt")), Err(FmError::InvalidPath { .. })));
+        assert_eq!(crate::test_support::names(outside.path()), ["a.txt"]);
         fs::remove_dir(&link).unwrap();
     }
 
