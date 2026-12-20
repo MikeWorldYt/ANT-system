@@ -7,6 +7,10 @@ use super::fetch::valid_sha256;
 #[cfg(windows)]
 use super::zip_limits::MAX_EXPANDED_BYTES;
 use crate::domain::error::R;
+#[cfg(not(windows))]
+use crate::platform::process::run_with_timeout;
+#[cfg(not(windows))]
+use std::time::Duration;
 
 #[cfg(any(test, not(windows)))]
 pub fn hash_from(output: &str) -> R<String> {
@@ -28,10 +32,11 @@ pub fn sha256_file(file: &Path) -> R<String> {
     let tools: [(&str, &[&str]); 2] = [("sha256sum", &[]), ("shasum", &["-a", "256"])];
     let mut last = String::new();
     for (exe, args) in tools {
-        match std::process::Command::new(exe).args(args).arg(file).output() {
-            Ok(out) if out.status.success() => return hash_from(&String::from_utf8_lossy(&out.stdout)),
-            Ok(out) => last = String::from_utf8_lossy(&out.stderr).trim().to_string(),
-            Err(e) => last = format!("{exe}: {e}"),
+        let mut cmd = std::process::Command::new(exe);
+        match run_with_timeout(cmd.args(args).arg(file), exe, None, Duration::from_secs(120)) {
+            Ok(out) if out.status.success() => return hash_from(&out.stdout),
+            Ok(out) => last = out.stderr,
+            Err(e) => last = e,
         }
     }
     Err(fail(format!("Could not compute the sha256: {last}")))
@@ -58,9 +63,10 @@ pub fn expand(zip: &Path, dest: &Path) -> R<()> {
 
 #[cfg(not(windows))]
 pub fn expand(zip: &Path, dest: &Path) -> R<()> {
-    match std::process::Command::new("unzip").arg("-q").arg(zip).arg("-d").arg(dest).output() {
+    let mut cmd = std::process::Command::new("unzip");
+    match run_with_timeout(cmd.arg("-q").arg(zip).arg("-d").arg(dest), "unzip", None, Duration::from_secs(120)) {
         Ok(out) if out.status.success() => Ok(()),
-        Ok(out) => Err(fail(format!("Could not expand the extension: {}", String::from_utf8_lossy(&out.stderr).trim()))),
-        Err(e) => Err(fail(format!("Could not expand the extension: unzip is not available ({e})"))),
+        Ok(out) => Err(fail(format!("Could not expand the extension: {}", out.stderr))),
+        Err(e) => Err(fail(format!("Could not expand the extension: {e}"))),
     }
 }
