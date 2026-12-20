@@ -34,16 +34,47 @@ pub fn launch_updater(beta: bool) -> R<()> {
     let json = fetch(channel_url(beta)).map_err(|e| fail(format!("the update channel could not be read ({e})")))?;
     let release = newer_release(Some(json))?.ok_or_else(|| fail("the update channel offers no newer version"))?;
     check_api_digest(&release)?;
-    let dir = std::env::temp_dir().join(format!("FolderManager-update-{}", hex_token(8).map_err(fail)?));
+    discard_stale();
+    let dir = std::env::temp_dir().join(format!("{UPDATE_DIR_PREFIX}{}", hex_token(8).map_err(fail)?));
     std::fs::create_dir(&dir).map_err(|e| io_err("create the update folder", &dir, &e))?;
     let installer = dir.join(INSTALLER_ASSET);
-    let checked = download(&release.installer_url, &installer).and_then(|()| verify(&installer, &release.sha256));
-    if let Err(e) = checked {
-        discard(&dir);
-        return Err(e);
-    }
+    let held = match download(&release.installer_url, &installer).and_then(|()| verify(&installer, &release.sha256)) {
+        Ok(file) => file,
+        Err(e) => {
+            discard(&dir);
+            return Err(e);
+        }
+    };
     // /UPDATE skips the NSIS "uninstall the previous version" page and removes it quietly; /P shows only the progress bar.
-    Command::new(&installer).args(["/P", "/UPDATE"]).current_dir(&dir).spawn().map(drop).map_err(|e| io_err("start the installer", &installer, &e))
+    let started = Command::new(&installer).args(["/P", "/UPDATE"]).current_dir(&dir).spawn();
+    // Released only once the process maps the image, which itself blocks writes to the file from then on.
+    drop(held);
+    if let Err(e) = started {
+        discard(&dir);
+        return Err(io_err("start the installer", &installer, &e));
+    }
+    Ok(())
+}
+
+const UPDATE_DIR_PREFIX: &str = "FolderManager-update-";
+
+// A launched installer outlives this process, so its folder can only be removed on the next update.
+fn discard_stale() {
+    let tmp = std::env::temp_dir();
+    let entries = match std::fs::read_dir(&tmp) {
+        Ok(entries) => entries,
+        Err(e) => {
+            crate::log_error!("Could not list {}: {e}", tmp.display());
+            return;
+        }
+    };
+    for entry in entries {
+        match entry {
+            Ok(entry) if entry.file_name().to_string_lossy().starts_with(UPDATE_DIR_PREFIX) && entry.file_type().is_ok_and(|t| t.is_dir()) => discard(&entry.path()),
+            Ok(_) => {}
+            Err(e) => crate::log_error!("Could not read an entry of {}: {e}", tmp.display()),
+        }
+    }
 }
 
 // Extra defense: when the Releases API answers (it is rate limited), its digest must agree with latest.json.
@@ -70,11 +101,17 @@ fn download(url: &str, to: &Path) -> R<()> {
         .map_err(|e| fail(format!("the installer could not be downloaded ({e})")))
 }
 
-fn verify(file: &Path, expected: &str) -> R<()> {
-    let bytes = std::fs::read(file).map_err(|e| io_err("read the installer", file, &e))?;
+// The handle denies write and delete sharing, so the bytes hashed here are the ones started while it is held.
+fn verify(file: &Path, expected: &str) -> R<std::fs::File> {
+    use std::io::Read;
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
+    let mut held = std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(file).map_err(|e| io_err("open the installer", file, &e))?;
+    let mut bytes = Vec::new();
+    held.read_to_end(&mut bytes).map_err(|e| io_err("read the installer", file, &e))?;
     let actual = sha256_hex(&bytes)?;
     if actual == expected {
-        return Ok(());
+        return Ok(held);
     }
     Err(fail(format!("the installer does not match the SHA-256 of the release (expected {expected}, got {actual})")))
 }
@@ -129,5 +166,18 @@ mod tests {
         std::fs::write(&file, "abd").unwrap();
         let err = verify(&file, ABC).unwrap_err();
         assert!(err.to_string().contains("does not match"), "{err}");
+    }
+
+    #[test]
+    fn a_verified_installer_cannot_be_replaced_while_held() {
+        let dir = TempDir::new("updater-held");
+        let file = dir.path().join(INSTALLER_ASSET);
+        std::fs::write(&file, "abc").unwrap();
+        let held = verify(&file, ABC).unwrap();
+        assert!(std::fs::write(&file, "abd").is_err());
+        assert!(std::fs::rename(&file, dir.path().join("moved.exe")).is_err());
+        assert!(std::fs::remove_file(&file).is_err());
+        drop(held);
+        assert_eq!(std::fs::read(&file).unwrap(), b"abc");
     }
 }
