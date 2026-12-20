@@ -133,6 +133,21 @@ fn approve_with(dir: &Path, root: &Path, keys: &[&str], saved: &HashMap<String, 
     write(dir, &record(dir, root), &lines)
 }
 
+fn follow_with(dir: &Path, old_key: &str, new: &Path) -> R<()> {
+    let (from, to) = (dir.join(format!("{old_key}.txt")), record(dir, new));
+    if !from.is_file() || to.exists() {
+        return Ok(());
+    }
+    fs::rename(&from, &to).map_err(|e| io_err("move file", &from, &e))
+}
+
+// A rename made in this app on this machine keeps its confirmations; a storage renamed or moved outside it is asked about again.
+pub fn follow(old_key: &str, new: &Path) {
+    if let Err(e) = dir().and_then(|d| follow_with(&d, old_key, new)) {
+        crate::log_error!("Could not keep the confirmed settings of {} after its rename: {e}", new.display());
+    }
+}
+
 fn saved(root: &Path) -> R<HashMap<String, String>> {
     Ok(Store::open_existing(root)?.map(|s| s.settings()).transpose()?.unwrap_or_default())
 }
