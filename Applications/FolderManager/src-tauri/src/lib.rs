@@ -74,11 +74,15 @@ pub fn run() {
             // What a closed session left in the trash goes to the Recycle Bin first; after that, each deletion once its two hours are up.
             std::thread::spawn(move || {
                 let mut older_than = None;
+                let mut reported = std::collections::HashSet::new();
                 loop {
                     if let Ok(root) = held.state::<Storage>().root() {
-                        for failure in services::held_trash::flush(&root, older_than, platform::recycle::send_many_to_recycle_bin) {
+                        // A drive without a Recycle Bin fails the same entry every pass, so only a failure the last pass did not have is logged.
+                        let failures: std::collections::HashSet<String> = services::held_trash::flush(&root, older_than, platform::recycle::send_many_to_recycle_bin).into_iter().collect();
+                        for failure in failures.difference(&reported) {
                             crate::log_error!("Could not send a held deletion to the Recycle Bin: {failure}");
                         }
+                        reported = failures;
                     }
                     older_than = Some(services::held_trash::HOLD);
                     std::thread::sleep(TRASH_SWEEP);
