@@ -9,7 +9,7 @@ use super::host::Watchers;
 use super::{guard, tray};
 use crate::domain::error::{FmError, R};
 
-const HANDOFF_WAIT: Duration = Duration::from_secs(10);
+const HANDOFF_WAIT: Duration = Duration::from_secs(60);
 
 #[derive(Debug)]
 enum Role {
