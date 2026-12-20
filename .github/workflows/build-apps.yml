@@ -101,7 +101,7 @@ jobs:
       - name: Fetch the ffmpeg sidecar
         if: steps.kind.outputs.tauri == 'true' && hashFiles(format('Applications/{0}/src-tauri/binaries/fetch-ffmpeg.ps1', matrix.app)) != ''
         run: ./src-tauri/binaries/fetch-ffmpeg.ps1
-      - run: rustup toolchain install stable --profile minimal
+      - run: rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: ${{ steps.kind.outputs.crate }} -> target
@@ -154,7 +154,7 @@ jobs:
           $pkg = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $crate = (Select-String -Path src-tauri/Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
           if ($pkg -ne $conf -or $crate -ne $conf) { throw "package.json '$pkg' and Cargo.toml '$crate' must match tauri.conf.json '$conf'" }
-          rustup toolchain install stable --profile minimal
+          rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
           pnpm install --frozen-lockfile
           pnpm tauri build --bundles nsis -- --locked
           New-Item -ItemType Directory -Force build-dist | Out-Null
@@ -167,7 +167,7 @@ jobs:
         working-directory: Applications/${{ matrix.app }}
         shell: pwsh
         run: |
-          rustup toolchain install stable --profile minimal
+          rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
           cargo build --release --locked
           New-Item -ItemType Directory -Force build-dist | Out-Null
           Copy-Item target/release/create-new-storage.exe "build-dist/${{ matrix.app }}.exe"
@@ -242,7 +242,7 @@ jobs:
         if: steps.kind.outputs.tauri == 'true'
         with:
           node-version: 24
-      - run: rustup toolchain install stable --profile minimal
+      - run: rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
       - name: Build (Tauri)
         if: steps.kind.outputs.tauri == 'true'
         run: |
