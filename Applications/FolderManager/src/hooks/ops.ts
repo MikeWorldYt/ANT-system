@@ -13,7 +13,7 @@ import { runIntake } from "./intake";
 import { checkRootFolders } from "./root-check";
 import { checkExtraReviews } from "./extra-reviews";
 import { checkSupportUpgrade } from "./support-upgrade";
-import { onScreen, relist, relistSystem, rereadKept, visibleLevels } from "./relist";
+import { onScreen, relist, relistSystem, rereadKept, visibleLevels, whileArriving } from "./relist";
 import { loadOther, loadOtherVirtual } from "./split";
 import { dropNotice, type Notice } from "./drop-summary";
 import { applySettings, findNode, followExpanded, hydrate, isVirtualShown, keyOf, lastSelection, leaveVirtual, listed, notify, outermost, patchLevels, pruneSelection, reveal, select, selectedNode, serializeSetting, setBusy, setTree, sortOf, startEdit, state, virtualRoot, type Settings } from "../services/store/state";
@@ -584,7 +584,7 @@ export const dropFiles = async (target: string[], paths: string[]): Promise<void
   if (refusedAsNative(target)) return;
   const ok = await run(
     async () => {
-      const { mutation, placed, conflicts } = await api.dropFiles(target, paths);
+      const { mutation, placed, conflicts } = await whileArriving(target, api.dropFiles(target, paths));
       await applyMutation(mutation);
       doneNotice = dropNotice(placed, mutation.warnings);
       // Each worknode already in the storage gets its own question; only the ones answered "Replace" come back.
@@ -678,7 +678,7 @@ export const pasteFiles = async (target: string[]): Promise<void> => {
   if (refusedAsNative(target)) return;
   const ok = await run(
     async () => {
-      const { mutation, placed } = await api.pasteFiles(target);
+      const { mutation, placed } = await whileArriving(target, api.pasteFiles(target));
       await applyMutation(mutation);
       doneNotice = dropNotice(placed, mutation.warnings);
     },
@@ -692,7 +692,7 @@ export const moveFiles = (sources: string[][], target: string[], copy: boolean) 
   run(
     async () => {
       if (!copy) selectionAfterMoving(sources);
-      const { mutation, placed } = await api.moveFilesIn(sources, target, copy);
+      const { mutation, placed } = await whileArriving(target, api.moveFilesIn(sources, target, copy));
       await applyMutation(mutation);
       if (!copy) noteFileMoves(sources, placed);
       doneNotice = dropNotice(placed, mutation.warnings);
