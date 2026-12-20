@@ -9,7 +9,7 @@ use crate::infra::scan::visible_folders;
 use crate::domain::tree_types::type_base;
 use crate::domain::config::{MEDIA_NODES, SUPPORT_NODES};
 use crate::domain::error::{FmError, R};
-use crate::infra::fs_safe::{join_rel, same_name, validate_component, Journal, StorageLock};
+use crate::infra::fs_safe::{join_rel, pin_into, same_name, validate_component, Journal, StorageLock};
 use crate::services::tree::tree_store::{self, get_node, get_node_mut, rename_key};
 
 pub fn rename_node(root: &Path, rel: &[String], new_editable: &str) -> R<Mutation> {
@@ -46,7 +46,13 @@ pub fn rename_node(root: &Path, rel: &[String], new_editable: &str) -> R<Mutatio
     let mut journal = Journal::new();
     journal.rename_in(root, &target.abs, &new_abs)?;
     rename_key(&mut data, parent, old_name, &new_name);
+    // The renamed node and the folders above it stay held while its linked folders follow, so none is swapped for a link meanwhile.
+    let held = match pin_into(root, &new_abs) {
+        Ok(pin) => pin,
+        Err(e) => return Err(journal.abort("rename", e)),
+    };
     let mut warnings = cascade_linked(&mut journal, &mut data, &new_abs, &new_rel, old_name, &new_name);
+    drop(held);
     if let Some(node) = get_node_mut(&mut data, &new_rel) {
         if type_base(node.get("type").and_then(Value::as_str).unwrap_or("")) != "WKB" {
             node.remove("status");
@@ -83,7 +89,7 @@ pub(super) fn cascade_linked(
         let prefix = if is_legacy_support(child_old) { legacy } else { word };
         let child_new = format!("{prefix}{new_ed}");
         let renamed = ensure_free(node_abs, get_node(data, node_rel), &child_new, &[child_old.as_str()])
-            .and_then(|_| journal.rename(&node_abs.join(child_old), &node_abs.join(&child_new)));
+            .and_then(|_| journal.rename_in(node_abs, &node_abs.join(child_old), &node_abs.join(&child_new)));
         match renamed {
             Ok(()) => {
                 rename_key(data, node_rel, child_old, &child_new);

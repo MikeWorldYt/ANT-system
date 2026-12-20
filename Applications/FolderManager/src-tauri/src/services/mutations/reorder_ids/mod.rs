@@ -12,7 +12,7 @@ use super::rename::cascade_linked;
 use super::{child_rel, editable_target, ensure_free, finish, load_synced_at, persist, scope, subtrees, Mutation};
 use crate::domain::error::{FmError, R};
 use crate::domain::names::editable_part;
-use crate::infra::fs_safe::{join_rel, pin_links, same_name, validate_component, Journal, StorageLock};
+use crate::infra::fs_safe::{join_rel, pin_into, pin_links, same_name, validate_component, Journal, StorageLock};
 use crate::services::automations::dictionary::rename_node_refs;
 use crate::services::tree::tree_store::{self, get_node, get_node_mut};
 use plan::{groups, renamed, IdKind};
@@ -101,7 +101,13 @@ pub fn reorder_ids(root: &Path, parent: &[String], targets: &[IdTarget]) -> R<Mu
     let mut warnings = Vec::new();
     for (old, new, kind) in &renames {
         if *kind == IdKind::Worknode {
-            warnings.extend(cascade_linked(&mut journal, &mut data, &parent_abs.join(new), &child_rel(parent, new), old, new));
+            let new_abs = parent_abs.join(new);
+            let held = match pin_into(root, &new_abs) {
+                Ok(pin) => pin,
+                Err(e) => return Err(journal.abort("reorder", e)),
+            };
+            warnings.extend(cascade_linked(&mut journal, &mut data, &new_abs, &child_rel(parent, new), old, new));
+            drop(held);
         }
     }
     let mut touched: Vec<Vec<String>> = old_rels.into_iter().chain(renames.iter().map(|(_, new, _)| child_rel(parent, new))).collect();

@@ -7,7 +7,7 @@ use serde_yaml::{Mapping, Value};
 use super::insert;
 use crate::domain::tree_types::META_KEYS;
 use crate::domain::error::{FmError, R};
-use crate::infra::fs_safe::{dir_entries, io_err, pin_links, redirects};
+use crate::infra::fs_safe::{dir_entries, io_err, pin_into, pin_links, redirects};
 use crate::services::index::footprint;
 use crate::services::mutations::{finish, scope, register_ids, Drift, Mutation};
 use crate::services::transfer as progress;
@@ -24,10 +24,10 @@ pub(super) fn copy_folder(
 ) -> R<Mutation> {
     let pins = (pin_links(root, from)?, pin_links(root, to)?);
     fs::create_dir(to).map_err(|e| io_err("create folder", to, &e))?;
-    let copied = copy_contents(from, to, &mut warnings);
+    let copied = copy_contents(root, from, to, &mut warnings);
     drop(pins);
     if let Err(e) = copied {
-        return Err(undo(to, e));
+        return Err(undo(root, to, e));
     }
     strip_uids(&mut entry);
     let placed = depth::limit(root)
@@ -35,7 +35,7 @@ pub(super) fn copy_folder(
         .and_then(|()| footprint::tail_copy(root, &mut data, rel))
         .and_then(|()| tree_store::save(root, &data));
     if let Err(e) = placed {
-        return Err(undo(to, e));
+        return Err(undo(root, to, e));
     }
     // Folders of the copy that had no .ant folder get theirs, with a fresh id, as after add_node.
     let moved = register_ids(root, &mut data, &mut warnings);
@@ -55,7 +55,9 @@ fn strip_uids(node: &mut Mapping) {
 }
 
 // Links and junctions are skipped, not followed, so a copy never pulls in folders from outside the storage.
-fn copy_contents(from: &Path, to: &Path, warnings: &mut Vec<String>) -> R<()> {
+fn copy_contents(root: &Path, from: &Path, to: &Path, warnings: &mut Vec<String>) -> R<()> {
+    // Held while this branch fills, so neither it nor a folder above can be swapped for a junction that aims the copy outside the storage.
+    let _pin = pin_into(root, to)?;
     for entry in dir_entries(from, "list folder")? {
         let path = entry?.path();
         let meta = fs::symlink_metadata(&path).map_err(|e| io_err("inspect path", &path, &e))?;
@@ -65,7 +67,7 @@ fn copy_contents(from: &Path, to: &Path, warnings: &mut Vec<String>) -> R<()> {
             warnings.push(format!("{} is a link and was not copied", path.display()));
         } else if meta.is_dir() {
             fs::create_dir(&target).map_err(|e| io_err("create folder", &target, &e))?;
-            copy_contents(&path, &target, warnings)?;
+            copy_contents(root, &path, &target, warnings)?;
         } else {
             progress::copy(&path, &target).map_err(|e| io_err("copy file", &path, &e))?;
         }
@@ -74,10 +76,11 @@ fn copy_contents(from: &Path, to: &Path, warnings: &mut Vec<String>) -> R<()> {
 }
 
 // The copy's folder was created by this copy, so removing it whole can only take what the copy made.
-fn undo(to: &Path, cause: FmError) -> FmError {
+fn undo(root: &Path, to: &Path, cause: FmError) -> FmError {
     let op = "copy folder".to_string();
-    match fs::remove_dir_all(to) {
+    // A parent swapped for a junction meanwhile would aim the removal outside the storage, so it is pinned first.
+    match pin_links(root, to).and_then(|_pin| fs::remove_dir_all(to).map_err(|e| io_err("delete folder", to, &e))) {
         Ok(()) => FmError::RolledBack { op, cause: cause.to_string() },
-        Err(e) => FmError::Inconsistent { op, cause: cause.to_string(), rollback_errors: vec![io_err("delete folder", to, &e).to_string()] },
+        Err(e) => FmError::Inconsistent { op, cause: cause.to_string(), rollback_errors: vec![e.to_string()] },
     }
 }
