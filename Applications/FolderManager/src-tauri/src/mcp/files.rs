@@ -11,7 +11,7 @@ use super::tools::{args, entry, reads, writes};
 use super::write::{indexed, source};
 use super::Server;
 use crate::domain::error::{FmError, R};
-use crate::infra::fs_safe::{recheck_links, validate_component};
+use crate::infra::fs_safe::{pin_links, validate_component};
 use crate::platform::shortcuts::create_shortcuts;
 use crate::services::tree::tree_store;
 use crate::services::{downloads, mutations, native_guard};
@@ -184,8 +184,7 @@ pub(super) fn call(server: &Server, name: &str, arguments: &Value) -> Result<R<V
                 if to.exists() && !same {
                     return Err(FmError::AlreadyExists { name: new.to_string() });
                 }
-                recheck_links(&base, &from)?;
-                std::fs::rename(&from, &to).map_err(|e| crate::infra::fs_safe::io_err("rename download", &from, &e))?;
+                pin_links(&base, &from).and_then(|_pin| std::fs::rename(&from, &to).map_err(|e| crate::infra::fs_safe::io_err("rename download", &from, &e)))?;
                 Ok(format!("Renamed {:?} to {new:?}", a.rel_parts.join("/")))
             })
         }

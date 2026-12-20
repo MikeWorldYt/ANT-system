@@ -183,6 +183,23 @@ fn past_the_depth_limit_a_given_name_is_the_folder_name_and_never_clashes() {
     assert!(matches!(add_node_named(dir.path(), &leaf, NewKind::Node, Some("status")), Err(FmError::InvalidName { .. })));
 }
 
+#[cfg(windows)]
+#[test]
+fn a_folder_added_below_a_junction_is_refused_and_lands_nowhere_else() {
+    let dir = academic("add-junction");
+    let outside = TempDir::new("add-junction-outside");
+    let leaf = dir.path().join("100.ACADEMIC/01.Math/01.Algebra");
+    std::fs::remove_dir(&leaf).unwrap();
+    if !junction(&leaf, outside.path()) {
+        eprintln!("skipped: could not create a junction");
+        return;
+    }
+    let err = add_node_named(dir.path(), &rel(&["100.ACADEMIC", "01.Math", "01.Algebra"]), NewKind::Node, Some("Notes"));
+    assert!(err.is_err(), "{err:?}");
+    assert!(names(outside.path()).is_empty());
+    std::fs::remove_dir(&leaf).unwrap();
+}
+
 #[test]
 fn the_outcomes_template_names_and_fills_a_new_worknode() {
     let dir = storage("add-template", &["100.WORK/00.Outcomes", "ANT.TEMPLATES/PR.Video-Short/Footage", "ANT.TEMPLATES/PR.Video-Short/.ant"], "100.WORK:\n  type: NODE-L1\n  00.Outcomes: {type: OUT-L2}\n");

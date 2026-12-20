@@ -97,6 +97,23 @@ fn the_preview_gives_each_row_its_own_id_in_the_order_the_apply_takes() {
     assert!(dir.path().join("100.ACADEMIC/Prueba 1").is_dir());
 }
 
+#[cfg(windows)]
+#[test]
+fn a_folder_that_is_a_junction_is_not_renamed() {
+    let dir = storage("resolve-junction", &["100.ACADEMIC"], "100.ACADEMIC:\n  type: NODE-L1\n");
+    let outside = crate::test_support::TempDir::new("resolve-junction-outside");
+    let link = dir.path().join("100.ACADEMIC/Thesis");
+    if !crate::test_support::junction(&link, outside.path()) {
+        eprintln!("skipped: could not create a junction");
+        return;
+    }
+    let done = resolve_invalid(dir.path(), &rel(&["100.ACADEMIC", "Thesis"]), Resolution::Node);
+    assert!(done.is_err(), "{done:?}");
+    assert!(link.exists() && !dir.path().join("100.ACADEMIC/01.Thesis").exists());
+    assert!(crate::test_support::names(outside.path()).is_empty());
+    std::fs::remove_dir(&link).unwrap();
+}
+
 #[test]
 fn identified_folders_and_root_worknodes_are_refused() {
     let dir = storage("resolve-refuse", &["100.ACADEMIC/01.Math", "100.ACADEMIC/Thesis"], TREE);
