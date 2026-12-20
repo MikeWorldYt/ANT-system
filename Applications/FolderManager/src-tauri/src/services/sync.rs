@@ -10,8 +10,7 @@ use crate::infra::storage::db::db_path;
 use crate::services::backup;
 use crate::services::index::review_index;
 use crate::services::scheduler::{self, Task};
-use crate::services::snapshot::snapshot;
-use crate::services::tree::tree_store;
+use crate::services::snapshot::snapshot_data;
 
 pub(crate) const TASK: Task = Task { name: "ANT System Manager Sync", flag: "--sync", start: "12:30", what: "sync" };
 
@@ -51,14 +50,13 @@ fn sync(root: &Path) -> R<()> {
         eprintln!("Sync skipped: {} has no ant.db", root.display());
         return Ok(());
     }
-    let before = tree_store::load(root)?;
-    snapshot(root, Copies::Ignore)?;
-    let after = tree_store::load(root)?;
+    // The synced tree comes back from the snapshot, and its save flag says whether ant.db moved, so the tree is read once.
+    let (tree, after) = snapshot_data(root, Copies::Ignore, true)?;
     for failure in review_index::rebuild(root, &after) {
         eprintln!("Review index: {failure}");
     }
     // The sync does not know which levels it changed, so an open window rescans.
-    if after != before {
+    if tree.yaml_changed {
         if let Err(e) = changes::record(root, &[], true) {
             eprintln!("The open Folder Manager was not told about the sync: {e}");
         }
@@ -94,6 +92,7 @@ pub fn run_headless(start: Option<OsString>) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::tree::tree_store;
     use crate::test_support::{rel, remove_db, work, TempDir};
 
     #[test]
@@ -165,7 +164,23 @@ mod tests {
         let log = changes::read(dir.path()).unwrap();
         assert_eq!(log.len(), quiet.len() + 1);
         assert!(log.last().is_some_and(|e| e.rescan && e.levels.is_empty()));
+        let synced = tree_store::load(dir.path()).unwrap();
+        assert!(tree_store::get_node(&synced, &rel(&["100.WORK", "06.New"])).is_some());
         sync(dir.path()).unwrap();
         assert_eq!(changes::read(dir.path()).unwrap(), log);
+        assert_eq!(tree_store::load(dir.path()).unwrap(), synced);
+    }
+
+    #[test]
+    fn a_folder_gone_from_disk_stays_in_the_index_and_asks_no_rescan() {
+        let dir = work("sync-ghost");
+        dir.mkdir("100.WORK/06.New");
+        sync(dir.path()).unwrap();
+        let log = changes::read(dir.path()).unwrap();
+        let synced = tree_store::load(dir.path()).unwrap();
+        std::fs::remove_dir_all(dir.path().join("100.WORK/06.New")).unwrap();
+        sync(dir.path()).unwrap();
+        assert_eq!(changes::read(dir.path()).unwrap(), log);
+        assert_eq!(tree_store::load(dir.path()).unwrap(), synced);
     }
 }

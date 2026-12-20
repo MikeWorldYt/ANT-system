@@ -13,6 +13,7 @@ use crate::services::index::search_index;
 use crate::services::tree::tree_node::{build_tree, fill_children, TreeSnapshot};
 use crate::services::tree::tree_store;
 
+#[cfg(test)]
 pub fn snapshot(root: &Path, mode: Copies) -> R<TreeSnapshot> {
     snapshot_data(root, mode, true).map(|(tree, _)| tree)
 }
