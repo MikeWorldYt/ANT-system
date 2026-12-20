@@ -5,27 +5,27 @@ use std::path::Path;
 use crate::domain::config::{MEDIA_NODES, TEMPLATES_ROOT};
 use crate::domain::error::R;
 use crate::domain::names::{editable_part, is_main_category, support_kind};
-use crate::infra::fs_safe::io_err;
+use crate::infra::fs_safe::{io_err, pin_links};
 use crate::infra::scan::visible_folders;
 
-fn make(dir: &Path) -> R<()> {
-    fs::create_dir(dir).map_err(|e| io_err("create folder", dir, &e))
+fn make(root: &Path, dir: &Path) -> R<()> {
+    pin_links(root, dir).and_then(|_pin| fs::create_dir(dir).map_err(|e| io_err("create folder", dir, &e)))
 }
 
 // A category that already has its support folder, under any title, keeps it.
 pub fn ensure(root: &Path) -> R<()> {
     let top = visible_folders(root)?;
     if !top.iter().any(|name| name.eq_ignore_ascii_case(TEMPLATES_ROOT)) {
-        make(&root.join(TEMPLATES_ROOT))?;
+        make(root, &root.join(TEMPLATES_ROOT))?;
     }
     for (word, kind, global) in MEDIA_NODES {
         if !top.iter().any(|name| name.eq_ignore_ascii_case(global)) {
-            make(&root.join(global))?;
+            make(root, &root.join(global))?;
         }
         for category in top.iter().filter(|name| is_main_category(name)) {
             let dir = root.join(category);
             if !visible_folders(&dir)?.iter().any(|name| support_kind(name) == Some(*kind)) {
-                make(&dir.join(format!("{word}{}", editable_part(category))))?;
+                make(root, &dir.join(format!("{word}{}", editable_part(category))))?;
             }
         }
     }

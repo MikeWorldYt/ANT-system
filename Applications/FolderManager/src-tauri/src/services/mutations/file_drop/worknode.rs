@@ -105,7 +105,7 @@ impl WorknodeDrop<'_> {
         };
         // Across drives the original is still in place, so only the copy has to go.
         let put_back = |journal: &mut Journal, why: String| {
-            let undone = if renamed { journal.rename(&temp, real).map_err(|e| e.to_string()) } else { fs::remove_dir_all(&temp).map_err(|e| e.to_string()) };
+            let undone = if renamed { journal.rename(&temp, real).map_err(|e| e.to_string()) } else { pin_links(self.root, &temp).and_then(|_pin| fs::remove_dir_all(&temp).map_err(|e| io_err("delete folder", &temp, &e))).map_err(|e| e.to_string()) };
             match undone {
                 Ok(()) => why,
                 Err(r) => format!("{why}; the new worknode stays as {}: {r}", temp.display()),

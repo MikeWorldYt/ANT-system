@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use crate::services::mutations::delete::move_to_bin;
 use crate::services::transfer as progress;
-use crate::infra::fs_safe::{io_err, redirects};
+use crate::infra::fs_safe::{io_err, pin_into, redirects};
 
 // FAT drives round modified times to 2 seconds. Only an original newer than its copy counts, since a copy made off Windows gets its own time.
 const TIME_SLACK: Duration = Duration::from_secs(2);
@@ -51,8 +51,9 @@ fn matches_copy(from: &Path, to: &Path) -> Result<(), String> {
 
 // A folder copied in part is removed again; `to` is created first, so that removal only ever takes what this copy made.
 pub(crate) fn copy_whole(from: &Path, to: &Path) -> Result<(), String> {
+    let base = parent_of(to)?;
     fs::create_dir(to).map_err(|e| io_err("create folder", to, &e).to_string())?;
-    if let Err(why) = copy_contents(from, to) {
+    if let Err(why) = copy_contents(base, from, to) {
         return match fs::remove_dir_all(to) {
             Ok(()) => Err(why),
             Err(r) => Err(format!("{why}; the partial copy {} could not be removed: {r}", to.display())),
@@ -62,11 +63,19 @@ pub(crate) fn copy_whole(from: &Path, to: &Path) -> Result<(), String> {
 }
 
 pub(crate) fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
+    let base = parent_of(to)?;
     fs::create_dir(to).map_err(|e| io_err("create folder", to, &e).to_string())?;
-    copy_contents(from, to)
+    copy_contents(base, from, to)
 }
 
-fn copy_contents(from: &Path, to: &Path) -> Result<(), String> {
+// The callers pin the folder the copy lands in, so the pins below start there.
+fn parent_of(to: &Path) -> Result<&Path, String> {
+    to.parent().ok_or_else(|| format!("{} has no parent folder", to.display()))
+}
+
+fn copy_contents(base: &Path, from: &Path, to: &Path) -> Result<(), String> {
+    // Held while this branch fills, so neither it nor a folder above can be swapped for a junction that aims the copy elsewhere.
+    let _pin = pin_into(base, to).map_err(|e| e.to_string())?;
     for entry in fs::read_dir(from).map_err(|e| io_err("list folder", from, &e).to_string())? {
         let entry = entry.map_err(|e| io_err("list folder", from, &e).to_string())?;
         let path = entry.path();
@@ -76,7 +85,8 @@ fn copy_contents(from: &Path, to: &Path) -> Result<(), String> {
         }
         let copy_to = to.join(entry.file_name());
         if meta.is_dir() {
-            copy_tree(&path, &copy_to)?;
+            fs::create_dir(&copy_to).map_err(|e| io_err("create folder", &copy_to, &e).to_string())?;
+            copy_contents(base, &path, &copy_to)?;
         } else {
             if let Err(e) = progress::copy(&path, &copy_to) {
                 return Err(io_err("copy file", &path, &e).to_string());
