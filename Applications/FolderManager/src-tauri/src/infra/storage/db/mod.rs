@@ -60,6 +60,7 @@ pub fn hash(text: &str) -> String {
 pub struct Store {
     conn: Connection,
     path: PathBuf,
+    wal_left: bool,
 }
 
 impl Store {
@@ -84,10 +85,10 @@ impl Store {
         let fail = |e: rusqlite::Error| db_err("open ant.db", &path, &e);
         let mut conn = Connection::open(&path).map_err(fail)?;
         conn.busy_timeout(BUSY_TIMEOUT).map_err(fail)?;
-        // WAL lets the search connection read while a change is being written.
-        conn.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(())).map_err(fail)?;
-        // NORMAL is safe under WAL and skips an fsync per commit.
-        conn.pragma_update(None, "synchronous", "NORMAL").map_err(fail)?;
+        let local = crate::platform::volume::is_local_disk(path.parent().unwrap_or(&path));
+        let (journal, sync) = journal_for(local);
+        let wal_left = !local && !set_journal(&conn, journal).map_err(fail)?;
+        conn.pragma_update(None, "synchronous", sync).map_err(fail)?;
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(fail)?;
         if version > SCHEMA_VERSION {
             return Err(FmError::NewerDatabase { path: path.display().to_string() });
@@ -111,7 +112,39 @@ impl Store {
             _ => {}
         }
         drop_yaml_hash(&conn).map_err(fail)?;
-        Ok(Store { conn, path })
+        Ok(Store { conn, path, wal_left })
+    }
+}
+
+// A db still in WAL off a local disk empties its -wal on close, so a sync client never ships pages ant.db lacks.
+impl Drop for Store {
+    fn drop(&mut self) {
+        if self.wal_left {
+            // Nothing can report from a drop, and a busy checkpoint only leaves the pages to SQLite's own one at the last close.
+            let _ = self.conn.busy_timeout(Duration::ZERO).and_then(|()| self.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())));
+        }
+    }
+}
+
+// WAL only on a local disk: network shares break its shared memory, and sync clients upload ant.db and its -wal apart.
+fn journal_for(local: bool) -> (&'static str, &'static str) {
+    // NORMAL is safe under WAL and skips an fsync per commit; outside WAL only FULL survives a power cut.
+    if local { ("wal", "NORMAL") } else { ("delete", "FULL") }
+}
+
+// Changing mode needs every other connection gone, so it never waits: a shared db keeps its mode until a later open finds it alone.
+fn set_journal(conn: &Connection, want: &str) -> rusqlite::Result<bool> {
+    let current: String = conn.query_row("PRAGMA journal_mode", [], |r| r.get(0))?;
+    if current.eq_ignore_ascii_case(want) {
+        return Ok(true);
+    }
+    conn.busy_timeout(Duration::ZERO)?;
+    let switched = conn.pragma_update_and_check(None, "journal_mode", want, |r| r.get::<_, String>(0));
+    conn.busy_timeout(BUSY_TIMEOUT)?;
+    match switched {
+        Ok(mode) => Ok(mode.eq_ignore_ascii_case(want)),
+        Err(e) if matches!(e.sqlite_error_code(), Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)) => Ok(false),
+        Err(e) => Err(e),
     }
 }
 
@@ -218,6 +251,34 @@ mod tests {
 
     fn uid_of_a(conn: &Connection) -> String {
         conn.query_row("SELECT uid FROM nodes WHERE name = 'A'", [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn wal_is_kept_for_a_local_disk_and_every_other_volume_gets_a_rollback_journal() {
+        assert_eq!(journal_for(true), ("wal", "NORMAL"));
+        assert_eq!(journal_for(false), ("delete", "FULL"));
+    }
+
+    #[test]
+    fn an_opened_db_runs_in_the_journal_mode_its_volume_gets() {
+        let dir = TempDir::new("db-journal");
+        let store = Store::open_or_create(dir.path()).unwrap();
+        let mode: String = store.conn.query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
+        assert_eq!(mode, journal_for(crate::platform::volume::is_local_disk(&dir.path().join(DATA_DIR))).0);
+    }
+
+    #[test]
+    fn a_shared_db_keeps_its_journal_mode_instead_of_failing_to_open() {
+        let dir = TempDir::new("db-journal-shared");
+        drop(Store::open_or_create(dir.path()).unwrap());
+        let other = Connection::open(db_path(dir.path())).unwrap();
+        let held: String = other.query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
+        let flip = if held == "wal" { "delete" } else { "wal" };
+        other.execute_batch("BEGIN; SELECT * FROM meta;").unwrap();
+        let store = Store::open_existing(dir.path()).unwrap().unwrap();
+        assert!(!set_journal(&store.conn, flip).unwrap());
+        let mode: String = store.conn.query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
+        assert_eq!(mode, held);
     }
 
     #[test]
