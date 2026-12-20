@@ -265,5 +265,12 @@ mod tests {
         let m = mutations::rename_node(dir.path(), &rel(&["100.ACADEMIC", "01.Math"]), "Garden").unwrap();
         let shared = update_with(dir.path(), &review, &yaml(dir.path()), &m.before, &m.touched, |_| panic!("not created"));
         assert!(shared.is_err_and(|e| e.contains("101.00.garden") && e.contains("more than one folder")));
+        // The quick path reads only the touched categories and their namesakes by initial, which still holds the other folder.
+        let rebuilt = Cell::new(false);
+        let (failures, _) = quick(&dir, &m, |_, _| {
+            rebuilt.set(true);
+            Vec::new()
+        });
+        assert!(rebuilt.get() && failures.first().is_some_and(|f| f.contains("more than one folder")), "{failures:?}");
     }
 }
