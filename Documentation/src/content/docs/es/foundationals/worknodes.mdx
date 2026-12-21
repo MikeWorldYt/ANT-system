@@ -20,7 +20,11 @@ Los worknodes usan la [nomenclatura Control](/es/foundationals/naming-convention
 **Ejemplo:**  
 `PJ.005_Organize-Documents-With-Insane-Efficiency`
 
-La fecha, el breadcrumb, el titular y el estado no forman parte del nombre; son los [metadatos](/es/foundationals/naming-conventions#almacenamiento-de-los-metadatos) del worknode, guardados en la base de datos de ANT y en el `.ant/info.json` del worknode.
+La fecha, el breadcrumb, el titular y el estado no forman parte del nombre; son los [metadatos](/es/foundationals/naming-conventions#almacenamiento-de-los-metadatos) del worknode, guardados en la base de datos de ANT y en el `.ant/info.json` del worknode. El panel de detalles los muestra de solo lectura.
+
+Solo la parte `<Nombre>` es editable: selecciona el worknode y pulsa **F2** (o haz clic de nuevo en el nombre seleccionado), en la vista Lista o Columnas. Para cambiar el tipo o el estado, usa el menú contextual.
+
+Los nombres de almacenamientos antiguos, como `PJ.145_(25-11-14) Plans [Holder-A]_DOC_Some Project Name`, se pueden [migrar](/es/foundationals/naming-conventions#migrar-nombres-antiguos) a `PJ.145_Some-Project-Name`.
 
 ## Tipos de worknodes
 - **PJ:** Proyecto
@@ -34,7 +38,7 @@ La fecha, el breadcrumb, el titular y el estado no forman parte del nombre; son 
 </Callout>
 
 ## Estado
-Cada worknode lleva un estado en sus metadatos:
+Cada worknode lleva un estado en sus metadatos. Cámbialo desde el menú contextual:
 
 | Estado | Significado |
 |--------|-------------|
