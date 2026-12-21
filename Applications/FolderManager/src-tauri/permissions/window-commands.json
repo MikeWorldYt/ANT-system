@@ -33,7 +33,7 @@
         "allow-rename-listed-storage", "allow-move-listed-storage", "allow-reveal-storage", "allow-storage-locations", "allow-storage-rename-status",
         "allow-sync-schedule", "allow-scheduled-task-problems", "allow-list-extensions", "allow-set-extension-enabled", "allow-read-extension-entry",
         "allow-remove-extension", "allow-list-registry", "allow-install-registry-extension", "allow-inspect-extension-repo", "allow-install-inspected-extension",
-        "allow-run-intake", "allow-acknowledge-intake", "allow-check-support-upgrade", "allow-apply-support-upgrade", "allow-finish-support-upgrade",
+        "allow-run-intake", "allow-acknowledge-intake", "allow-check-support-upgrade", "allow-apply-support-upgrade", "allow-finish-support-upgrade", "allow-migrate-names-plan", "allow-migrate-names-apply", "allow-migrate-names-can-undo", "allow-migrate-names-undo", "allow-folder-info",
         "allow-check-extra-reviews", "allow-merge-extra-review", "allow-drop-files", "allow-drop-copies", "allow-paste-files",
         "allow-start-drag-out", "allow-create-shortcut-in", "allow-answer-ui-request", "allow-ai-clients", "allow-console-names",
         "allow-get-custom-commands", "allow-set-custom-commands", "allow-run-console-command", "allow-ai-connect", "allow-ai-disconnect",

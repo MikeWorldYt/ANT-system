@@ -16,6 +16,7 @@ pub mod folder_size;
 pub mod index;
 pub mod intake;
 pub mod listing;
+pub mod migrate_names;
 pub mod mutations;
 pub mod preview;
 pub mod properties;

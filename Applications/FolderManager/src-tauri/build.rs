@@ -24,7 +24,7 @@ const COMMANDS: &[&str] = &[
     "change_storage_path", "known_storages", "forget_storage", "create_storage", "rename_listed_storage", "move_listed_storage",
     "reveal_storage", "storage_locations", "storage_rename_status", "sync_schedule", "scheduled_task_problems", "list_extensions",
     "set_extension_enabled", "read_extension_entry", "remove_extension", "list_registry", "install_registry_extension", "inspect_extension_repo",
-    "install_inspected_extension", "run_intake", "acknowledge_intake", "check_support_upgrade", "apply_support_upgrade", "finish_support_upgrade",
+    "install_inspected_extension", "run_intake", "acknowledge_intake", "check_support_upgrade", "apply_support_upgrade", "finish_support_upgrade", "migrate_names_plan", "migrate_names_apply", "migrate_names_can_undo", "migrate_names_undo",
     "check_extra_reviews", "merge_extra_review", "drop_files", "drop_copies", "paste_files", "start_drag_out",
     "create_shortcut_in", "answer_ui_request", "ai_clients", "console_names", "get_custom_commands", "set_custom_commands",
     "run_console_command", "ai_connect", "ai_disconnect", "ai_restart_client", "ai_config_snippet",

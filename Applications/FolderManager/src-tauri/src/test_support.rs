@@ -146,3 +146,26 @@ pub fn reason(err: crate::domain::error::FmError) -> String {
         other => panic!("{other:?}"),
     }
 }
+
+// Legacy storage with workboard metadata in folder names; returns the storage and each legacy folder's relative path.
+pub fn legacy_workboard_storage(tag: &str) -> (TempDir, Vec<Vec<String>>) {
+    let dir = TempDir::new(tag);
+    dir.mkdir("999.Settings/00.Core");
+    let base = dir.path().to_string_lossy().len() + "/100.WORK/01.Foo/".len();
+    let pad = "Long-".repeat(250usize.saturating_sub(base + 40) / 5);
+    let legacy = [
+        "100.WORK/PJ.145_(25-11-14) Plans [Holder-A]_DOC_Some Project Name".to_string(),
+        "100.WORK/PJ.146_(25-11-15) Plans_DOC_No Holder Project".to_string(),
+        "100.WORK/01.Foo/PJ.147_(25-11-16) Notes [Holder-B]_DOC_Nested Project".to_string(),
+        "100.WORK/PJ.148_(25-11-17) Plans [Holder-C]_DOC_Some-Project-Name".to_string(),
+        format!("100.WORK/01.Foo/PJ.149_(25-11-18) Plans [Holder-A]_DOC_{pad}"),
+    ];
+    for l in &legacy {
+        dir.mkdir(l);
+        std::fs::write(dir.path().join(l).join("notes.txt"), "Sample content").unwrap();
+    }
+    dir.mkdir("100.WORK/PJ.150_New-Shape-Project");
+    dir.mkdir("100.WORK/01.Foo/PJ.151_Another-New-Project");
+    let rels = legacy.iter().map(|l| l.split('/').map(String::from).collect()).collect();
+    (dir, rels)
+}

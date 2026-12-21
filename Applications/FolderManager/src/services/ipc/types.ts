@@ -291,6 +291,48 @@ export interface SupportCheck {
   root: boolean;
 }
 
+export type NamesItemStatus = { kind: "ready" } | { kind: "conflict"; reason: string } | { kind: "invalid"; reason: string };
+
+export interface LegacyMeta {
+  date: string | null;
+  breadcrumb: string | null;
+  holder: string | null;
+  kind: string | null;
+}
+
+export interface NamesPlanItem {
+  path: string[];
+  oldName: string;
+  newName: string;
+  meta: LegacyMeta;
+  status: NamesItemStatus;
+}
+
+export interface NamesPlan {
+  total: number;
+  ready: number;
+  conflicts: number;
+  invalid: number;
+  items: NamesPlanItem[];
+}
+
+export type NamesApplyStatus = { kind: "renamed" } | { kind: "skipped"; reason: string } | { kind: "failed"; reason: string };
+
+export interface NamesApplyItem {
+  path: string[];
+  newName: string;
+  status: NamesApplyStatus;
+  warnings: string[];
+}
+
+export interface NamesApplyReport {
+  renamed: number;
+  skipped: number;
+  stopped: boolean;
+  items: NamesApplyItem[];
+  warnings: string[];
+}
+
 export interface ExtraReview {
   relParts: string[];
   name: string;
@@ -356,6 +398,14 @@ export function isFmError(e: unknown): e is FmError {
 }
 
 export type AiClientId = "claudeDesktop" | "claudeCode" | "codex" | "opencode";
+
+export interface FolderInfo {
+  version: number;
+  date?: string;
+  breadcrumb?: string;
+  holder?: string;
+  extra: Record<string, string>;
+}
 
 export interface CustomCommand {
   name: string;
