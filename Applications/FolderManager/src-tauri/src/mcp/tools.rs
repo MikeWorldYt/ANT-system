@@ -10,6 +10,7 @@ use super::view::{Brief, Detail};
 use super::{admin, automate, files, placement, schema, ui, write, Server};
 use crate::app::storage_session::{Storage, StorageInfo};
 use crate::domain::error::{FmError, R};
+use crate::infra::storage::db::folder_key;
 use crate::domain::search::{parse_query, suggest_key};
 use crate::services::index::disk_search;
 use crate::services::tree::depth;
@@ -23,7 +24,7 @@ const TOOLS: [(&str, &str, &str, Schemas); 8] = [
     ("get_storage", "Storage", "The open storage: its root path, the app version and the tree depth limit.", schema::get_storage),
     ("get_tree", "Tree", "The folders from the root down, at most the storage's depth limit; deeper folders are read with list_children.", schema::get_tree),
     ("list_children", "List children", "The folders and files directly inside one folder; an empty relParts lists the root.", schema::list_children),
-    ("get_node", "Node", "One folder or file with its type, status, owner, flags, info.json fields and allowed actions.", schema::get_node),
+    ("get_node", "Node", "One folder or file with its type, status, owner, flags, info.json fields, `meta` (extra data from the storage database) and allowed actions.", schema::get_node),
     ("search_folders", "Search folders", "Folders whose names or fields match the query, from the search index or by walking the disk.", schema::search_folders),
     ("search_files", "Search files", "Files whose names hold every word of the query, inside the folders the filters allow.", schema::search_files),
     ("suggest_search", "Suggest search", "Completions for a `key:` filter while a query is typed: folders for `in`, known values for any other key.", schema::suggest_search),
@@ -173,7 +174,10 @@ pub(super) fn node(storage: &Storage, root: &Path, mut rel_parts: Vec<String>) -
     let (_, kids) = level(storage, root, &rel_parts)?;
     rel_parts.push(name);
     match kids.into_iter().find(|k| k.rel_parts == rel_parts) {
-        Some(found) => Ok(Detail::of(found)),
+        Some(found) => {
+            let meta = storage.with_reader(|store| store.node_meta(&folder_key(&found.rel_parts)))?;
+            Ok(Detail::of(found, meta))
+        }
         None => Err(FmError::NotFound { rel_parts }),
     }
 }

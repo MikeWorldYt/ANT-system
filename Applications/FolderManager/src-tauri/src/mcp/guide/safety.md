@@ -6,9 +6,9 @@
 
 ## The user's OK in the window
 These wait up to 60 s for the user to confirm in the open window; with the app closed they are refused, and declined means no: do not retry unless the user asks.
-- Always: `move`, `move_files`, `close_worknode`, `reorder`, `delete`, `delete_file`, `delete_downloads`, `apply_project_groups`, `undo_project_sort`, `apply_automations`, `set_dictionary`, `build_dictionary`, `set_setting`, `install_extension`, `set_extension_enabled`, `remove_extension`.
+- Always: `move`, `move_files`, `close_worknode`, `reorder`, `delete`, `delete_file`, `delete_downloads`, `apply_project_groups`, `undo_project_sort`, `apply_name_migration`, `undo_name_migration`, `apply_automations`, `set_dictionary`, `build_dictionary`, `set_setting`, `install_extension`, `set_extension_enabled`, `remove_extension`.
 - Any other write tool when one call touches more than one item (e.g. `copy_files` with several files).
-- Reads, `plan_automations` and `preview_project_groups` never ask.
+- Reads, `plan_automations`, `preview_project_groups` and `plan_name_migration` never ask.
 
 ## Limits
 - One call holds at most 50 board cards or project plans, 500 files or rows, and a dictionary at most 500 entries; split larger work into calls the user can follow.

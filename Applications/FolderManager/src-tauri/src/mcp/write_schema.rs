@@ -38,7 +38,7 @@ fn on_node(properties: Value, required: &[&str]) -> (Value, Value) {
     (object(properties, &all), change())
 }
 
-const NAME: &str = "The editable part of the name; the app keeps the id or track number in front and cleans it as a rename does";
+const NAME: &str = "The editable title only; the app keeps the fixed prefix (id or track number) in front and cleans the title as a rename does";
 
 pub(super) fn add_node() -> (Value, Value) {
     let input = object(json!({ "parent": rel_parts(0), "name": text(NAME) }), &["parent", "name"]);
@@ -193,6 +193,29 @@ pub(super) fn apply_project_groups() -> (Value, Value) {
 
 pub(super) fn undo_project_sort() -> (Value, Value) {
     (object(json!({}), &[]), change())
+}
+
+pub(super) fn plan_name_migration() -> (Value, Value) {
+    let item = output(
+        json!({ "path": strings(), "oldName": { "type": "string" }, "newName": { "type": "string" }, "meta": { "type": "object" }, "status": { "type": "object", "description": "kind: Ready, Conflict or Invalid; reason says why when it is not ready" } }),
+        &["path", "oldName", "newName", "status"],
+    );
+    let counts = ["total", "ready", "conflicts", "invalid"].map(|k| (k, json!({ "type": "integer" })));
+    let mut properties = json!({ "items": { "type": "array", "items": item } });
+    for (k, v) in counts {
+        properties[k] = v;
+    }
+    (object(json!({}), &[]), output(properties, &["total", "ready", "conflicts", "invalid", "items"]))
+}
+
+pub(super) fn apply_name_migration() -> (Value, Value) {
+    let only = json!({ "type": "array", "items": strings(), "minItems": 1, "description": "Old paths (the `path` of plan items) to migrate; omit to migrate every ready folder" });
+    let out = output(json!({ "changed": { "type": "string" }, "report": { "type": "object" }, "warnings": strings() }), &["changed", "report", "warnings"]);
+    (object(json!({ "only": only }), &[]), out)
+}
+
+pub(super) fn undo_name_migration() -> (Value, Value) {
+    (object(json!({}), &[]), output(json!({ "changed": { "type": "string" }, "warnings": strings() }), &["changed", "warnings"]))
 }
 
 fn entry() -> Value {

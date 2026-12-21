@@ -1,4 +1,6 @@
 // What the tools return: a short row per folder for listings, the full row with its owner for one node, a short note per change.
+use std::collections::HashMap;
+
 use serde::Serialize;
 
 use crate::domain::config::{WkbStatus, OWNER_KEYS};
@@ -58,12 +60,14 @@ pub struct Detail {
     #[serde(flatten)]
     pub node: TreeNode,
     pub owner: Option<String>,
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub meta: HashMap<String, String>,
 }
 
 impl Detail {
-    pub fn of(node: TreeNode) -> Self {
+    pub fn of(node: TreeNode, meta: HashMap<String, String>) -> Self {
         let owner = node.info.as_ref().and_then(|i| field_of(i, &OWNER_KEYS)).map(str::to_string);
-        Self { node, owner }
+        Self { node, owner, meta }
     }
 }
 
