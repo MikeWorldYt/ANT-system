@@ -51,6 +51,26 @@ Used by [Worknodes](/en/foundationals/worknodes), it was designed for quick reco
 
 The folder's metadata lives in the [ANT database and its `.ant/info.json`](#folders-database-and-antinfojson).
 
+### Rename a folder
+Only the `<Name>` part is editable; the identifier and tracker stay fixed (`PJ.145_` in `PJ.145_Thesis-Draft`). Select the folder in List or Columns view and press **F2** (or click the selected name again), then type the new name inline.
+
+The date, breadcrumb, holder and status do not appear in the name. You read them in the details panel, where they are read-only. Set a folder's type and status from its context menu.
+
+## Migrate legacy names
+Older storages may hold names that carry metadata, like this one:
+
+```text
+PJ.145_(25-11-14) Plans [Holder-A]_DOC_Some Project Name
+```
+
+You can migrate them to the new shape (`PJ.145_Some-Project-Name`) in one run:
+
+1. Start the migration. A preview lists every rename it would make.
+2. Read the preview. Names that would clash with an existing folder are listed as conflicts. They are never renamed automatically; rename them yourself.
+3. Confirm to apply the rest.
+
+To go back, undo the last run. Files keep their names; the migration changes folders only.
+
 ### Control Naming (for Files)
 Used by **files**; their main purpose is to organize, filter and identify.  
 A file follows the same shape: a short [identifier](#identifiers-for-files) of the kind of document, an underscore and its [name](#name-for-files).
@@ -100,7 +120,7 @@ Each storage keeps its metadata in two places, both managed by FolderManager:
 | `status` | `in-progress`, `for-review`, `hold` or `done`. |
 | `favorite` | `true` when the folder is marked as a favorite. |
 
-Any other key you add (for example a breadcrumb or a deadline) is shown in the folder details and can be searched.
+Any other key you add (for example a breadcrumb or a deadline) is shown, read-only, in the folder's details panel and can be searched.
 
 <Callout type="danger" title="Don't edit or delete .ant/ by hand">
   The `.ant/` folder belongs to FolderManager. It also holds the folder's lasting id (`dragpath.json`), which lets the app recognise a folder moved outside of it.
