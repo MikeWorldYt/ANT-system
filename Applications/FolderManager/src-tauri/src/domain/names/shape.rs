@@ -81,8 +81,20 @@ pub fn parse_legacy_workboard(name: &str) -> Option<LegacyWorkboard> {
             rest = tail.trim_start_matches('_');
         }
     }
-    if let Some((kind, tail)) = rest.split_once('_') {
-        if !kind.is_empty() && kind.bytes().all(|b| b.is_ascii_uppercase()) {
+    let is_kind = |k: &str| !k.is_empty() && k.bytes().all(|b| b.is_ascii_uppercase());
+    // Without a holder the breadcrumb sits right before the kind: "Plans_DOC_Name".
+    if out.holder.is_none() {
+        let mut parts = rest.splitn(3, '_');
+        if let (Some(crumb), Some(kind), Some(tail)) = (parts.next(), parts.next(), parts.next()) {
+            if is_kind(kind) && !crumb.trim().is_empty() {
+                out.breadcrumb = Some(crumb.trim().to_string());
+                out.kind = Some(kind.to_string());
+                rest = tail;
+            }
+        }
+    }
+    if let Some((kind, tail)) = rest.split_once('_').filter(|_| out.kind.is_none()) {
+        if is_kind(kind) {
             out.kind = Some(kind.to_string());
             rest = tail;
         }
