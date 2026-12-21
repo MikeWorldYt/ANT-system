@@ -391,9 +391,27 @@ export const reorderChildren = (folder: TreeNode, targets: IdTarget[], renames: 
     await applyMutation(m);
   }, `Reordering ids in "${folder.name}"…`);
 
-export const renameTo = (node: TreeNode, editable: string) =>
+// A refused name reopens the editor with the typed text and the reason, so the user fixes it in place.
+export async function renameTo(node: TreeNode, editable: string, view?: Element | null): Promise<boolean> {
+  const text = editable.trim();
+  if (text === node.editableName || node.file || inSystem(node.relParts)) return renameRun(node, text);
+  setBusy(true);
+  let m: Mutation;
+  try {
+    m = await api.renameNode(node.relParts, text);
+  } catch (e) {
+    if (!isFmError(e) || e.kind !== "invalidName") return run(() => Promise.reject(e));
+    state.editing = { key: keyOf(node.relParts), draft: editable, focused: false, view, error: api.describeError(e) };
+    notify();
+    return false;
+  } finally {
+    setBusy(false);
+  }
+  return run(() => applyMutation(m));
+}
+
+const renameRun = (node: TreeNode, text: string) =>
   run(async () => {
-    const text = editable.trim();
     if (text === node.editableName) return;
     // A native folder is not the storage: the rename happens on disk and its watcher brings the new name in.
     if (inSystem(node.relParts)) {

@@ -8,6 +8,8 @@ mark.name-hit { color: inherit; background: color-mix(in srgb, var(--accent) 38%
 .name.editing { display: flex; align-items: center; flex: 1; min-width: 0; }
 .name-id { opacity: 0.45; }
 .name-fixed { color: var(--muted); white-space: pre; }
+.name-error { margin-left: 6px; color: var(--danger, #d33); font-size: 0.85em; white-space: nowrap; }
+.name-input[aria-invalid="true"] { border-color: var(--danger, #d33); box-shadow: 0 0 0 1px var(--danger, #d33); }
 .name-input {
   flex: 1; min-width: 0; padding: 0 4px; font: inherit; color: var(--text); background: var(--field-bg);
   border: 1px solid var(--button); border-radius: var(--radius-xs); outline: none; box-shadow: 0 0 0 1px var(--button);
