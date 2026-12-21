@@ -1,82 +1,68 @@
 ---
 title: Worknodes
-description: Temporary folders that hold everything about one project, task or practice.
+description: Keep everything about one project in one folder, from start to finish.
 ---
-import Callout from "/src/components/ui/Callout.astro";
 
-Worknodes are temporary project folders designed to contain all the files related to a task, project or practice. They keep files from getting scattered (e.g., between Downloads, Desktop or random drives) by giving them an explicit and temporary workspace.
+A worknode is a folder for one piece of work that starts and ends: a project, an assignment, a course. Everything about it stays there, instead of being spread between Downloads and the desktop.
 
-## Naming Convention for Worknodes
-Worknodes use [Control Naming](/en/foundationals/naming-conventions#control-naming-for-folders): a tracking part and a name, joined by an underscore.
+## An example
 
-`<Identifier>.<Tracker>_<Name>`
+Maria has to design a menu for a coffee shop. In `200.WORK/02.Design`, she creates this worknode:
 
-| Element | Description |
-|---------|-------------|
-| **Identifier** | `PJ` `PR` `HW` `CR` `TK`: the type of worknode |
-| **Tracker** | 3-digit incremental sequence counter (001, 002...) |
-| **Name** | Descriptive name in Train-Case |
+```fs title="200.WORK/02.Design"
+📁 PJ.001_Coffee-Shop-Menu
+ ├── 📁 Photos
+ ├── 📁 Render
+ └── 📄 Notes.docx
+```
 
-**Example:**  
-`PJ.005_Organize-Documents-With-Insane-Efficiency`
+Inside, she organizes the files as she likes. The folders of a worknode don't need numbers.
 
-The date, breadcrumb, holder and status are not part of the name; they are the worknode's [metadata](/en/foundationals/naming-conventions#where-the-metadata-lives), stored in the ANT database and in the worknode's `.ant/info.json`. The details panel shows them read-only.
+## Worknode or normal folder?
 
-Only the `<Name>` part is editable: select the worknode and press **F2** (or click the selected name again), in List or Columns view. To change the type or status, use the context menu.
+Ask yourself if it will be finished one day.
 
-Names from older storages, such as `PJ.145_(25-11-14) Plans [Holder-A]_DOC_Some Project Name`, can be [migrated](/en/foundationals/naming-conventions#migrate-legacy-names) to `PJ.145_Some-Project-Name`.
+- **Yes:** use a worknode. For example, an essay or a client's website.
+- **No:** use a normal folder. For example, your bank statements or your travel photos.
 
-## Types of Worknodes
-- **PJ:** Project
-- **PR:** Practice
-- **HW:** Homework
-- **CR:** Course
-- **TK:** Task
+## Types of worknodes
 
-<Callout type="info" title="Support in FolderManager">
-  FolderManager recognises `PJ.`, `PR.` and `HW.` folders as worknodes today; `CR.` and `TK.` are not handled by the app yet. New worknodes created from the app start as `PJ.` with the next free tracker.
-</Callout>
+The letters at the start of the name say what type of work it is:
+
+| Type | Use it for |
+| --- | --- |
+| `PJ` | Projects |
+| `PR` | Practice |
+| `HW` | Homework |
+| `CR` | Courses |
+| `TK` | Tasks |
+
+New worknodes are projects, unless you start them from a template of another type.
+
+If your projects have long names with dates and clients, you can [update the old names](/en/foundationals/naming-conventions/#update-old-names) all at once.
+
+## From start to finish
+
+1. **Create it.** Open the folder where it belongs, right-click an empty space and select **New worknode**. It starts as **In progress**.
+2. **Work on it.** Keep all its files inside. If you stop for a while or need someone's opinion, change its status.
+3. **Finish it.** Change the status to **Done** and choose the result, such as the final PDF. Folder Manager moves it to the [Outcomes folder](/en/foundationals/support-nodes/#outcomes-folder-00) and leaves a shortcut.
+4. **Clean up.** Move what you can use again to a [resources folder](/en/foundationals/support-nodes/#resources-folders-res). Then keep the worknode as a record or delete it.
 
 ## Status
-Every worknode carries a status in its metadata. Change it from the context menu:
 
-| Status | Meaning |
-|--------|---------|
-| `in-progress` | Being worked on (the default for a new worknode) |
-| `for-review` | Finished, waiting for a review |
-| `hold` | Paused |
-| `done` | Delivered; ready to be [archived or removed](/en/foundationals/core-concepts#lifespan) |
+To change it, right-click the worknode and select **Change status**.
 
-## Structural Anatomy
-A worknode lives inside a category node, next to that node's [support nodes](/en/foundationals/support-nodes). This is the structure a new storage gets from `Tree.yaml`:
+| Status | What it means |
+| --- | --- |
+| **Hold** | You paused it |
+| **In progress** | You are working on it |
+| **For review** | It is ready for someone to check |
+| **Done** | You finished it |
 
-```fs title="Root/200.WORK/"
-📁 02.Industry
- ├── 📁 90.Industry   ← Resources
- ├── 📁 97.Industry   ← Templates
- ├── 📁 98.Industry   ← Review
- ├── 📁 PJ.001_project-name-example
- ├── 📁 PJ.002_Cangrebot
- └── 📁 PJ.003_ANT
-```
+## A common mistake
 
-Inside, a worknode only has one fixed piece: the hidden `.ant/` folder with its `info.json`. Everything else is free, so it can start empty or as a copy of a template from the [97.Templates folder](/en/foundationals/support-nodes#97templates-folder).
+Don't use one worknode for everything you do for a client. Create one for each job, so each has its own status and its own result.
 
-```fs title="PJ.003_ANT/"
-📁 PJ.003_ANT
- ├── 📁 .ant          ← hidden, managed by FolderManager
- │    └── 📄 info.json
- └── 📄 . . .         ← your project files
-```
+## Next
 
-```json title="PJ.003_ANT/.ant/info.json"
-{
-  "owner": "Mike Diaz",
-  "created": "24-06-01",
-  "status": "in-progress"
-}
-```
-
-<Callout type="warning" title="No review folder inside">
-  A worknode does not get its own `98.` review folder; unclassified files go to the parent's review node.
-</Callout>
+- [Manage the status, owner and results of your projects](/en/folder-manager/project-management/)

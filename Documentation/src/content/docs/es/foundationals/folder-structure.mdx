@@ -1,210 +1,81 @@
 ---
-title: Estructura de Carpetas
-description: Cómo se organizan los tres niveles de carpetas de un almacenamiento ANT, qué nomenclatura usa cada uno y una estructura recomendada.
+title: Niveles de carpetas
+description: Qué va en cada nivel de tu almacenamiento, con un ejemplo que crece.
 ---
 import Callout from "/src/components/ui/Callout.astro";
-import { Tabs, TabItem } from '@astrojs/starlight/components';
-import { LinkCard } from '@astrojs/starlight/components';
-import { FileTree } from '@astrojs/starlight/components';
 
-## Nivel 1
-El primer nivel está directamente dentro de la raíz del almacenamiento.  
-Esto significa que hablamos de las **categorías principales** que definen el contenido de cada [nodo](/es/foundationals/core-concepts#nodos).
+Un almacenamiento tiene tres niveles de carpetas: las categorías principales, las subcategorías y los temas o proyectos que hay dentro. Tus archivos van debajo de esos niveles.
 
-<h5> Nomenclatura: </h5>
-En este nivel debes usar la [nomenclatura Block](/es/foundationals/naming-conventions#nomenclatura-block).
+## Nivel 1: categorías principales
 
-<LinkCard
-  title="Nomenclatura Block"
-  href="/es/foundationals/naming-conventions#nomenclatura-block"
-  description="Usa incrementos de 100 (p. ej., 100, 200, 300), seguidos de un punto y un nombre en MAYÚSCULAS (todas las letras en mayúscula). Ideal para categorías amplias o de primer nivel"
-/>
+Las grandes áreas de tu vida. Un almacenamiento nuevo empieza con cuatro:
 
-```fs {2-4}
- 📁 Root
-  ├── 📁 100.PERSONAL
-  ├── 📁 200.WORK
-  ├── 📁 300.PROJECTS
+```fs title="Maria"
+📁 100.PERSONAL
+📁 200.WORK
+📁 300.STUDY
+📁 400.HOBBIES
 ```
 
-<Callout type="danger" title="Se nombra una sola vez">
-  Se define la primera vez y no debe volver a renombrarse, para evitar conflictos con programas que tengan rutas vinculadas, dependencias o accesos directos.
+Puedes tener hasta ocho, de `100` a `800`. Elige áreas que sigan teniendo sentido dentro de unos años.
+
+<Callout type="warning" title="Elige estos nombres con cuidado">
+  Otros programas pueden recordar dónde están tus archivos. Si más adelante cambias el nombre de una categoría principal, sus accesos directos y archivos recientes pueden dejar de funcionar.
 </Callout>
 
-<h5> Puntos clave: </h5>
-- **Almacenamiento:** Este nivel no debe contener archivos, carpetas externas ni contenido sin organizar. Solo debe incluir [nodos (carpetas)](/es/foundationals/core-concepts#nodos) considerados categorías principales que definen su propio contenido.
-- **Nodos de soporte:** En este nivel, solo `900.Resources` es una carpeta. **REVIEW** es una entrada virtual de la aplicación, y los ajustes y datos internos viven en la carpeta oculta `.ant/` de la raíz.
+## Nivel 2: subcategorías
 
-##### Recomendación de categorías principales:
+Las partes de cada área, como una materia, un tipo de trabajo o una afición:
 
-```fs {2-9}
- 📁 Root
-  ├── 📁 100.PERSONAL
-  ├── 📁 200.WORK
-  ├── 📁 300.PROJECTS
-  ├── 📁 400.ACADEMIC
-  ├── 📁 500.HOBBIES
-  └── 📁 900.Resources
+```fs title="Maria" {2-3, 5-6}
+📁 100.PERSONAL
+ ├── 📁 01.Documents
+ └── 📁 02.Finance
+📁 200.WORK
+ ├── 📁 01.Development
+ └── 📁 02.Design
 ```
 
-## Nivel 2
-El segundo nivel es hijo de un nodo del [Nivel 1](#nivel-1); estos deben usar subcategorías de la clase padre.  
-Esto significa que hablamos de las áreas, materias, tipos de trabajo u otro grupo relacionado con su nodo padre.
+Si dos nombres significan casi lo mismo, únelos. Puedes separarlos en el siguiente nivel.
 
-<h5> Nomenclatura: </h5>
-En este nivel debes usar la [nomenclatura Chill](/es/foundationals/naming-conventions#nomenclatura-chill).
+## Nivel 3: temas o proyectos
 
-<LinkCard
-  title="Nomenclatura Chill"
-  href="/es/foundationals/naming-conventions#nomenclatura-chill"
-  description="Usa un número incremental de dos dígitos (01–89), seguido de un punto y <b>su nombre</b> en Train Case (cada palabra con mayúscula inicial y separadas por guiones)."
-/>
+Lo que pones aquí depende de lo que necesites:
 
-```fs {3-4, 7}
- 📁 Root
-  ├── 📁 100.PERSONAL
-  │    ├── 📁 01.Documents
-  │    ├── 📁 02.Gallery
-  │    └── 📁 . . .
-  ├── 📁 200.WORK
-  │    ├── 📁 01.Development
-  │    └── 📁 . . .
+- **Temas**, cuando solo quieres dividir más una materia. Se numeran como el nivel 2.
+- **[Worknodes](/es/foundationals/worknodes/)**, cuando es algo que empiezas y terminas.
+
+```fs title="Maria" {3-4, 7-8}
+📁 100.PERSONAL
+ └── 📁 01.Documents
+      ├── 📁 01.Identity
+      └── 📁 02.Family
+📁 200.WORK
+ └── 📁 02.Design
+      ├── 📁 PJ.001_Coffee-Shop-Menu
+      └── 📁 PJ.002_Website-Mockup
 ```
 
-<Callout type="warning" title="Evita nombres duplicados o redundantes">
-  Evita los nombres duplicados o semánticamente relacionados que podrían separarse más en el siguiente nivel.
-</Callout>
+Un worknode siempre va dentro de una subcategoría o más adentro, nunca directamente en una categoría principal.
 
-<h5> Puntos clave: </h5>
-- **Almacenamiento:** Este nivel no debe contener archivos, carpetas externas ni contenido sin organizar. Solo debe incluir [nodos (carpetas)](/es/foundationals/core-concepts#nodos) considerados subcategorías del padre que definen su propio contenido.
-- **Nodos de soporte:** Usan los prefijos `REV.`, `RES.` y `TPL.`, además del `00` reservado, así que del `01` al `99` quedan libres para los nodos regulares.
+## Dónde van tus archivos
 
-## Nivel 3
-El tercer nivel es hijo de un nodo del [Nivel 2](#nivel-2) y **admite organización adicional**, ya sea mediante extensiones de categoría o [**worknodes**](/es/foundationals/worknodes) **(carpetas)**.
+Los archivos no se quedan sueltos en estos tres niveles. Si agregas uno a una carpeta numerada, Folder Manager lo pone en la [carpeta de revisión](/es/foundationals/support-nodes/#carpetas-de-revisión-rev) de esa carpeta, donde espera hasta que lo ordenes.
 
-<h5> Nomenclatura: </h5>
-Puedes usar 2 nomenclaturas;  
-**1.-** Si necesitas extender *con materias, temas u otras categorías,* sigue usando la `nomenclatura Chill`.  
+Puedes guardar archivos en estos lugares:
 
-<LinkCard
-  title="Nomenclatura Chill"
-  href="/es/foundationals/naming-conventions#nomenclatura-chill"
-  description="Usa un número incremental de dos dígitos (01–89), seguido de un punto y <b>su nombre</b> en Train Case (cada palabra con mayúscula inicial y separadas por guiones)."
-/>
+- Dentro de un worknode.
+- En las carpetas que están debajo del nivel 3.
+- En una carpeta de nivel 3, si haces clic derecho en ella y seleccionas **Allow files**.
 
-```fs {4-6}
- 📁 Root    
-  ├── 📁 100.PERSONAL
-  │    ├── 📁 01.Documents
-  │    │    ├── 📁 01.Personal
-  │    │    ├── 📁 02.Finantials
-  │    │    ├── 📁 03.Legals
-  │    │    └── 📁 . . .
-  │    ├── 📁 02.Gallery
-  │    └── 📁 . . .
-```
+## Si tres niveles no alcanzan
 
-**2.-** Si necesitas gestionarlo *para tareas, proyectos, etc.*, usa la `nomenclatura Control`.  
+En **Settings > Storage**, cambia **Index** para usar hasta seis niveles. Prueba primero con tres: con más niveles, tardas más en llegar a un archivo y en decidir dónde va uno nuevo.
 
-<LinkCard
-  title="Nomenclatura Control"
-  href="/es/foundationals/naming-conventions#nomenclatura-control"
-  description="Un identificador de seguimiento y un nombre unidos por un guion bajo (p. ej., PJ.145_Thesis-Draft); el resto de los metadatos se guarda fuera del nombre."
-/>
+## Un error común
 
-```fs {5, 8-9}
- 📁 Root    
-  ├── 📁 100.PERSONAL
-  ├── 📁 200.WORK
-  │    ├── 📁 01.Development
-  │    │    ├── 📁 PJ.006_Astro-Carwash-Landing-Page
-  │    │    └── 📁 . . .
-  │    ├── 📁 02.Video-Edition
-  │    │    ├── 📁 PJ.130_Organize-Documents
-  │    │    ├── 📁 PJ.131_Huawei-Pura-70-Review
-  │    │    └── 📁 . . .
-```
+No repitas un nombre de un nivel al siguiente, como `02.Design` con `01.Design-Work` dentro. Si la segunda carpeta no aporta nada nuevo, no la necesitas.
 
-<h5> Puntos clave: </h5>
+## Siguiente paso
 
-
-## Estructura de carpetas recomendada
-
-<Tabs>
-  <TabItem label="PERSONAL" icon="seti:folder">
-    <FileTree>
-    - Root
-      - **100.PERSONAL**
-        - 01.Documents
-          - 01.identify/
-          - 02.Household/
-          - 03.Education/
-          - 04.Bussiness/
-          - 05.Finantials/
-          - 06.Health/
-          - ...
-        - 02.Gallery/
-          - 01.Family/
-          - 02.Friends/
-          - 03.Travels/
-          - 04.Memories/
-          - ...
-        - 03.Church/
-          - 01.Newsletters-and-events/
-          - 02.Sacred-text-and-Books/
-          - 03.Study/
-          - 04.Music/
-          - ...
-        - ...
-      - 200.WORK/
-      - 400.ACADEMIC/
-      - 500.HOBBIES/
-      - 900.RESOURCES/
-    </FileTree>
-  </TabItem>
-  <TabItem label="WORK" icon="seti:folder">
-    Aquí depende totalmente de tus necesidades y del tipo de trabajo (evita usar nombres de organizaciones, salvo que las gestiones).
-    <FileTree>
-    - Root
-      - 100.PERSONAL
-        - ...
-      - **200.WORK**
-        - 01.Development
-          - 01.Ideas/
-          - 02.Hod/
-          - RES.Development/ ← [Nodo de recursos](/es/foundationals/support-nodes#carpeta-res-resources)
-          - REV.Development/ ← [Nodo de revisión](/es/foundationals/support-nodes#carpeta-rev-review)
-          - TPL.Dev-Project/ ← [Nodo de plantillas](/es/foundationals/support-nodes#carpeta-tpl-templates)
-          - PJ.003_ANT-System/
-          - PJ.004_Uber-Eats-App/
-          - PJ.006_Astro-Carwash-Landing-Page/
-          - ...
-        - 02.Video-Edition/
-          - 00.Outcomes/ ← [Nodo Outcomes](/es/foundationals/support-nodes#carpeta-00-outcomes)
-            - PJ.123_7-Days-Buried-Alive-Review/
-            - PJ.124_Huawei-Pura-70-Review/
-          - RES.Video-Edition/ ← [Nodo de recursos](/es/foundationals/support-nodes#carpeta-res-resources)
-          - REV.Video-Edition/ ← [Nodo de revisión](/es/foundationals/support-nodes#carpeta-rev-review)
-          - TPL.Video-Project/ ← [Nodo de plantillas](/es/foundationals/support-nodes#carpeta-tpl-templates)
-          - PJ.130_Organize-Documents/
-          - PJ.131_Huawei-Pura-70-Review/
-          - ...
-        - ...
-        - REV.WORK/
-          - unorganized.jpg
-          - ...
-        - ...
-      - 400.ACADEMIC/
-      - 500.HOBBIES/
-      - 900.RESOURCES/
-    </FileTree>
-  </TabItem>
-  <TabItem label="ACADEMIC" icon="seti:folder">
-    Lorem ipsum
-  </TabItem>
-  <TabItem label="HOBBIES" icon="seti:folder">
-    Lorem ipsum
-  </TabItem>
-</Tabs>
-
-
+- [Aprende a nombrar tus carpetas y archivos](/es/foundationals/naming-conventions/)

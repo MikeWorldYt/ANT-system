@@ -1,147 +1,78 @@
 ---
-title: Nodos de Soporte
-description: Carpetas con prefijo fijo (REV., RES., TPL., 00. y ~) que guardan revisión, recursos, plantillas y entregables finales en cada nivel.
+title: Carpetas de soporte
+description: Para qué sirven las carpetas REV, RES, 00 y ANT.
 ---
-import Callout from "/src/components/ui/Callout.astro";
 
-Los nodos de soporte son carpetas que sirven para guardar archivos y directorios directamente relacionados con el nivel actual.
-Su propósito es apoyar al usuario con datos adicionales del propio nivel.
+Las carpetas de soporte guardan lo que no pertenece a un solo proyecto: archivos por ordenar, material compartido, trabajos terminados y plantillas. Folder Manager crea la mayoría por ti.
 
-Cada nodo de soporte usa un prefijo en mayúsculas seguido de un punto, p. ej. `REV.Development`, `RES.Brand-Assets`, `TPL.Video-Project`.
+## De un vistazo
 
-| Prefijo | Tipo | Propósito |
-|---|---|---|
-| `REV.` | Revisión | Recibe los archivos sueltos hasta que se clasifican. |
-| `RES.` | Recursos | Recursos compartidos para el contenido del nodo padre. |
-| `TPL.` | Plantillas | Estructuras iniciales para nuevos worknodes. |
-| `00.` | Outcomes | Guarda los entregables de sus worknodes hermanos. |
+| Carpeta | Qué guarda |
+| --- | --- |
+| `REV.` Revisión | Archivos sueltos, hasta que los ordenas |
+| `RES.` Recursos | Material que usan varios proyectos |
+| `00.` Outcomes | El resultado final de cada proyecto |
+| `SS.` y `REC.` | Capturas de pantalla y grabaciones |
+| `ANT.TEMPLATES` | Carpetas para empezar proyectos nuevos |
 
-## Carpeta REV. Review
-Este [nodo (carpeta)](/es/foundationals/core-concepts#nodos) puede contener todos tus archivos y directorios sin clasificar, como un entorno temporal para evitar el desorden y mantener ordenado el nivel.
+Así se ven alrededor de dos proyectos:
 
-> <h5> Nomenclatura: </h5>
-> Usa el prefijo ` REV. ` y hereda el nombre de su nodo padre.
->
-> p. ej. `REV.Digital-Art`, `REV.Video-Edition`, `REV.Development`
-
-```ansi {5}
-[32m 📁[37m 04.Marketing                      [35m ←−−− Padre
-[32m  ├── 📁[37m 01.Foundations of Marketing
-[32m  ├── 📁[37m 02.Web Analytics and SEO
-[32m  ├── 📁[37m . . .
-[32m  ├── 📁[37m REV.Marketing                [35m ←−−− Carpeta de revisión
-[32m  │    ├── 📁[37m Online marketing Paolini course
-[32m  │    ├── 📄[37m Build-a-Successful-Social-Media-Strategy.pdf
-[32m  │    ├── [37m🖼 bf25a6e4ab1909bfcb25c50e3368a8.jpg
-[32m  │    └── [37m🖼 . . .
+```fs title="200.WORK/02.Design"
+📁 00.Outcomes
+📁 PJ.001_Coffee-Shop-Menu
+📁 PJ.002_Website-Mockup
+📁 RES.Design
+📁 REV.Design
 ```
 
-## Carpeta TPL. Templates
-Este [nodo (carpeta)](/es/foundationals/core-concepts#nodos) guarda una o más estructuras con contenido listas para iniciar nuevos [worknodes](/es/foundationals/worknodes), lo que mantiene coherentes los proyectos y evita copiar y pegar proyectos anteriores.
+## Carpetas de revisión (REV)
 
-> <h5> Nomenclatura: </h5>
-> Usa el prefijo ` TPL. ` y nombra lo que inicia.
->
-> p. ej. `TPL.Video-Project`, `TPL.React-Project`
+Una carpeta de revisión es una sala de espera. Cuando agregas un archivo a una carpeta numerada, va a la carpeta de revisión que tiene dentro. Esta toma el nombre de la carpeta a la que pertenece: `REV.Design` está dentro de `02.Design`.
 
-```ansi {3-8, 10-15}
-[32m 📁[37m 04.Video-Edition                           [35m←−−− Padre
-[32m  ├── 📁[37m TPL.Video-Project                     [35m←−−− Carpeta de plantillas
-[32m  │    └── 📁[37m TEMPLATE_New-Video-Edition       [35m←−−− Ejemplo de plantilla de proyecto
-[32m  │         ├── 📁[37m 01.RawFootage
-[32m  │         ├── 📁[37m 02.Resources
-[32m  │         ├── 📁[37m 03.StockMedia
-[32m  │         ├── 📁[37m 04.Renders
-[32m  │         └── 📁[37m 05.Process
-[32m  ├── 📁[37m PJ.132_Weeding-Edition
-[32m  └── 📁[37m PJ.133_New-Video-Edition             [35m←−−− Plantilla usada, lista para trabajar
-[32m       ├── 📁[37m 01.RawFootage
-[32m       ├── 📁[37m 02.Resources
-[32m       ├── 📁[37m 03.StockMedia
-[32m       ├── 📁[37m 04.Renders
-[32m       └── 📁[37m 05.Process
+Vacíala de vez en cuando: mueve cada archivo a su proyecto o tema, o bórralo. Las [automatizaciones](/es/advanced/automations/) pueden hacer parte del trabajo.
+
+## Carpetas de recursos (RES)
+
+Guarda aquí lo que usas en más de un proyecto, como logos, fuentes o música. Ábrelo desde aquí en lugar de copiarlo en cada proyecto.
+
+Cuando agregas un archivo de otro lugar, Folder Manager lo copia y deja el original donde estaba.
+
+## Carpeta Outcomes (00)
+
+Cuando terminas un [worknode](/es/foundationals/worknodes/), su resultado se mueve aquí, a una carpeta con la fecha. El worknode conserva un acceso directo.
+
+```fs title="200.WORK/02.Design"
+📁 00.Outcomes
+ └── 📁 (26-12-18)_Coffee-Shop-Menu
+      └── 📄 Menu.pdf
+📁 PJ.001_Coffee-Shop-Menu
 ```
 
-```ansi {3-7, 9-13}
-[32m 📁[37m 02.Development                             [35m←−−− Padre
-[32m  ├── 📁[37m TPL.React-Project                     [35m←−−− Carpeta de plantillas
-[32m  │    └── 📁[37m TEMPLATE_New-React-App           [35m←−−− Ejemplo de plantilla de proyecto
-[32m  │         ├── 📁[37m public
-[32m  │         ├── 📁[37m src
-[32m  │         ├── 📄[37m package.json
-[32m  │         └── 📄[37m README.md
-[32m  ├── 📁[37m PJ.202_DewShop-website
-[32m  └── 📁[37m PJ.205_Portfolio-Website              [35m←−−− Plantilla usada, lista para trabajar
-[32m       ├── 📁[37m public
-[32m       ├── 📁[37m src
-[32m       ├── 📄[37m package.json
-[32m       └── 📄[37m README.md
+La carpeta aparece con el primer worknode. Puedes cambiar su título, por ejemplo a `00.Portfolio`.
+
+## Capturas y grabaciones (SS y REC)
+
+Cada categoría principal tiene una carpeta para capturas de pantalla, como `SS.WORK`, y otra para grabaciones, como `REC.WORK`. Las que no son de ninguna categoría van en `ANT.SCREENSHOTS` y `ANT.RECORDINGS`, en lo más alto del almacenamiento.
+
+## Plantillas (ANT.TEMPLATES)
+
+Esta carpeta está en lo más alto del almacenamiento. Cada carpeta que tiene dentro es un punto de partida para worknodes nuevos, con las subcarpetas que siempre necesitas:
+
+```fs title="ANT.TEMPLATES"
+📁 PJ.New-Video-Short
+ ├── 📁 Raw-footage
+ ├── 📁 Render
+ └── 📁 Resources
 ```
 
-## Carpeta RES. Resources
-Este [nodo (carpeta)](/es/foundationals/core-concepts#nodos) guarda contenido listo para usar mientras los proyectos están en marcha, por ejemplo recursos de clientes (logos, imágenes, etc.) o ajustes preestablecidos de proyecto.
+## Archivos temporales (~)
 
-Su contenido no necesita copiarse a un proyecto: se puede usar directamente desde aquí. Cada carpeta `RES.` guarda un solo tipo de contenido, así que un nivel puede tener varios recursos (`RES`).
+Empieza el nombre de un archivo con `~`, como `~draft.docx`, para marcarlo como temporal. Las automatizaciones nunca lo renombran ni lo mueven. Folder Manager tampoco lo borra, así que quítalo cuando ya no lo necesites.
 
-> <h5> Nomenclatura: </h5>
-> Usa el prefijo ` RES. ` y nombra lo que guarda.
->
-> p. ej. `RES.Client-Assets`, `RES.Edition-Assets`
->
-> En el nivel 1, `900.Resources` no cambia.
+## Un error común
 
-```ansi {2,5}
-[32m 📁[37m 04.Video-Edition                           [35m←−−− Padre
-[32m  ├── 📁[37m RES.Client-Assets                     [35m←−−− Recursos de los clientes
-[32m  │    ├── 📁[37m Logos
-[32m  │    └── 📁[37m Images
-[32m  ├── 📁[37m RES.Edition-Assets                    [35m←−−− Recursos de edición
-[32m  │    ├── 📁[37m Music-and-SFX
-[32m  │    └── 📁[37m Presets-and-LUTs
-[32m  ├── 📁[37m PJ.133_Promo-Video                    [35m←−−− Los usa desde RES, sin copiarlos
-[32m  └── 📁[37m PJ.134_Product-Launch                 [35m←−−− Los usa desde RES, sin copiarlos
-```
+No uses la carpeta de revisión para guardar cosas. Si un archivo lleva meses ahí, necesita su propia carpeta o ya puede irse.
 
-## Carpeta (00) Outcomes
-Este [nodo (carpeta)](/es/foundationals/core-concepts#nodos) recibe los entregables de los [worknodes](/es/foundationals/worknodes) que tiene al lado.
+## Siguiente paso
 
-Cuando un worknode termina, [FolderManager](/es/folder-manager/project-management#outcomes) mueve su entregable aquí, a una carpeta con fecha, y deja un acceso directo en el worknode para volver a encontrarlo.
-
-> <h5> Nomenclatura: </h5>
-> Usa el identificador ` 00. ` y el nombre que quieras, en cada nivel donde existan worknodes.
->
-> p. ej. `00.Outcomes`, `00.Edition-Portfolio`
-
-```ansi {2-4}
-[32m 📁[37m 04.Video-Edition                           [35m←−−− Padre
-[32m  ├── 📁[37m 00.Outcomes                           [35m←−−− Carpeta Outcomes
-[32m  │    └── 📁[37m (26-11-01)_Promo-Video           [35m←−−− Entrega con fecha
-[32m  │         └── 📄[37m Promo-Video-Final.mp4
-[32m  └── 📁[37m PJ.133_Promo-Video                    [35m←−−− Worknode
-[32m       ├── 📁[37m 01.RawFootage
-[32m       └── 📁[37m 04.Renders                       [35m←−−− Carpeta de salida
-[32m            └── 📄[37m (26-11-01)_Promo-Video.lnk  [35m←−−− Acceso directo a la entrega
-```
-
----
-## Carpetas temporales (~)
-
-El prefijo `~` se usa para elementos temporales. Se coloca al inicio del nombre de cualquier carpeta o archivo y [FolderManager](/es/folder-manager) lo ignora: no lo ordena, no le cambia el nombre ni le aplica otras acciones automáticas.
-
-Úsalo solo para marcar elementos temporales que deban eliminarse después, para que no sigan consumiendo espacio.
-
-> <h5> Nomenclatura: </h5>
-> Coloca una virgulilla ` ~ ` al inicio del nombre de cualquier carpeta o archivo.
->
-> p. ej. `~09585`, `~render-draft.mp4`
-
-```ansi {4, 6}
-[32m 📁[37m 04.Parent-example                 
-[32m  ├── 📁[37m 01.Child-sorted                
-[32m  ├── 📁[37m 02.Another-file-sorted    
-[32m  ├── 📁[37m ~09585                                [35m←−−− Carpeta temporal
-[32m  ├── 📄[37m common-file.txt
-[32m  └── 📄[37m ~reference-document.docx              [35m←−−− Archivo temporal
-
-
-```
+- [Mantén junto cada proyecto con los worknodes](/es/foundationals/worknodes/)

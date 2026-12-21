@@ -1,289 +1,96 @@
 ---
-title: Naming Conventions
-description: How ANT names folders and files, and where the rest of their metadata lives.
+title: Naming
+description: How to name your folders, projects and files so they stay in order.
 ---
-import { Tabs, TabItem } from '@astrojs/starlight/components';
 import Callout from "/src/components/ui/Callout.astro";
-import Toggle from '/src/components/ui/Toggle.astro';
 
-A **naming convention** is a rule for naming things the same way every time, so they sort in a predictable order and are easy to find.
+Every folder name has two parts: one that keeps the order, and one that says what is inside. Folder Manager writes the first part. You only write the second.
 
-ANT uses three of them: **Chill Naming** and **Block Naming** for categories, and **Control Naming** for worknodes and files.
+## At a glance
 
-## Chill Naming
-Uses a two-digit incremental number (01–89), followed by a dot and a name in Train-Case (each word capitalized and joined by hyphens).
+| What you name | How it looks | Example |
+| --- | --- | --- |
+| Main category | Hundreds and capital letters | `200.WORK` |
+| Any other folder | Two digits and a title | `02.Design` |
+| Worknode | Type, number and title | `PJ.001_Coffee-Shop-Menu` |
+| File | Kind of document and title | `INV_Website-Mockup.pdf` |
 
-<div class="pic-container not-content">
-    <img src="https://r2.mikeworld.dev/naming-conventions/e3c07e.png" alt="Chill Naming example: 01.Documents, 02.Gallery" />
-</div>
+Titles start each word with a capital letter and use hyphens instead of spaces: `Coffee-Shop-Menu`.
 
-## Block Naming
-Uses increments of 100 (e.g., 100, 200, 300), followed by a dot and a name in UPPERCASE.  
-It is a variant of Chill Naming, ideal for top-level or broad categories.
+When you create or rename a numbered folder or a worknode, Folder Manager adds the hyphens and capitals for you.
 
-<div class="pic-container not-content">
-    <img src="https://r2.mikeworld.dev/naming-conventions/2e00e0.png" alt="Block Naming example: 100.PERSONAL, 200.WORK" />
-</div>
+## Folders
 
-## Control Naming
-Control Naming keeps the name short: it only carries **what the item is** and **which one it is**.  
-Everything else (date, area or breadcrumb, holder or client, owner, status, version, etc.) is **metadata**, and it is no longer written in the name.
+Main categories count in hundreds: `100`, `200`, `300`. The folders inside them count from `01` to `99`.
 
-> <b>TRACKING</b> _ <b>NAME</b>
+A new folder takes the first free number. If you delete `02`, the next folder you create becomes `02`.
 
-| Element | Brief description |
-|---------|-------------------|
-| [**Tracking**](#tracking) | An [identifier](#identifiers) plus a [tracker](#tracker), e.g. `PJ.145` |
-| [**Name**](#name) | A short, descriptive title in Train-Case, e.g. `Thesis-Draft` |
+## Worknodes
 
-<Callout type="info" title="Metadata is still required">
-  Removing the metadata from the name does not make it optional. The system still requires it; it is just stored [somewhere else](#where-the-metadata-lives).
-</Callout>
+A worknode name tells you the type of work, its number and its title:
 
-### Control Naming (for Folders)
-Used by [Worknodes](/en/foundationals/worknodes), it was designed for quick recognition and easy filtering between projects.
-
-```fs title="Use example" ins="PJ.145" ins="HW.024" ins="CR.015"
-📁 PJ.145_Thesis-Draft
-📁 HW.024_Electromagnetism-Research
-📁 CR.015_Sketching-For-Storyboards
+```fs
+📁 PJ.001_Coffee-Shop-Menu
+📁 HW.004_Grammar-Essay
 ```
 
-The folder's metadata lives in the [ANT database and its `.ant/info.json`](#folders-database-and-antinfojson).
+`PJ` is a project and `HW` is homework. See [all the types](/en/foundationals/worknodes/#types-of-worknodes).
 
-### Rename a folder
-Only the `<Name>` part is editable; the identifier and tracker stay fixed (`PJ.145_` in `PJ.145_Thesis-Draft`). Select the folder in List or Columns view and press **F2** (or click the selected name again), then type the new name inline.
+Each folder keeps its own count for each type, so `02.Design` and `01.Development` can both have a `PJ.001`.
 
-The date, breadcrumb, holder and status do not appear in the name. You read them in the details panel, where they are read-only. Set a folder's type and status from its context menu.
+Keep the date, the client and the status out of the name. Folder Manager saves them with the worknode and shows them in the details panel.
 
-## Migrate legacy names
-Older storages may hold names that carry metadata, like this one:
+## Files
 
-```text
-PJ.145_(25-11-14) Plans [Holder-A]_DOC_Some Project Name
+Folder Manager doesn't require a format for your files, but this one keeps similar documents together: a short code for the kind of document, an underscore and a title.
+
+```fs title="02.Finance"
+📄 CNT_Apartment-Rental.pdf
+📄 FST_Bank-Statement-April-2026.pdf
+📄 FST_Bank-Statement-May-2026.pdf
+📄 INV_Website-Mockup.pdf
 ```
 
-You can migrate them to the new shape (`PJ.145_Some-Project-Name`) in one run:
+Here `CNT` is a contract, `FST` a financial statement and `INV` an invoice. Choose the codes that suit you, and use the same one every time.
 
-1. Start the migration. A preview lists every rename it would make.
-2. Read the preview. Names that would clash with an existing folder are listed as conflicts. They are never renamed automatically; rename them yourself.
-3. Confirm to apply the rest.
-
-To go back, undo the last run. Files keep their names; the migration changes folders only.
-
-### Control Naming (for Files)
-Used by **files**; their main purpose is to organize, filter and identify.  
-A file follows the same shape: a short [identifier](#identifiers-for-files) of the kind of document, an underscore and its [name](#name-for-files).
-
-```fs title="Root/100.PERSONAL/01.Documents/02.Finance" ins="FST" ins="CNT"
-📄 CNT_Mortgage-Contract-Houston.pdf
-📄 FST_Bank-Statement-March-2023.pdf
-📄 FST_Bank-Statement-April-2023.pdf
-📄 FST_Bank-Statement-May-2023.pdf
-```
-
-The file's metadata goes into the [file properties](#files-file-properties), not into its name.
-
-<Callout type="warning" title="Not automated yet">
-  FolderManager does not write metadata into file properties yet. Until it does, add it by hand from the file's properties dialog or the app that created the file.
-</Callout>
+If only the month or the version changes between two files, include it in the title.
 
 ### Automated file names
-The [automations](/en/advanced/automations) rename files with this shape:
+
+The [automations](/en/advanced/automations/) can rename your files for you. The names they write follow this order:
 
 ```text
-(<date>)-[owner]_<topic>-<keywords> <version or (n)>
+(date)-[owner]_topic-keywords version
 ```
 
-Keywords are any extra text in the name. Without symbols the order is the same, just without the brackets.
+## Change a name
 
-## Where the Metadata Lives
+Select the folder and press **F2**. You can edit the title; the number doesn't change.
 
-### Folders: Database and .ant/info.json
-Each storage keeps its metadata in two places, both managed by FolderManager:
-
-- **The ANT database**: `.ant/ant.db` at the storage root. It holds the tree of nodes (name, type, status) and a copy of every folder's metadata, so searches never have to open the folders. A new storage is seeded from `Tree.yaml`.
-- **The folder's own `info.json`**: a hidden `.ant/` folder inside the folder holds `info.json`, the metadata that travels with the folder when it is moved or copied.
-
-```json title="PJ.145_Thesis-Draft/.ant/info.json"
-{
-  "owner": "Mike Diaz",
-  "created": "24-06-01",
-  "status": "in-progress"
-}
-```
-
-| Key | Meaning |
-|-----|---------|
-| `owner` | Who the worknode belongs to. `holder` and `client` are read as the same field. |
-| `created` | Start date, in the short `YY-MM-DD` form. |
-| `status` | `in-progress`, `for-review`, `hold` or `done`. |
-| `favorite` | `true` when the folder is marked as a favorite. |
-
-Any other key you add (for example a breadcrumb or a deadline) is shown, read-only, in the folder's details panel and can be searched.
-
-<Callout type="danger" title="Don't edit or delete .ant/ by hand">
-  The `.ant/` folder belongs to FolderManager. It also holds the folder's lasting id (`dragpath.json`), which lets the app recognise a folder moved outside of it.
+<Callout type="info" title="Let the app do it">
+  Create, rename and move folders from Folder Manager instead of your computer's file explorer, so the numbers stay in order.
 </Callout>
 
-### Files: File Properties
-For files, the metadata is injected into the file's own properties: document properties (author, title, subject, tags, comments) or media properties (tags of images, audio and video).  
-That way the name stays short, the metadata travels inside the file, and the operating system's search can still find it.
+## Update old names
 
-| Metadata | Example property |
-|----------|------------------|
-| [Holder](#holders-and-clients) | Author / Owner |
-| [Date](#date-and-timestamps) | Date or Comments |
-| [Breadcrumb](#breadcrumbs) | Subject / Tags |
+In older storages, project names also carried the date, the client and other details:
 
-### What FolderManager Covers
-FolderManager automates these rules so you don't apply them by hand. Some are covered today, others are not yet.
+| Before | After |
+| --- | --- |
+| `PJ.145_(25-11-14) Plans [Ana]_DOC_House Remodel` | `PJ.145_House-Remodel` |
 
-| Rule | FolderManager |
-|------|---------------|
-| Next tracker for a new worknode (`PJ.NNN_New-Worknode`) | ✅ Yes |
-| Keeps the tracking part fixed when renaming a worknode | ✅ Yes |
-| Recognises `PJ.`, `PR.` and `HW.` folders as worknodes | ✅ Yes |
-| Recognises `TK.` and `CR.` folders as worknodes | ❌ Not yet |
-| Creates `.ant/info.json` with `owner` and `status` for new worknodes | ✅ Yes |
-| Indexes the database and `info.json` fields for search | ✅ Yes |
-| Writes metadata into file properties | ❌ Not yet |
+From version 2.5.13, Folder Manager can shorten them all at once. It saves the details it takes out of the name.
 
-## Elements of Naming Conventions
+1. Select the name of your storage, at the bottom of the window, and then **Migrate legacy names…**. The option only appears if there are old names.
+2. Check the list of changes. Folders marked **Conflict** or **Invalid** keep their name, so you can rename them yourself.
+3. Select **Apply**.
 
-### Tracking
-The tracking part is the [identifier](#identifiers) joined by a dot to the [tracker](#tracker): `PJ.145`.  
-It tells at a glance what kind of item it is and in which order it was created.
+If you don't like the result, select **Undo** in the report that appears at the end. Your files keep their names.
 
-### Identifiers
-The identifier is a **two-letter code** that identifies the type of worknode.  
-The official identifiers are:
-- `PJ`: Project
-- `PR`: Practice
-- `HW`: Homework
-- `CR`: Course
-- `TK`: Task
+## A common mistake
 
-<Callout type="info" title="Support in FolderManager">
-  FolderManager recognises `PJ.`, `PR.` and `HW.` as worknode identifiers today, and new worknodes start as `PJ.`. `CR.` and `TK.` are not handled by the app yet.
-</Callout>
+Don't put everything in the name. `Menu coffee shop Ana FINAL v2 (May)` is hard to read and gets old quickly. `PJ.001_Coffee-Shop-Menu` stays true until the end.
 
-### Identifiers (for Files)
-For files, the identifier is a short uppercase code for the **kind of document**, chosen to fit each folder.
+## Next
 
-```fs title="Use example" ins="FST" ins="CNT" ins="INV"
-📄 FST_Bank-Statement-March-2023.pdf ← Financial statement
-📄 CNT_Mortgage-Contract-Houston.pdf ← Contract
-📄 INV_Web-Design-Services.pdf ← Invoice
-```
-
-Files with the same identifier sort together, so a contract never ends up between bank statements.
-
-### Tracker
-The tracker is a sequential index that provides chronological order and simple referencing.  
-> While many systems can sort by date, a tracker provides a quick way to follow progress without relying on timestamps.
-
-Used in tandem with the identifier, it instantly communicates the type and order of the worknode.
-
-```fs title="Use example" ins="PJ.005" ins="PJ.006" ins="HW.015" ins="HW.016"
-📁 PJ.005_Tutorial-Organize-Documents ← for projects
-📁 PJ.006_Sales-Landing-Page
-
-📁 HW.015_Grammar-Essay ← for school homework
-📁 HW.016_Grammar-Review
-```
-
-<Callout type="warning" title="Only need 3-digit counters">
-  As [worknodes](/en/foundationals/worknodes) are temporary and meant to be eventually stored or removed, **3-digit counters are recommended**: they allow up to 999 items per type. FolderManager keeps counting past 999 (`PJ.1000`) instead of resetting.
-</Callout>
-
-### Name
-The name is a short, descriptive label that identifies the content or focus of the item; in other words, its title.  
-Use <u>Train-Case</u> (words capitalized and joined by hyphens) to keep it readable and free of spaces.
-
-```fs title="Use example" ins="Landing-Page-Redesign" ins="Environmental-Law-Essay" ins="How-To-Organize-Documents"
-📁 PJ.001_Landing-Page-Redesign
-📁 HW.002_Environmental-Law-Essay
-📁 PJ.003_How-To-Organize-Documents
-```
-
-### Name (for Files)
-A file name follows the same rule, and it must be unique inside its folder.  
-If two files would only differ by a date or a version, that difference is part of what the file is, so it belongs in the name:
-
-```fs title="Use example" ins="March-2023" ins="April-2023"
-📄 FST_Bank-Statement-March-2023.pdf
-📄 FST_Bank-Statement-April-2023.pdf
-```
-
-### Date and Timestamps
-Although labeled as "Date", this element works like a flexible timestamp that adapts to context. It is metadata: store it in `created` (folders) or in the file properties (files).
-
-> It helps to see important times such as deadlines, milestones, start dates, periods or seasons.
-
-<h5> You may use these formats: </h5>
-- `YY-MM-DD` (Year-Month-Day): **most common**, used for start dates, deadlines, deliveries, etc.
-- `YY-MM` (Year-Month): for monthly tracking, reports or retainers.
-- `YY-QQ` (Year-Quarter): for financial quarters.
-- `YY-V.1`, `YY-V.2` (Year-Version): for versions or iterations.
-- `YY-U1` or `YY-C1` (Year-Unit/Chapter): for units or chapters in educational contexts.
-- `9G`, `10G`, `12G` (Grade): for school grades; 9th grade, 10th grade, 12th grade.
-- `S2`, `S3`, `S4` (Semester): for school semesters, often used in curriculum tracking.
-
-### Breadcrumbs
-A breadcrumb defines the contextual type of the worknode, usually based on the parent folder's category. It is metadata, so it acts like a category tag you can search by, without creating more levels.
-
-<div class="usage-tabs">
-<Tabs>
-  <TabItem label="Use example" icon="approve-check">
-    With a breadcrumb in the metadata, worknodes of different kinds share the same level.
-
-    ```fs
-    📁 02.Video-Edition
-     ├── 📁 PJ.015_How-To-Edit      ← breadcrumb: Video-Tutorial
-     ├── 📁 PJ.016_Making-Of        ← breadcrumb: Video-Tutorial
-     └── 📁 PJ.017_Weather-Simulator ← breadcrumb: Gameplay
-    ```
-  </TabItem>
-  <TabItem label="Without it" icon="close">
-    Otherwise, you are forced to create more levels to group them, even if there are only a few.
-    ```fs del="Video-Tutorials" del="Gameplay"
-    📁 02.Video-Edition
-     ├── 📁 01.Video-Tutorials
-     │    ├── 📁 PJ.015_How-To-Edit
-     │    └── 📁 PJ.016_Making-Of
-     └── 📁 02.Gameplay
-          └── 📁 PJ.017_Weather-Simulator
-    ```
-  </TabItem>
-</Tabs>
-</div>
-
-### Holders and Clients
-The holder identifies who the worknode belongs to (client, brand, organization, school, owner). It is stored as `owner` (folders) or as the author or owner property (files).
-
-> It provides ownership context and is especially useful when managing multiple clients or people.
-
-<Callout type="warning" title="Recommendation">
-  Avoid names that are too long or complex (e.g. "W&M-Laws" instead of "College-of-William-&-Mary-Law-School").
-</Callout>
-
-If you need to keep confidentiality or privacy, use a pseudonym together with a client list document saved somewhere else (e.g. `C-018-Ara` for Aradir, client no. 18).
-
-<Toggle title="Full example">
-  ```fs title="Root/200.WORK/02.Video-Edition/"
-  📁 PJ.033_How-To-Organize-Documents
-   └── 📁 .ant
-        └── 📄 info.json
-  ```
-
-  ```json title="info.json"
-  {
-    "owner": "MikeWorldYt",
-    "created": "23-03-03",
-    "status": "in-progress",
-    "breadcrumb": "Video-Tutorials"
-  }
-  ```
-  > The name says it is project 33 about organizing documents; the metadata says it belongs to MikeWorldYt, started on March 3rd and is a video tutorial.
-</Toggle>
+- [Learn what the support folders are for](/en/foundationals/support-nodes/)

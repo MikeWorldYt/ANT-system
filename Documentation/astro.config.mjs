@@ -51,14 +51,14 @@ export default defineConfig({
 						],
 					},
 					{
-						label: 'Foundationals',
-						translations: { es: 'Fundamentos' },
+						label: 'The ANT method',
+						translations: { es: 'El método ANT' },
 						//autogenerate: { directory: 'foundationals' },
 						items: [
-							{ label: 'Core Concepts', link: 'foundationals/core-concepts', translations: { es: 'Conceptos Básicos' } },
-							{ label: 'Folder Structure', link: 'foundationals/folder-structure', translations: { es: 'Estructura de Carpetas' } },
-							{ label: 'Naming Conventions', link: 'foundationals/naming-conventions', translations: { es: 'Nomenclaturas' } },
-							{ label: 'Support Nodes', link: 'foundationals/support-nodes', translations: { es: 'Nodos de Soporte' } },
+							{ label: 'How ANT works', link: 'foundationals/core-concepts', translations: { es: 'Cómo funciona ANT' } },
+							{ label: 'Folder levels', link: 'foundationals/folder-structure', translations: { es: 'Niveles de carpetas' } },
+							{ label: 'Naming', link: 'foundationals/naming-conventions', translations: { es: 'Nombres' } },
+							{ label: 'Support folders', link: 'foundationals/support-nodes', translations: { es: 'Carpetas de soporte' } },
 							{ label: 'Worknodes', link: 'foundationals/worknodes', translations: { es: 'Worknodes' } },
 						]
 					},

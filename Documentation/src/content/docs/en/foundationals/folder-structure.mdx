@@ -1,128 +1,81 @@
 ---
-title: Folder Structure
+title: Folder levels
+description: What goes at each level of your storage, with one example that grows.
 ---
 import Callout from "/src/components/ui/Callout.astro";
-import { Tabs, TabItem } from '@astrojs/starlight/components';
-import { LinkCard } from '@astrojs/starlight/components';
-import { FileTree } from '@astrojs/starlight/components';
 
-## Level 1
-The first level lies directly inside the storage root.  
-This means that we are talking about the **principal categories** that define the content of each [node](/en/foundationals/core-concepts#nodes).
+A storage has three levels of folders: main categories, subcategories, and the topics or projects inside them. Your files go below those levels.
 
-<h5> Naming Convention: </h5>
-In this level, you must use a [Block Naming](/en/foundationals/naming-conventions#block-naming) Convention.
+## Level 1: main categories
 
-<LinkCard
-  title="Block Naming"
-  href="/en/foundationals/naming-conventions#block-naming"
-  description="Uses increments of 100 (e.g., 100, 200, 300), followed by a dot and a name in UPPERCASE (all laters are capitalized). Ideal for top-level or broad categories"
-/>
+The big areas of your life. A new storage starts with four:
 
-```fs {2-4}
- 📁 Root
-  ├── 📁 100.PERSONAL
-  ├── 📁 200.WORK
-  ├── 📁 300.PROJECTS
+```fs title="Maria"
+📁 100.PERSONAL
+📁 200.WORK
+📁 300.STUDY
+📁 400.HOBBIES
 ```
 
-<Callout type="danger" title="Only be named once">
-  This is defined the first time and should not be renamed again to prevent any conflicts with programs with linked paths, dependencies or shortcuts.
+You can have up to eight, from `100` to `800`. Choose areas that will still make sense in a few years.
+
+<Callout type="warning" title="Choose these names with care">
+  Other programs may remember where your files are. If you rename a main category later, their shortcuts and recent files can stop working.
 </Callout>
 
-<h5> Key points: </h5>
-- **Storage** This level must not contain files, external folders, or unorganized content. It should only include [nodes (folders)](/en/foundationals/core-concepts#nodes) considered as main categories defining their own content.
-- **Support Nodes:** Only `900.Resources` is a folder at this level. **REVIEW** is a virtual entry in the app, and settings and internal data live in the root's hidden `.ant/` folder.
+## Level 2: subcategories
 
-##### Principal Categories Recomendation:
+The parts of each area, such as a subject, a type of work or a hobby:
 
-```fs {2-9}
- 📁 Root
-  ├── 📁 100.PERSONAL
-  ├── 📁 200.WORK
-  ├── 📁 300.PROJECTS
-  ├── 📁 400.ACADEMIC
-  ├── 📁 500.HOBBIES
-  └── 📁 900.Resources
+```fs title="Maria" {2-3, 5-6}
+📁 100.PERSONAL
+ ├── 📁 01.Documents
+ └── 📁 02.Finance
+📁 200.WORK
+ ├── 📁 01.Development
+ └── 📁 02.Design
 ```
 
-## Level 2
-The second level is a child of a [Level 1](#level-1) node, these must use subcategories of the parent class.  
-This means that we are talking about the areas, subjects, types of job, or another group related their parent node.
+If two names mean almost the same, join them. You can separate them on the next level.
 
-<h5> Naming Convention: </h5>
-In this level, you must use a [Chill Naming](/en/foundationals/naming-conventions#chill-naming) Convention.
+## Level 3: topics or projects
 
-<LinkCard
-  title="Chill Naming"
-  href="/en/foundationals/naming-conventions#chill-naming"
-  description="Uses a two-digit incremental number (01–89), followed by a dot and <b>their name</b> in Train Case (each word capitalized and separated by hyphens)."
-/>
+What you put here depends on what you need:
 
-```fs {3-4, 7}
- 📁 Root
-  ├── 📁 100.PERSONAL
-  │    ├── 📁 01.Documents
-  │    ├── 📁 02.Gallery
-  │    └── 📁 . . .
-  ├── 📁 200.WORK
-  │    ├── 📁 01.Development
-  │    └── 📁 . . .
+- **Topics**, when you only want to divide a subject further. They are numbered like level 2.
+- **[Worknodes](/en/foundationals/worknodes/)**, when it is something you start and finish.
+
+```fs title="Maria" {3-4, 7-8}
+📁 100.PERSONAL
+ └── 📁 01.Documents
+      ├── 📁 01.Identity
+      └── 📁 02.Family
+📁 200.WORK
+ └── 📁 02.Design
+      ├── 📁 PJ.001_Coffee-Shop-Menu
+      └── 📁 PJ.002_Website-Mockup
 ```
 
-<Callout type="warning" title="Keep names without duplicates or redundant">
-  Avoid duplicate names or semantically related names that just could be separated further in the next level.
-</Callout>
+A worknode always goes inside a subcategory or deeper, never directly in a main category.
 
-<h5> Key points: </h5>
-- **Storage** This level must not contain files, external folders, or unorganized content. It should only include [nodes (folders)](/en/foundationals/core-concepts#nodes) considered as subcategories of the parent defining their own content.
-- **Support Nodes:** These use the prefixes `REV.`, `RES.` and `TPL.`, plus the reserved `00`, so `01` to `99` stay free for regular nodes.
+## Where your files go
 
-## Level 3
-The third level is a child of a [Level 2](#level-2) node, **supports additional organization**, either through category extensions or [**Worknodes**](/en/foundationals/worknodes) **(folders)**.
+Files don't stay loose on these three levels. If you add one to a numbered folder, Folder Manager puts it in that folder's [review folder](/en/foundationals/support-nodes/#review-folders-rev), where it waits until you sort it.
 
-<h5> Naming Convention: </h5>
-You can use 2 naming conventions;  
-**1.-** If you need an extend *with subjects, topics, more categories,* use the `Chill Naming` yet.  
+You can keep files in these places:
 
-<LinkCard
-  title="Chill Naming"
-  href="/en/foundationals/naming-conventions#chill-naming"
-  description="Uses a two-digit incremental number (01–89), followed by a dot and <b>their name</b> in Train Case (each word capitalized and separated by hyphens)."
-/>
+- Inside a worknode.
+- In folders below level 3.
+- In a level 3 folder, if you right-click it and select **Allow files**.
 
-```fs {4-6}
- 📁 Root    
-  ├── 📁 100.PERSONAL
-  │    ├── 📁 01.Documents
-  │    │    ├── 📁 01.Personal
-  │    │    ├── 📁 02.Finantials
-  │    │    ├── 📁 03.Legals
-  │    │    └── 📁 . . .
-  │    ├── 📁 02.Gallery
-  │    └── 📁 . . .
-```
+## If three levels are not enough
 
-**2.-** If you need to manage it *for tasks, projects, etc.*, use the `Control Naming` Convention.  
+In **Settings > Storage**, change **Index** to use up to six levels. Try three first: with more levels, it takes longer to reach a file and to decide where a new one goes.
 
-<LinkCard
-  title="Control Naming"
-  href="/en/foundationals/naming-conventions#control-naming"
-  description="A tracking identifier and a name joined by an underscore (e.g. PJ.145_Thesis-Draft); the rest of the metadata is stored outside the name."
-/>
+## A common mistake
 
-```fs {5, 8-9}
- 📁 Root    
-  ├── 📁 100.PERSONAL
-  ├── 📁 200.WORK
-  │    ├── 📁 01.Development
-  │    │    ├── 📁 PJ.006_Astro-Carwash-Landing-Page
-  │    │    └── 📁 . . .
-  │    ├── 📁 02.Video-Edition
-  │    │    ├── 📁 PJ.130_Organize-Documents
-  │    │    ├── 📁 PJ.131_Huawei-Pura-70-Review
-  │    │    └── 📁 . . .
-```
+Don't repeat a name from one level to the next, such as `02.Design` with `01.Design-Work` inside. If the second folder adds nothing new, you don't need it.
 
-<h5> Key points: </h5>
+## Next
 
+- [Learn how to name your folders and files](/en/foundationals/naming-conventions/)

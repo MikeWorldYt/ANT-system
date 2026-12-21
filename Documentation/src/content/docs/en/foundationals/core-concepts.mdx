@@ -1,66 +1,53 @@
 ---
-title:  Core Concepts
-description: .
+title: How ANT works
+description: The few words you need to understand ANT, with one example.
 ---
-import Callout from "/src/components/ui/Callout.astro";
-import { Steps } from '@astrojs/starlight/components';
 
-**ANT has a hierarchical structure** adapted to be immediately implemented in the conventional tree structure.  
-However, **due to it's has a decentralized modular infrastructure**, it follows a specific structural rules that ensures its proper functioning.  
-To understand this, we must first grasp the terms [Levels](#levels), [Nodes](#nodes) and [Modules](#modules) within this system;
+ANT gives every folder a number, a name and a place. With a handful of rules, you know where to save something, and where to find it later.
 
-## Levels
-The term "**Levels**" refers to the depth of the folder in relation to her root folder
+## An example
 
-<div class="pic-container not-content">
-    <img src="https://r2.mikeworld.dev/core-concepts/d1507f.png" />
-    <img src="https://r2.mikeworld.dev/core-concepts/39c3d2.png" />
-</div>
+This is part of a storage that belongs to Maria, who works and studies:
 
-Although we advise keeping 3 Levels, there may be more. <br/> However, it is recommended not to have too many levels and to use them only in certain cases.
-Because it adds complexity to the system and can make it difficult to navigate.
+```fs title="Maria"
+📁 100.PERSONAL
+ └── 📁 01.Documents
+📁 200.WORK
+ └── 📁 02.Design
+      ├── 📁 00.Outcomes
+      ├── 📁 PJ.001_Coffee-Shop-Menu
+      ├── 📁 PJ.002_Website-Mockup
+      └── 📁 REV.Design
+📁 300.STUDY
+ └── 📁 04.Languages
+```
 
-## Nodes
-The term "**Node**" refers to each folder.
+Maria is designing a menu for a coffee shop. It is work, it is design, and it is a project, so it lives in `200.WORK`, then `02.Design`, then `PJ.001_Coffee-Shop-Menu`.
 
-<div class="pic-container not-content">
-    <img src="https://r2.mikeworld.dev/core-concepts/animation.gif" />
-</div>
-This system is structured in a way that each folder its conected and follow thier way/path. <br/>
-Each node or *"folder"* have one or more in/out ways, Its being part of a [module](#modules), and in some cases having a lifespan (existence).
+## The words to know
 
-## Modules
-The term "**Module**" refers to a grouping of [nodes](#nodes) in relation to their level, It is a **category**.
-<div class="pic-container not-content">
-    <img src="https://r2.mikeworld.dev/core-concepts/c5fc93.jpg" />
-</div>
+| Word | What it means | In the example |
+| --- | --- | --- |
+| **Storage** | The folder that holds everything you organize | `Maria` |
+| **Main category** | A big area of your life, at the top of the storage | `200.WORK` |
+| **Level** | How deep a folder is. Main categories are level 1 | `02.Design` is on level 2 |
+| **Node** | The name the app gives to a numbered folder | `04.Languages` |
+| **Worknode** | A folder for one project, from start to finish | `PJ.001_Coffee-Shop-Menu` |
+| **Support folder** | A folder that helps the ones around it | `REV.Design`, where loose files wait |
 
-It means that, regardless of their connections, nodes should maintain a hierarchical grouping and these itself consistent within the conventional [Tree data structure](/en/reference/another-concepts#tree-data-structure).<br/>
-This keeping a logical, consistent and easy to navigate, tho doesn't take away their flexibility.
+## The four rules
 
-## Lifespan
-Some nodes may have a lifespan, such as a [worknode](/en/foundationals/worknodes) or a [temporal folder](/en/foundationals/support-nodes#temporal-folders-).  
-That means that these nodes are useful in a period of time and should be deleted after use.
+1. **Go from general to specific.** Each level narrows down the one above it. See [Folder levels](/en/foundationals/folder-structure/).
+2. **Number, then name.** The number keeps the order and the name says what is inside. See [Naming](/en/foundationals/naming-conventions/).
+3. **One project, one folder.** Everything about a project stays together. See [Worknodes](/en/foundationals/worknodes/).
+4. **Loose files wait in one place.** They go to a review folder until you sort them. See [Support folders](/en/foundationals/support-nodes/).
 
-Lifespan node Cycle: 
+You don't have to remember the numbers: Folder Manager adds them for you.
 
-<Steps>
-    1. **Creation:**  
-    Some nodes are created from templates presets for quickly join to storage.  
-    This ones must be immediately identifiable and their content inside does not always have to have a strict order.
+## A common mistake
 
+Don't create a main category for each project or client. Main categories are the areas that stay the same for years, such as work or study. Projects come and go inside them.
 
-    2. **Active Use:**  
-    Commonly its used as a repository with a self-contained role, Although is constantly followed by the system itself aid with trackers or special marks.
+## Next
 
-    3. **Delivery:**  
-    When the goal is done (e.g. finished the project), their content can become useless.
-
-    4. **Review and Archive:**  
-    Here the content is valued to know if it may be reused in the future:  
-    ● If the content is useful, it can be archived there or move another places.  
-    ● Else the content is deleted.
-    
-    5. **Death:**  
-    Once it is considered obsolete, the node is removed from the system.
-</Steps>
+- [Decide what goes at each level](/en/foundationals/folder-structure/)
