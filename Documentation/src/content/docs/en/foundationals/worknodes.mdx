@@ -20,7 +20,11 @@ Worknodes use [Control Naming](/en/foundationals/naming-conventions#control-nami
 **Example:**  
 `PJ.005_Organize-Documents-With-Insane-Efficiency`
 
-The date, breadcrumb, holder and status are not part of the name; they are the worknode's [metadata](/en/foundationals/naming-conventions#where-the-metadata-lives), stored in the ANT database and in the worknode's `.ant/info.json`.
+The date, breadcrumb, holder and status are not part of the name; they are the worknode's [metadata](/en/foundationals/naming-conventions#where-the-metadata-lives), stored in the ANT database and in the worknode's `.ant/info.json`. The details panel shows them read-only.
+
+Only the `<Name>` part is editable: select the worknode and press **F2** (or click the selected name again), in List or Columns view. To change the type or status, use the context menu.
+
+Names from older storages, such as `PJ.145_(25-11-14) Plans [Holder-A]_DOC_Some Project Name`, can be [migrated](/en/foundationals/naming-conventions#migrate-legacy-names) to `PJ.145_Some-Project-Name`.
 
 ## Types of Worknodes
 - **PJ:** Project
@@ -34,7 +38,7 @@ The date, breadcrumb, holder and status are not part of the name; they are the w
 </Callout>
 
 ## Status
-Every worknode carries a status in its metadata:
+Every worknode carries a status in its metadata. Change it from the context menu:
 
 | Status | Meaning |
 |--------|---------|

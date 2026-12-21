@@ -109,9 +109,7 @@ const videoList = (): Element[] => [...document.querySelectorAll(`.tree-host .co
 // Fixed menus and dialogs have no offsetParent, so they are told apart by their box.
 const hasBox = (e: Element): boolean => e.getBoundingClientRect().width > 0;
 const visible = (e: Element): boolean => (e as HTMLElement).offsetParent !== null;
-const editButton = (): Element[] => [...document.querySelectorAll('button[aria-label="Edit details"]')].filter(visible).slice(0, 1);
 const detailsPanel = (): Element[] => [...document.querySelectorAll(".details-panel")].filter(visible).slice(0, 1);
-const saveButton = (): Element[] => [...document.querySelectorAll(".details-panel .btn-primary")].filter((e) => e.textContent?.trim() === "Save" && visible(e)).slice(0, 1);
 // The whole row, label and field, so a tip beside it never covers the label.
 const statusField = (): Element | null => [...document.querySelectorAll(".details-panel dt")].find((t) => t.textContent?.trim() === "Status" && visible(t))?.closest(".detail-field") ?? null;
 const selectedStatus = (): string | null => (state.selectedKey ? (findNode(state.selectedKey.split("/"))?.status ?? null) : null);
@@ -207,17 +205,15 @@ function steps(): Step[] {
       targets: detailsPanel,
       part: 1, title: "Status",
       media: worknodeStatusGif,
-      text: "This stores the ==Project's State==. `TASK:` **Try changing it to \"In progress\" to show your project is coming.**",
-      enter: () => (editButton()[0] as HTMLElement | undefined)?.click(),
+      text: "This stores the ==Project's State==. `TASK:` **Right-click the project, open Change status and pick \"In progress\" to show your project is coming.**",
       left: true,
       pointAt: statusField,
       // Next sets the status the task asks for, so the later steps find the project as the user would have left it.
       onNext: () => {
-        [...document.querySelectorAll<HTMLElement>(".details-panel button")].find((b) => b.textContent?.trim() === "Cancel")?.click();
         if (!project || !activeDemo) return;
         void Promise.resolve(activeDemo.handle("set_node_details", { relParts: project.split("/"), status: "in-progress", owner: null })).then(reloadWhenIdle);
       },
-      done: () => selectedStatus() === "in-progress" && saveButton().length === 0,
+      done: () => selectedStatus() === "in-progress",
     },
     {
       targets: () => rowOf(project),

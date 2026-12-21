@@ -96,6 +96,7 @@ fn remembered() -> Option<PathBuf> {
 
 // stdout carries the protocol only, so every message for a person goes to stderr.
 pub fn run_headless(arg: Option<OsString>) -> i32 {
+    crate::services::settings_trust::seed();
     let server = Server::open(arg.map(PathBuf::from), remembered);
     match server.storage.as_ref().map(Storage::root) {
         Ok(Ok(root)) => {

@@ -1,113 +1,67 @@
 ---
 title: Getting Started
-description: Create your first ANT storage on Windows, Linux or macOS and manage it with FolderManager.
+description: Install Folder Manager and create your first storage in a few minutes.
 ---
-import { Tabs, TabItem } from '@astrojs/starlight/components';
+import { Tabs, TabItem, Steps } from '@astrojs/starlight/components';
 import Callout from "/src/components/ui/Callout.astro";
 
-![Welcome to ANT on the system Documentation!](https://r2.mikeworld.dev/page/welcome.png)
+Install Folder Manager and create your storage. You end up with a tidy set of folders, ready for your own files.
 
-## Quick Start
+A **storage** is the folder where everything you organize lives. Folder Manager creates it and looks after it for you.
 
-### 1. Create a new ANT-Storage
+## 1. Install Folder Manager
+
+Download the installer for your computer and open it.
 
 <Tabs syncKey="os">
-  <TabItem label="Windows">
+  <TabItem label="Windows" icon="seti:windows">
+    [Download Folder Manager for Windows](https://github.com/MikeWorldYt/ANT-system/releases/download/folder-manager-v2.5.11/FolderManager_installer.exe)
 
-    <div style="display: flex; align-items: center; gap: 0.5rem;">
-      <img src="https://cdn.jsdelivr.net/gh/devicons/devicon/icons/windows8/windows8-original.svg" width="26" height="26" />
-      <h3 style="margin: 0;">windows CLI</h3>
-    </div>
-
-    1.1 DOWNLOAD:
-
-    ```powershell
-    Invoke-WebRequest -Uri https://github.com/MikeWorldYt/ANT-system/releases/download/create-new-storage-v3.3.1/CreateNewStorage.exe -OutFile CreateNewStorage.exe
-    ```
-    [Direct download for Windows](https://github.com/MikeWorldYt/ANT-system/releases/download/create-new-storage-v3.3.1/CreateNewStorage.exe)
-
-    1.2. INSTALL AND OPEN:
-
-    ```powershell
-    # Variables
-    $MY_STORAGE = "My-name-storage"       # <-- Change the name to yours e.g. William
-
-    # Install and open
-    .\CreateNewStorage.exe $HOME --name "$MY_STORAGE"
-    explorer "$HOME\$MY_STORAGE"
-    ```
-    <Callout type="warning" title="Attention">
-      Change the variable **MY_STORAGE** to your desired name before running the commands.
-    </Callout>
-
+    You don't need administrator rights. After this, the app updates itself.
   </TabItem>
-  <TabItem label="Linux">
+  <TabItem label="Linux" icon="linux">
+    [Download Folder Manager for Linux](https://github.com/MikeWorldYt/ANT-system/releases/download/folder-manager-v2.5.11/FolderManager-linux_installer.deb)
 
-    <div style="display: flex; align-items: center; gap: 0.5rem;">
-      <img src="https://cdn.jsdelivr.net/gh/devicons/devicon/icons/linux/linux-original.svg" width="26" height="26" />
-      <h3 style="margin: 0;">linux CLI</h3>
-    </div>
-    1.1 DOWNLOAD: 
-
-    ```bash
-    curl -L -o cns.tar.gz https://github.com/MikeWorldYt/ANT-system/releases/download/create-new-storage-v3.3.1/CreateNewStorage-linux.tar.gz
-    tar -xzf cns.tar.gz        # extracts the CLI executable
-    ```
-    [Direct download for Linux](https://github.com/MikeWorldYt/ANT-system/releases/download/create-new-storage-v3.3.1/CreateNewStorage-linux.tar.gz)
-
-    1.2. INSTALL AND OPEN:
-
-    ```sh
-    # Variables
-    MY_STORAGE="My-name-storage"       # <-- Change the name to yours e.g. William
-
-    # Install and open
-    ./create-new-storage ~ --name "\$MY_STORAGE"
-    xdg-open ~/"\$MY_STORAGE"
-    ```
-    <Callout type="warning" title="Attention">
-      Change the variable **MY_STORAGE** to your desired name before running the commands.
-    </Callout>
-
+    The installer is a `.deb` file, for Debian, Ubuntu and systems based on them.
   </TabItem>
-  <TabItem label="macOS">
-
-    <div style="display: flex; align-items: center; gap: 0.5rem;">
-      <img src="https://cdn.jsdelivr.net/gh/devicons/devicon/icons/apple/apple-original.svg" width="26" height="26" />
-      <h3 style="margin: 0;">macOS CLI</h3>
-    </div>
-    1.1 DOWNLOAD:
-
-    ```bash
-    curl -L -o cns.tar.gz https://github.com/MikeWorldYt/ANT-system/releases/download/create-new-storage-v3.3.1/CreateNewStorage-macos.tar.gz
-    tar -xzf cns.tar.gz        # extracts the CLI executable
-    ```
-    [Direct download for Mac](https://github.com/MikeWorldYt/ANT-system/releases/download/create-new-storage-v3.3.1/CreateNewStorage-macos.tar.gz)
-
-    1.2. INSTALL AND OPEN:
-
-    ```sh
-    # Variables
-    MY_STORAGE="My-name-storage"       # <-- Change the name to yours e.g. William
-
-    # Install and open
-    ./create-new-storage ~ --name "$MY_STORAGE"
-    open ~/"$MY_STORAGE"
-    ```
-    <Callout type="warning" title="Attention">
-      Change the variable **MY_STORAGE** to your desired name before running the commands.
-    </Callout>
-
+  <TabItem label="macOS" icon="apple">
+    [Download Folder Manager for macOS](https://github.com/MikeWorldYt/ANT-system/releases/download/folder-manager-v2.5.11/FolderManager-macos_installer.dmg)
   </TabItem>
 </Tabs>
 
-### 2. Open FolderManager
+Looking for a version that runs without installing? See [Downloads](/en/start-here/download/).
 
-CreateNewStorage leaves **FolderManager** in your new storage. 
-Open it to start: it shows a suggested structure that you can adjust to whatever suits you. Read more in [Folder Manager](/en/folder-manager).
+## 2. Create your storage
 
-![FolderManager opening on the suggested structure, then switching views, deleting, renaming and changing folder types](https://r2.mikeworld.dev/folder-manager/first-run.gif)
+<Steps>
 
-### 3. Migrate your files
+1. Open Folder Manager. The welcome screen appears.
 
-After initializing, you can begin [**migrating**](/en/start-here/migrating-plan) **your existing files** into the new system.
+2. Next to **Create new Storage**, select **Create**.
+
+   ![Welcome screen of Folder Manager, with Create selected next to Create new Storage](../../../../assets/getting-started/welcome.png)
+
+3. In **Storage name**, type a name, such as your own.
+
+4. In **Location**, choose where to keep it:
+   - **Windows:** pick a drive. On the main drive, the storage goes in your user folder.
+   - **Linux and macOS:** select **Browse** and pick a folder.
+
+   ![Create new Storage form with the name Maria and a location chosen](../../../../assets/getting-started/create-storage.png)
+
+5. Select **Create**.
+
+</Steps>
+
+Your storage opens with four categories: `100.PERSONAL`, `200.WORK`, `300.STUDY` and `400.HOBBIES`. The folders inside them are samples. Rename them, delete them or use them as they are.
+
+![A new storage with its four categories in the center and the welcome card on the right](../../../../assets/getting-started/new-storage.png)
+
+<Callout type="info" title="Already have a storage?">
+  On the welcome screen, select **Open** instead and choose its folder.
+</Callout>
+
+## Next steps
+
+- [Bring in the files you already have](/en/start-here/migrating-plan/)
+- [See what else Folder Manager can do](/en/folder-manager/)

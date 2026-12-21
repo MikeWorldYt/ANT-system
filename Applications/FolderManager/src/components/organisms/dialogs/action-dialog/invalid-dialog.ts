@@ -33,7 +33,7 @@ const NAME_CYCLE_MS = 8000;
 // Settles one row at once and says whether it went through.
 export type ApplyOne = (decision: Decision) => Promise<boolean>;
 
-// Sends one folder to the Recycle Bin after asking, and says whether it went.
+// Deletes one folder after asking, and says whether it went.
 export type DeleteOne = (relParts: string[]) => Promise<boolean>;
 
 const isInside = (child: string[], parent: string[]): boolean => child.length > parent.length && parent.every((part, i) => part === child[i]);

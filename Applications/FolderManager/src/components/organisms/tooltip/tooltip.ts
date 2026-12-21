@@ -15,7 +15,6 @@ const SHORTCUTS: Record<string, string | KeyCombo> = {
   "Up one level": "goUp",
   "Collapse side panel": "toggleSidePanel",
   "Expand side panel": "toggleSidePanel",
-  "Edit details": "editDetails",
   "Open batch": "openBatch",
   Delete: { code: "Delete", mod: false, alt: false },
 };

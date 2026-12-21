@@ -51,6 +51,26 @@ La usan los [Worknodes](/es/foundationals/worknodes); está pensada para reconoc
 
 Los metadatos de la carpeta viven en la [base de datos de ANT y en su `.ant/info.json`](#carpetas-base-de-datos-y-antinfojson).
 
+### Renombrar una carpeta
+Solo la parte `<Nombre>` es editable; el identificador y el contador quedan fijos (`PJ.145_` en `PJ.145_Thesis-Draft`). Selecciona la carpeta en la vista Lista o Columnas y pulsa **F2** (o haz clic de nuevo en el nombre seleccionado) y escribe el nuevo nombre en el mismo lugar.
+
+La fecha, el breadcrumb, el titular y el estado no aparecen en el nombre. Los ves en el panel de detalles, donde son de solo lectura. El tipo y el estado de una carpeta se cambian desde su menú contextual.
+
+## Migrar nombres antiguos
+Los almacenamientos antiguos pueden tener nombres que llevan metadatos, como este:
+
+```text
+PJ.145_(25-11-14) Plans [Holder-A]_DOC_Some Project Name
+```
+
+Puedes migrarlos a la forma nueva (`PJ.145_Some-Project-Name`) en una sola ejecución:
+
+1. Inicia la migración. Una vista previa lista cada renombrado que haría.
+2. Revisa la vista previa. Los nombres que chocarían con una carpeta existente aparecen como conflictos. Nunca se renombran automáticamente; renómbralos tú.
+3. Confirma para aplicar el resto.
+
+Para volver atrás, deshaz la última ejecución. Los archivos conservan sus nombres; la migración solo cambia carpetas.
+
 ### Nomenclatura Control (para archivos)
 La usan los **archivos**; su propósito es organizar, filtrar e identificar.  
 Un archivo sigue la misma forma: un [identificador](#identificadores-para-archivos) corto del tipo de documento, un guion bajo y su [nombre](#nombre-para-archivos).
@@ -100,7 +120,7 @@ Cada almacenamiento guarda sus metadatos en dos lugares, ambos gestionados por F
 | `status` | `in-progress`, `for-review`, `hold` o `done`. |
 | `favorite` | `true` cuando la carpeta está marcada como favorita. |
 
-Cualquier otra clave que agregues (por ejemplo un breadcrumb o una fecha límite) aparece en los detalles de la carpeta y se puede buscar.
+Cualquier otra clave que agregues (por ejemplo un breadcrumb o una fecha límite) aparece, de solo lectura, en el panel de detalles de la carpeta y se puede buscar.
 
 <Callout type="danger" title="No edites ni borres .ant/ a mano">
   La carpeta `.ant/` pertenece a FolderManager. También guarda el id permanente de la carpeta (`dragpath.json`), que permite a la aplicación reconocer una carpeta movida fuera de ella.

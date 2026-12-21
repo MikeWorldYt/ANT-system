@@ -14,7 +14,7 @@ use crate::domain::error::{FmError, R};
 use crate::infra::storage::db::Store;
 use crate::infra::storage::{known, location, rename};
 use crate::services::agent_trust::TRUSTED_KEY;
-use crate::services::extensions;
+use crate::services::{extensions, settings_trust};
 use crate::services::watch::local_data_dir;
 
 type Schemas = fn() -> (Value, Value);
@@ -121,7 +121,11 @@ pub(super) fn call(server: &Server, name: &str, arguments: &Value) -> Result<R<V
     Ok(match name {
         "get_settings" => {
             args::<NoArgs>(name, arguments)?;
-            server.read(|_, root| Ok(json!({ "settings": Store::open_existing(root)?.map(|s| s.settings()).transpose()?.unwrap_or_default() })))
+            server.read(|_, root| {
+                let mut saved = Store::open_existing(root)?.map(|s| s.settings()).transpose()?.unwrap_or_default();
+                settings_trust::effective(root, &mut saved);
+                Ok(json!({ "settings": saved }))
+            })
         }
         "set_setting" => {
             let a: SettingArgs = args(name, arguments)?;
@@ -133,6 +137,8 @@ pub(super) fn call(server: &Server, name: &str, arguments: &Value) -> Result<R<V
             }
             server.confirmed("Change setting", format!("{} = {}", a.key, a.value), |root| {
                 Store::open_or_create(root)?.set_setting(&a.key, &a.value)?;
+                // The user said yes in the window on this machine, so an update setting changed this way counts as confirmed.
+                settings_trust::approve(root, &[a.key.as_str()])?;
                 Ok(json!({ "changed": format!("Set {} to {:?}; the open window applies it on its next start or when the setting is shown again", a.key, a.value), "warnings": [] }))
             })
         }

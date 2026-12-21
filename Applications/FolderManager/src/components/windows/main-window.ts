@@ -73,9 +73,9 @@ export function createMainWindow(app: HTMLElement) {
     const n = selectedNode();
     if (n?.actions.open) void openFolder(n);
   };
-  const panel = createSidePanel({ openSelected, openSettings: (pageId) => void openSettings(pageId) });
+  const panel = createSidePanel({ openSettings: (pageId) => void openSettings(pageId) });
   // The board stands beside the views, outside the host, so their drag, drop and marquee never reach its cards.
-  const board = createBoardView(panes, panel.editDetails);
+  const board = createBoardView(panes);
   const advanced = createAdvancedSearchView();
   // The Advanced Search box sits above the views, which list its results.
   const stage = el("div", { class: "stage" }, advanced.element, panes);

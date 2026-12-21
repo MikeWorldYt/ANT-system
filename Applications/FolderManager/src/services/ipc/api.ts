@@ -5,7 +5,10 @@ import { hiddenItemsShown } from "../store/view-prefs";
 import type { WindowEffect } from "../store/state";
 import type {
   AiClient,
+  NamesApplyReport,
+  NamesPlan,
   CustomCommand,
+  FolderInfo,
   ApplyOutcome,
   BoardCard,
   CopyAnswer,
@@ -69,6 +72,10 @@ export const checkRoot = () => call<RootCheck>("check_root");
 export const checkSupportUpgrade = () => call<SupportCheck>("check_support_upgrade");
 export const applySupportUpgrade = (relParts: string[]) => call<Mutation>("apply_support_upgrade", { relParts });
 export const finishSupportUpgrade = (stamp: string) => call<string[]>("finish_support_upgrade", { stamp });
+export const migrateNamesPlan = () => call<NamesPlan>("migrate_names_plan");
+export const migrateNamesApply = (relParts?: string[][]) => call<NamesApplyReport>("migrate_names_apply", { relParts: relParts ?? null });
+export const migrateNamesCanUndo = () => call<boolean>("migrate_names_can_undo");
+export const migrateNamesUndo = () => call<string[]>("migrate_names_undo");
 export const checkExtraReviews = () => call<ExtraReview[]>("check_extra_reviews");
 export const mergeExtraReview = (relParts: string[]) => call<Mutation>("merge_extra_review", { relParts });
 export const previewInvalid = (rows: { relParts: string[]; resolution: Resolution }[]) => call<string[]>("preview_invalid", { rows });
@@ -181,6 +188,12 @@ export const setUserFlag = (relParts: string[], on: boolean, flag: "data" | "aut
 export const answerCopy = (relParts: string[], answer: CopyAnswer) => call<void>("answer_copy", { relParts, answer });
 export const getSettings = () => call<Record<string, string>>("get_settings");
 export const setSetting = (key: string, value: string) => call<void>("set_setting", { key, value });
+export interface PendingSetting {
+  key: string;
+  value: string;
+}
+export const pendingSettings = () => call<PendingSetting[]>("pending_settings");
+export const confirmSettings = (settings: PendingSetting[]) => call<void>("confirm_settings", { settings });
 export const setWindowEffect = (effect: WindowEffect) => call<void>("set_window_effect", { effect });
 export const openLink = (link: "issues" | "mail" | "changelog" | "docs") => call<void>("open_link", { link });
 export interface BackupEntry {
@@ -385,6 +398,7 @@ export const consoleNames = () => call<string[]>("console_names");
 export const getCustomCommands = () => call<CustomCommand[]>("get_custom_commands");
 export const setCustomCommands = (list: CustomCommand[]) => call<void>("set_custom_commands", { list });
 export const runConsoleCommand = (name: string, relParts: string[]) => call<void>("run_console_command", { name, relParts });
+export const folderInfo = (relParts: string[]) => call<FolderInfo | null>("folder_info", { relParts });
 export const aiClients = () => call<AiClient[]>("ai_clients");
 export const aiConnect = (id: AiClient["id"]) => call<AiClient>("ai_connect", { id });
 export const aiDisconnect = (id: AiClient["id"]) => call<AiClient>("ai_disconnect", { id });

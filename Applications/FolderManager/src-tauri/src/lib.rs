@@ -1,4 +1,6 @@
 // Library root so the app builds as both a desktop binary and a Tauri library.
+#[cfg(test)]
+mod acl_tests;
 mod app;
 mod commands;
 mod domain;
@@ -55,6 +57,8 @@ pub fn run() {
         })
         .setup(move |app| {
             use tauri::Manager;
+            // Before this launch adds its storage to the list, so the list still holds only what older versions opened.
+            services::settings_trust::seed();
             let remembered = infra::storage::pointer::app_file(app.handle()).ok().and_then(|f| infra::storage::pointer::read(&f));
             let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(std::path::Path::to_path_buf));
             let state = app.state::<Storage>();
@@ -70,11 +74,15 @@ pub fn run() {
             // What a closed session left in the trash goes to the Recycle Bin first; after that, each deletion once its two hours are up.
             std::thread::spawn(move || {
                 let mut older_than = None;
+                let mut reported = std::collections::HashSet::new();
                 loop {
                     if let Ok(root) = held.state::<Storage>().root() {
-                        for failure in services::held_trash::flush(&root, older_than, platform::recycle::send_many_to_recycle_bin) {
+                        // A drive without a Recycle Bin fails the same entry every pass, so only a failure the last pass did not have is logged.
+                        let failures: std::collections::HashSet<String> = services::held_trash::flush(&root, older_than, platform::recycle::send_many_to_recycle_bin).into_iter().collect();
+                        for failure in failures.difference(&reported) {
                             crate::log_error!("Could not send a held deletion to the Recycle Bin: {failure}");
                         }
+                        reported = failures;
                     }
                     older_than = Some(services::held_trash::HOLD);
                     std::thread::sleep(TRASH_SWEEP);
@@ -216,6 +224,8 @@ pub fn run() {
             commands::set_user_flag,
             settings::get_settings,
             settings::set_setting,
+            settings::pending_settings,
+            settings::confirm_settings,
             settings::open_link,
             settings::set_window_effect,
             commands::check_update,
@@ -271,6 +281,10 @@ pub fn run() {
             commands::check_support_upgrade,
             commands::apply_support_upgrade,
             commands::finish_support_upgrade,
+            commands::migrate_names_plan,
+            commands::migrate_names_apply,
+            commands::migrate_names_can_undo,
+            commands::migrate_names_undo,
             commands::check_extra_reviews,
             commands::merge_extra_review,
             commands::drop_files,
@@ -284,6 +298,7 @@ pub fn run() {
             commands::get_custom_commands,
             commands::set_custom_commands,
             commands::run_console_command,
+            commands::folder_info,
             commands::ai_connect,
             commands::ai_disconnect,
             commands::ai_restart_client,

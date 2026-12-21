@@ -54,6 +54,22 @@ fn a_new_worknode_takes_the_next_tracker_and_starts_its_info_json() {
 }
 
 #[test]
+fn a_named_worknode_is_only_tracker_and_title_and_its_meta_lands_in_ant_db() {
+    let dir = academic("add-wkb-meta");
+    let parent = rel(&["100.ACADEMIC", "01.Math"]);
+    let m = add_node_named(dir.path(), &parent, NewKind::Worknode, Some("My Plan")).unwrap();
+    let new_rel = m.select.unwrap();
+    let name = new_rel.last().unwrap();
+    let title = name.strip_prefix("PJ.").and_then(|r| r.get(3..)).and_then(|r| r.strip_prefix('_')).unwrap();
+    assert!(name[3..6].bytes().all(|b| b.is_ascii_digit()) && title == "My-Plan", "{name}");
+    assert!(!name.contains(['(', '[']) && !name.contains("_DOC"), "{name}");
+    let meta = crate::infra::storage::db::Store::open_existing(dir.path()).unwrap().unwrap().node_meta(&folder_key(&new_rel)).unwrap();
+    assert_eq!(meta.get("owner").map(String::as_str), Some("unknown"));
+    assert_eq!(meta.get("breadcrumb").map(String::as_str), Some("01.Math"));
+    assert!(meta.get("created").is_some_and(|c| !c.is_empty()));
+}
+
+#[test]
 fn a_worknode_counts_only_its_siblings_and_those_made_on_disk() {
     let dir = academic("add-wkb-outside");
     dir.mkdir("100.ACADEMIC/01.Math/PJ.180_Elsewhere");

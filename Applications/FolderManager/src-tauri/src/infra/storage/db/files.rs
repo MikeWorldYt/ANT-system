@@ -10,8 +10,8 @@ use crate::domain::error::R;
 const TABLE: &str = "CREATE TABLE IF NOT EXISTS files (folder TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY (folder, name)) WITHOUT ROWID;";
 
 // Sorts below any character a name holds, so ordering by folder lists a folder, then everything under it, then its next sibling, as the disk walk does.
-const SEP: char = '\u{1}';
-const AFTER_SEP: char = '\u{2}';
+pub(super) const SEP: char = '\u{1}';
+pub(super) const AFTER_SEP: char = '\u{2}';
 
 pub fn folder_key(parts: &[String]) -> String {
     parts.join(&SEP.to_string())

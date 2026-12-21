@@ -20,7 +20,7 @@ use crate::infra::fs_safe::{io_err, pin_links, resolve, validate_component, Jour
 use crate::infra::naming::free_name;
 use crate::services::tree::tree_node::is_reserved;
 use crate::services::tree::tree_store;
-use crate::infra::storage::db::hide;
+use crate::infra::storage::db::{folder_key, hide, Store};
 use crate::infra::storage::info::{field_of, read_info, write_info};
 use crate::services::tree::depth;
 use crate::services::tree::tree_store::{get_node, get_node_mut};
@@ -138,6 +138,9 @@ pub fn add_node_named(root: &Path, parent: &[String], kind: NewKind, name: Optio
         if let Err(e) = defaults {
             warnings.push(format!("Could not apply the Outcomes defaults: {e}"));
         }
+        if let Err(e) = store_node_meta(root, &child_rel(parent, &new_name), &new_abs) {
+            warnings.push(format!("Could not store the node metadata: {e}"));
+        }
     }
     let new_rel = child_rel(parent, &new_name);
     let moved = register_ids_at(root, &mut data, std::slice::from_ref(&new_rel), &mut warnings);
@@ -187,6 +190,8 @@ fn add_past_limit(root: &Path, parent: &[String], kind: NewKind, editable: Optio
     if worknode {
         if let Err(e) = mark_folder(&abs, true, parent.last().map_or("", String::as_str)) {
             warnings.push(format!("Could not set up {DATA_DIR}: {e}"));
+        } else if let Err(e) = store_node_meta(root, &child_rel(parent, &name), &abs) {
+            warnings.push(format!("Could not store the node metadata: {e}"));
         }
     }
     let new_rel = child_rel(parent, &name);
@@ -202,6 +207,15 @@ pub(super) fn mark_folder(folder: &Path, worknode: bool, parent: &str) -> R<()> 
     fs::create_dir(&dir).map_err(|e| io_err("create info folder", &dir, &e))?;
     hide(&dir);
     Ok(())
+}
+
+// ant.db is the source of truth for node metadata, so it takes the values info.json was just given.
+fn store_node_meta(root: &Path, rel: &[String], folder: &Path) -> R<()> {
+    let info = read_info(folder);
+    let value = |keys: &[&str]| info.as_ref().and_then(|i| field_of(i, keys)).map(str::to_string);
+    let (created, owner, breadcrumb) = (value(&["created"]), value(&OWNER_KEYS), value(&["breadcrumb"]));
+    let changes = [("created", created.as_deref()), ("owner", owner.as_deref()), ("breadcrumb", breadcrumb.as_deref())];
+    Store::open_or_create(root)?.set_node_meta(&folder_key(rel), &changes)
 }
 
 // Only the keys the info.json lacks get their default, so a worknode's own status and owner stay.

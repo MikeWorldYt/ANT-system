@@ -21,7 +21,6 @@ export interface ShortcutTargets {
   openSelected(): void;
   toggleSidePanel(): void;
   toggleNavPane(): void;
-  editDetails(): void;
   newTab(): void;
   closeTab(): void;
   nextTab(): void;
@@ -48,14 +47,13 @@ export const EDITABLE_SHORTCUTS: { id: string; label: string; combo: KeyCombo }[
   { id: "toggleSidePanel", label: "Collapse/Expand side panel", combo: { code: "ArrowRight", mod: true, alt: false } },
   { id: "toggleNavPane", label: "Show/Hide navigation pane", combo: { code: "ArrowLeft", mod: true, alt: false } },
   { id: "toggleFavorite", label: "Add/remove to favorite", combo: { code: "KeyD", mod: true, alt: false } },
-  { id: "editDetails", label: "Edit details", combo: { code: "KeyE", mod: true, alt: false } },
   { id: "splitTab", label: "Split tab", combo: { code: "KeyS", mod: true, alt: true } },
   { id: "duplicateTab", label: "Duplicate tab", combo: { code: "KeyD", mod: true, alt: true } },
   // Last, so a combo the user already gave to another action keeps working.
   { id: "openBatch", label: "Open Batch mode", combo: { code: "KeyB", mod: true, alt: false } },
 ];
 
-const NOT_IN_FIELDS = new Set(["toggleSidePanel", "toggleNavPane", "toggleFavorite", "editDetails", "openBatch"]);
+const NOT_IN_FIELDS = new Set(["toggleSidePanel", "toggleNavPane", "toggleFavorite", "openBatch"]);
 
 // The folder views own these keys, so the settings page never offers them.
 const FIXED_SHORTCUTS: KeyCombo[] = [

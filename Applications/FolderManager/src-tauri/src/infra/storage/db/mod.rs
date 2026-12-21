@@ -2,6 +2,7 @@
 mod files;
 mod lists;
 mod meta;
+mod node_meta;
 mod query;
 mod tree;
 pub(crate) mod tree_cache;
@@ -87,7 +88,8 @@ impl Store {
         conn.busy_timeout(BUSY_TIMEOUT).map_err(fail)?;
         let local = crate::platform::volume::is_local_disk(path.parent().unwrap_or(&path));
         let (journal, sync) = journal_for(local);
-        let wal_left = !local && !set_journal(&conn, journal).map_err(fail)?;
+        let switched = set_journal(&conn, journal).map_err(fail)?;
+        let wal_left = !local && !switched;
         conn.pragma_update(None, "synchronous", sync).map_err(fail)?;
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(fail)?;
         if version > SCHEMA_VERSION {
@@ -112,6 +114,7 @@ impl Store {
             _ => {}
         }
         drop_yaml_hash(&conn).map_err(fail)?;
+        conn.execute_batch(node_meta::TABLE).map_err(fail)?;
         Ok(Store { conn, path, wal_left })
     }
 }

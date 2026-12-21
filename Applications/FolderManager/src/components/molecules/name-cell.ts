@@ -69,8 +69,11 @@ function editor(n: TreeNode, edit: NonNullable<typeof state.editing>, key: strin
     if (state.editing?.key !== key) return;
     const text = input.value.replace(/\s*\n\s*/g, " ");
     stopEdit();
-    if (commit) void renameTo(n, text);
+    if (commit) void renameTo(n, text, edit.view);
   };
+  const errorId = `rename-error-${key}`;
+  const error = edit.error ? [el("span", { class: "name-error", id: errorId, role: "alert" }, edit.error)] : [];
+  if (edit.error) { input.setAttribute("aria-invalid", "true"); input.setAttribute("aria-describedby", errorId); }
   input.addEventListener("input", () => { edit.draft = input.value; });
   (input as HTMLElement).addEventListener("keydown", (ev) => {
     ev.stopPropagation();
@@ -82,7 +85,7 @@ function editor(n: TreeNode, edit: NonNullable<typeof state.editing>, key: strin
   // A re-render swaps the input and blurs the old one; the new one has focus by the time this runs.
   input.addEventListener("blur", () =>
     queueMicrotask(() => {
-      if (!document.activeElement?.classList.contains("name-input")) finish(true);
+      if (!document.activeElement?.classList.contains("name-input")) finish(false);
     }),
   );
   keepClicks(input);
@@ -95,5 +98,5 @@ function editor(n: TreeNode, edit: NonNullable<typeof state.editing>, key: strin
     else input.select();
     edit.focused = true;
   });
-  return el("span", { class: wrap ? "name editing wrap" : "name editing" }, el("span", { class: "name-fixed" }, n.fixedPrefix), input);
+  return el("span", { class: wrap ? "name editing wrap" : "name editing" }, el("span", { class: "name-fixed", "aria-hidden": "true" }, n.fixedPrefix), input, ...error);
 }

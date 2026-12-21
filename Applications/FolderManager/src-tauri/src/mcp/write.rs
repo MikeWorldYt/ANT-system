@@ -18,7 +18,8 @@ use crate::services::automations::dictionary::{self, Spec};
 use crate::services::downloads;
 use crate::services::edit;
 use crate::services::index::{review_index, ReviewIndexEvent};
-use crate::services::mutations::{self, BoardCard, MoveDirection, Mutation, ProjectPlan};
+use crate::services::migrate_names::plan_legacy_names;
+use crate::services::mutations::{self, apply_legacy_names, undo_legacy_names, BoardCard, MoveDirection, Mutation, ProjectPlan};
 
 type Schemas = fn() -> (Value, Value);
 
@@ -30,11 +31,11 @@ enum Kind {
     Destructive,
 }
 
-const TOOLS: [(&str, &str, &str, Schemas, Kind); 31] = [
+const TOOLS: [(&str, &str, &str, Schemas, Kind); 34] = [
     ("add_node", "Add folder", "Creates a folder inside `parent` (an empty parent adds a root category) with the given name.", schema::add_node, Kind::Change),
     ("add_folder", "Add plain folder", "Creates plain folders inside a worknode, untracked and without an id, e.g. `assets/kit`; anywhere else use add_node.", schema::add_folder, Kind::Change),
     ("add_worknode", "Add worknode", "Creates a worknode inside `parent` with the given name; the app numbers it and fills it from the node's Outcomes defaults. `template` copies another ANT.TEMPLATES folder on top, and `owner` sets its owners as set_owner does. When the user did not say which folder it goes in, call suggest_worknode_parent first and confirm the parent and owner with them.", schema::add_worknode, Kind::Change),
-    ("rename", "Rename folder", "Renames a folder; its linked support and review folders follow.", schema::rename, Kind::Change),
+    ("rename", "Rename folder", "Renames a folder: only the editable title changes and the fixed prefix (id or number) is kept; its linked support and review folders follow.", schema::rename, Kind::Change),
     ("move", "Move folder", "Moves a folder into `destination`, where it takes the next free id.", schema::move_folder, Kind::Destructive),
     ("copy", "Copy folder", "Copies a folder into `destination`, keeping its id under the next free \"(n)\" name.", schema::move_folder, Kind::Change),
     ("reorder", "Move up or down", "Swaps a folder's id with its sibling above or below.", schema::reorder, Kind::Destructive),
@@ -62,6 +63,9 @@ const TOOLS: [(&str, &str, &str, Schemas, Kind); 31] = [
     ("set_data_flag", "Set data flag", "Sets or clears the `data` flag that lets a NODE keep files itself; refused where the folder cannot hold files.", schema::set_flag, Kind::Idempotent),
     ("set_outcome_default", "Set Outcomes default", "Sets what each new worknode of a node starts with (output, status, owner or template), kept in its Outcomes folder; null clears it.", schema::set_outcome_default, Kind::Idempotent),
     ("create_template", "Create template", "Creates a template folder in ANT.TEMPLATES, empty or seeded from a finished worknode (`from`: its folders and files are copied, its .ant never); refused if the name is taken. Read ant://guide/worknodes.", schema::create_template, Kind::Change),
+    ("plan_name_migration", "Plan name migration", "Lists the folders whose legacy names hold a date, breadcrumb or holder, with the clean name each would get and whether it is ready or in conflict; changes nothing.", schema::plan_name_migration, Kind::Read),
+    ("apply_name_migration", "Migrate legacy names", "Renames legacy-named folders to their clean names, moving the extra data to the storage's metadata; `only` limits it to the given old paths. Show plan_name_migration first. Undo with undo_name_migration.", schema::apply_name_migration, Kind::Destructive),
+    ("undo_name_migration", "Undo name migration", "Restores the legacy names of the last name migration and removes the metadata it stored.", schema::undo_name_migration, Kind::Destructive),
 ];
 
 pub(super) fn list() -> Vec<Value> {
@@ -162,6 +166,13 @@ struct GroupArgs {
 struct NoArgs {}
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MigrateArgs {
+    #[serde(default)]
+    only: Option<Vec<Vec<String>>>,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct DictionaryArgs {
     rel_parts: Vec<String>,
@@ -257,6 +268,22 @@ impl Server {
             change.warnings.push(format!("The open Folder Manager may show this change only after its next refresh: {e}"));
         }
         super::json(change)
+    }
+
+    // These services take the cross-process lock themselves and return a report, not a Mutation; the whole tree is logged as changed.
+    fn migrating(&self, name: &str, items: Vec<String>, f: impl Fn(&Path) -> R<(Value, bool)>) -> R<Value> {
+        let storage = self.storage()?;
+        let root = storage.root()?;
+        let (title, confirm) = asks(name, &items);
+        self.allow(&root, title, confirm, items)?;
+        let _guard = storage.guard();
+        let (mut out, changed) = retrying(self.retry, || f(&root))?;
+        if changed {
+            if let Err(e) = changes::record(&root, &[], true) {
+                out["warnings"].as_array_mut().map(|w| w.push(json!(format!("The open Folder Manager may show this change only after its next refresh: {e}"))));
+            }
+        }
+        Ok(out)
     }
 }
 
@@ -379,6 +406,29 @@ pub(super) fn call(server: &Server, name: &str, arguments: &Value) -> Result<R<V
                     warnings.push(format!("The open Folder Manager may show this change only after its next refresh: {e}"));
                 }
                 Ok(json!({ "changed": format!("Wrote the dictionary of {} with {} entries", quoted(&format!("/{}", plain(&a.rel_parts))), entries.len()), "warnings": warnings }))
+            })
+        }
+        "plan_name_migration" => {
+            args::<NoArgs>(name, arguments)?;
+            server.read(|_, root| plan_legacy_names(root))
+        }
+        "apply_name_migration" => {
+            let a: MigrateArgs = args(name, arguments)?;
+            if let Some(only) = &a.only {
+                limit(name, "folders", only.len(), MAX_FILES)?;
+            }
+            let items = a.only.as_ref().map_or(vec!["Every legacy-named folder".to_string()], |o| o.iter().map(|p| plain(p)).collect());
+            server.migrating(name, items, |root| {
+                let report = apply_legacy_names(root, a.only.as_deref())?;
+                let (renamed, skipped, warnings) = (report.renamed, report.skipped, report.warnings.clone());
+                Ok((json!({ "changed": format!("Renamed {renamed} folders, skipped {skipped}"), "report": report, "warnings": warnings }), renamed > 0))
+            })
+        }
+        "undo_name_migration" => {
+            args::<NoArgs>(name, arguments)?;
+            server.migrating(name, vec!["The last name migration".to_string()], |root| {
+                let warnings = undo_legacy_names(root)?;
+                Ok((json!({ "changed": "Undid the last name migration", "warnings": warnings }), true))
             })
         }
         "undo_project_sort" => {

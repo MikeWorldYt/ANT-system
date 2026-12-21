@@ -77,6 +77,7 @@ pub(super) fn get_node() -> (Value, Value) {
                 "fields": { "type": "array", "items": output(json!({ "key": { "type": "string" }, "value": { "type": "string" } }), &["key", "value"]) },
                 "error": nullable("string"),
             } },
+            "meta": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Extra data kept in the storage database (date, breadcrumb, holder, kind), apart from info; absent when empty" },
             "absPath": { "type": "string" }, "actions": { "type": "object" },
         }),
         &["name", "relParts", "flags"],

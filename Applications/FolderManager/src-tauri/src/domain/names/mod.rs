@@ -1,6 +1,7 @@
 // Folder-name rules: numeric slot ids, editable name parts and sanitizing of user input.
 #[cfg(test)]
 mod tests;
+pub mod shape;
 
 use crate::domain::config::{MEDIA_NODES, SUPPORT_NODES, TEMPLATES_ROOT, WKB_IDENTIFIERS};
 use crate::domain::tree_types::type_base;

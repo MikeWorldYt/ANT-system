@@ -7,7 +7,7 @@ use serde_json::Value;
 use super::Server;
 use crate::domain::error::{FmError, R};
 use crate::infra::storage::db::Store;
-use crate::services::agent_trust;
+use crate::services::{agent_trust, settings_trust};
 use crate::services::bridge::{client, UiCall};
 
 pub const WRITES_KEY: &str = "mcpWrites";
@@ -31,10 +31,12 @@ fn refused(message: String) -> FmError {
     FmError::Internal { message }
 }
 
-// Read on every call from ant.db, where the app keeps its settings, so turning it off stops the next call; no db means off.
+// Read on every call from ant.db, where the app keeps its settings, so turning it off stops the next call; no db, or a value not confirmed on this machine, means off.
 pub fn writes_on(root: &Path) -> R<bool> {
     let Some(store) = Store::open_existing(root)? else { return Ok(false) };
-    Ok(store.settings()?.get(WRITES_KEY).is_some_and(|v| v == "true"))
+    let mut saved = store.settings()?;
+    settings_trust::effective(root, &mut saved);
+    Ok(saved.get(WRITES_KEY).is_some_and(|v| v == "true"))
 }
 
 impl Server {

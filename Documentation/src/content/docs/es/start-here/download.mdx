@@ -1,45 +1,73 @@
 ---
 title: Descargas
-description: Obtén CreateNewStorage, FolderManager y Reformatter para Windows, Linux y macOS.
+description: Descarga Folder Manager para Windows, Linux o macOS e instálalo.
 ---
-import { Icon } from '@astrojs/starlight/components';
+import { Tabs, TabItem, Steps } from '@astrojs/starlight/components';
+import Callout from "/src/components/ui/Callout.astro";
 
-Elige tu sistema y haz clic en un enlace para descargar. No hay nada que instalar: cada herramienta es un solo archivo. Para los pasos de configuración, mira [Primeros Pasos](/es/start-here/getting-started/).
+Folder Manager es gratis y funciona en Windows, Linux y macOS.
 
-## CreateNewStorage
+## Instala Folder Manager
 
-Una pequeña herramienta de línea de comandos que crea por ti un almacenamiento ANT listo para usar. Última versión: 3.1.0.
+<Tabs syncKey="os">
+  <TabItem label="Windows" icon="seti:windows">
+    <Steps>
 
-| Plataforma | Archivo |
-| --- | --- |
-| <Icon name="seti:windows" size="1.1em" /> Windows | [CreateNewStorage.exe](https://github.com/MikeWorldYt/ANT-system/releases/download/create-new-storage-v3.3.1/CreateNewStorage.exe) |
-| <Icon name="linux" size="1.1em" /> Linux | [CreateNewStorage-linux.tar.gz](https://github.com/MikeWorldYt/ANT-system/releases/download/create-new-storage-v3.3.1/CreateNewStorage-linux.tar.gz) |
-| <Icon name="apple" size="1.1em" /> macOS | [CreateNewStorage-macos.tar.gz](https://github.com/MikeWorldYt/ANT-system/releases/download/create-new-storage-v3.3.1/CreateNewStorage-macos.tar.gz) |
+    1. [Descarga el instalador para Windows](https://github.com/MikeWorldYt/ANT-system/releases/download/folder-manager-v2.5.11/FolderManager_installer.exe) (54 MB).
+    2. Abre el archivo y sigue los pasos. No necesitas permisos de administrador.
+    3. Abre Folder Manager desde el menú Inicio.
 
-## FolderManager
+    </Steps>
 
-Una app de escritorio para explorar y organizar tu almacenamiento con vistas de lista, detalles y columnas, renombrar carpetas, seguir su estado y buscar. Última versión: 2.5.4. El instalador deja la app lista para tu usuario sin permisos de administrador; el portable funciona desde cualquier carpeta, también dentro de un almacenamiento. Mira [Folder Manager](/es/folder-manager) para saber cómo usarla.
+    Las versiones nuevas se instalan desde la propia aplicación.
+  </TabItem>
+  <TabItem label="Linux" icon="linux">
+    <Steps>
 
-| Plataforma | Instalador | Portable |
-| --- | --- | --- |
-| <Icon name="seti:windows" size="1.1em" /> Windows | [FolderManager_installer.exe](https://github.com/MikeWorldYt/ANT-system/releases/download/folder-manager-v2.5.4/FolderManager_installer.exe) | [FolderManager_portable.exe](https://github.com/MikeWorldYt/ANT-system/releases/download/folder-manager-v2.5.4/FolderManager_portable.exe) |
-| <Icon name="linux" size="1.1em" /> Linux | [FolderManager-linux_installer.deb](https://github.com/MikeWorldYt/ANT-system/releases/download/folder-manager-v2.5.4/FolderManager-linux_installer.deb) | [FolderManager-linux_portable.tar.gz](https://github.com/MikeWorldYt/ANT-system/releases/download/folder-manager-v2.5.4/FolderManager-linux_portable.tar.gz) |
-| <Icon name="apple" size="1.1em" /> macOS | [FolderManager-macos_installer.dmg](https://github.com/MikeWorldYt/ANT-system/releases/download/folder-manager-v2.5.4/FolderManager-macos_installer.dmg) | [FolderManager-macos_portable.tar.gz](https://github.com/MikeWorldYt/ANT-system/releases/download/folder-manager-v2.5.4/FolderManager-macos_portable.tar.gz) |
+    1. [Descarga el instalador para Linux](https://github.com/MikeWorldYt/ANT-system/releases/download/folder-manager-v2.5.11/FolderManager-linux_installer.deb) (17 MB). Funciona en Debian, Ubuntu y los sistemas basados en ellos.
+    2. Abre el archivo con tu instalador de software y selecciona **Instalar**.
+    3. Abre Folder Manager desde el menú de aplicaciones.
 
-## Reformatter
+    </Steps>
 
-Renombra muchos archivos existentes de una vez al formato de nombres de ANT, con una vista previa antes de cambiar nada. Solo para Windows. Última versión: 0.2.1.
+    Para actualizar, descarga el instalador nuevo desde esta página y ábrelo.
+  </TabItem>
+  <TabItem label="macOS" icon="apple">
+    <Steps>
 
+    1. [Descarga el instalador para macOS](https://github.com/MikeWorldYt/ANT-system/releases/download/folder-manager-v2.5.11/FolderManager-macos_installer.dmg) (15 MB). Necesita una Mac con chip Apple (M1 o posterior).
+    2. Abre el archivo y arrastra Folder Manager a **Aplicaciones**.
+    3. Abre Folder Manager desde **Aplicaciones**.
 
-| Plataforma | Archivo |
-| --- | --- |
-| <Icon name="seti:windows" size="1.1em" /> Windows | [reformatter.v.0.2.1.exe](https://github.com/MikeWorldYt/ANT-system/releases/download/v0.2.1/reformatter.v.0.2.1.exe) |
+    </Steps>
 
+    Para actualizar, descarga el instalador nuevo desde esta página y repite los pasos.
+  </TabItem>
+</Tabs>
 
-## Firma de código
+Después, [crea tu primer almacenamiento](/es/start-here/getting-started/#2-crea-tu-almacenamiento).
 
-Los programas de Windows están firmados. Mira la [Code signing policy](/es/reference/code-signing-policy/).
+## Si tu sistema muestra una advertencia
 
-## Más versiones
+Windows y macOS pueden mostrar una advertencia la primera vez, porque todavía no reconocen la aplicación. Continúa solo si descargaste el archivo desde esta página.
 
-Las versiones anteriores y las notas de cada versión están en la [página de releases de ANT System en GitHub](https://github.com/MikeWorldYt/ANT-system/releases).
+- **Windows:** selecciona **Más información** y luego **Ejecutar de todas formas**.
+- **macOS:** cierra la advertencia, ve a **Ajustes del Sistema > Privacidad y seguridad** y selecciona **Abrir igualmente**.
+
+## Versión portable
+
+La versión portable funciona sin instalar, por ejemplo desde una memoria USB. Para actualizarla, descarga el archivo nuevo y reemplaza el anterior.
+
+- [Portable para Windows](https://github.com/MikeWorldYt/ANT-system/releases/download/folder-manager-v2.5.11/FolderManager_portable.exe)
+- [Portable para Linux](https://github.com/MikeWorldYt/ANT-system/releases/download/folder-manager-v2.5.11/FolderManager-linux_portable.tar.gz)
+- [Portable para macOS](https://github.com/MikeWorldYt/ANT-system/releases/download/folder-manager-v2.5.11/FolderManager-macos_portable.tar.gz)
+
+<Callout type="info" title="Tu almacenamiento nuevo empieza vacío">
+  La versión portable no incluye las categorías de muestra. Para empezar con ellas, usa el instalador.
+</Callout>
+
+## Otras descargas
+
+- [Reformatter para Windows](https://github.com/MikeWorldYt/ANT-system/releases/download/v0.2.1/reformatter.v.0.2.1.exe) cambia el nombre de muchos archivos a la vez al formato ANT.
+- [CreateNewStorage](https://github.com/MikeWorldYt/ANT-system/releases/tag/create-new-storage-v3.3.1) crea un almacenamiento desde la terminal.
+- [Todas las versiones](https://github.com/MikeWorldYt/ANT-system/releases) muestra las versiones anteriores y qué cambió en cada una.

@@ -3,8 +3,10 @@ import { el, keepClicks } from "../../dom";
 import { guiIcon } from "../../atoms/gui-icons";
 import { iconButton } from "../../atoms/icon-button";
 import { openSettings } from "../../windows/settings";
-import { changeStoragePath, knownStorages } from "../../../services/ipc/api";
+import { changeStoragePath, knownStorages, migrateNamesPlan } from "../../../services/ipc/api";
 import type { KnownStorage } from "../../../services/ipc/api";
+import type { NamesPlan } from "../../../services/ipc/types";
+import { migrateNames } from "../../../hooks/migrate-names";
 import { state } from "../../../services/store/state";
 import { afterPick } from "../../../hooks/follow-storage";
 import { EDGE, focusInitial, menuIcon, menuItem, openPopup, popupTrigger, rove, separator } from "../../molecules/menu";
@@ -66,8 +68,14 @@ export function createStorageFooter(): StorageFooter {
     if (opening) return;
     opening = true;
     let storages: KnownStorage[];
+    // The plan is read only when the menu opens; a failed read just hides the item.
+    const planning = migrateNamesPlan().catch((e: unknown) => {
+      reportError("warning", e, "Legacy names");
+      return null;
+    });
+    let plan: NamesPlan | null;
     try {
-      storages = await knownStorages();
+      [storages, plan] = await Promise.all([knownStorages(), planning]);
     } catch (e) {
       reportError("warning", e, "Storages");
       return;
@@ -82,8 +90,15 @@ export function createStorageFooter(): StorageFooter {
     }, "ctx-item ctx-iconed");
     manageItem.prepend(menuIcon("settings"));
     const choices = storages.map((s) => choice(s, current, close));
-    const items = [...choices, manageItem];
-    const menu = el("div", { class: "ctx-menu nav-store-menu", role: "menu", "aria-label": "Storages" }, el("div", { class: "ctx-group", role: "group" }, ...choices, separator(), manageItem));
+    const legacy = plan && plan.items.length > 0 ? plan : null;
+    const migrateItem = legacy ? menuItem("Migrate legacy names…", "menuitem", true, () => {
+      close();
+      void migrateNames(legacy);
+    }, "ctx-item ctx-iconed") : null;
+    migrateItem?.prepend(menuIcon("settings"));
+    const tools = migrateItem ? [manageItem, migrateItem] : [manageItem];
+    const items = [...choices, ...tools];
+    const menu = el("div", { class: "ctx-menu nav-store-menu", role: "menu", "aria-label": "Storages" }, el("div", { class: "ctx-group", role: "group" }, ...choices, separator(), ...tools));
     menu.addEventListener("keydown", (ev) => {
       if (ev.key === "Tab" || ev.key === "Escape") {
         close();

@@ -13,6 +13,7 @@ import { runIntake } from "./intake";
 import { checkRootFolders } from "./root-check";
 import { checkExtraReviews } from "./extra-reviews";
 import { checkSupportUpgrade } from "./support-upgrade";
+import { confirmPendingSettings } from "./settings-confirm";
 import { onScreen, relist, relistSystem, rereadKept, visibleLevels, whileArriving } from "./relist";
 import { loadOther, loadOtherVirtual } from "./split";
 import { dropNotice, type Notice } from "./drop-summary";
@@ -196,7 +197,7 @@ export async function init(): Promise<boolean> {
   }, "Opening the storage…");
   if (!ready) await retryLoad();
   else if (state.selectedKey !== null && findNode(state.selectedKey.split("/")) === null) fallBackToRoot();
-  if (ok && ready) void checkSupportUpgrade(applySupportUpgrade, finishSupportUpgrade).then(() => checkExtraReviews(mergeExtraReview));
+  if (ok && ready) void checkSupportUpgrade(applySupportUpgrade, finishSupportUpgrade).then(() => checkExtraReviews(mergeExtraReview)).then(confirmPendingSettings);
   if (ok && ready) void reportTaskProblems();
   return ok;
 }
@@ -390,9 +391,27 @@ export const reorderChildren = (folder: TreeNode, targets: IdTarget[], renames: 
     await applyMutation(m);
   }, `Reordering ids in "${folder.name}"…`);
 
-export const renameTo = (node: TreeNode, editable: string) =>
+// A refused name reopens the editor with the typed text and the reason, so the user fixes it in place.
+export async function renameTo(node: TreeNode, editable: string, view?: Element | null): Promise<boolean> {
+  const text = editable.trim();
+  if (text === node.editableName || node.file || inSystem(node.relParts)) return renameRun(node, text);
+  setBusy(true);
+  let m: Mutation;
+  try {
+    m = await api.renameNode(node.relParts, text);
+  } catch (e) {
+    if (!isFmError(e) || e.kind !== "invalidName") return run(() => Promise.reject(e));
+    state.editing = { key: keyOf(node.relParts), draft: editable, focused: false, view, error: api.describeError(e) };
+    notify();
+    return false;
+  } finally {
+    setBusy(false);
+  }
+  return run(() => applyMutation(m));
+}
+
+const renameRun = (node: TreeNode, text: string) =>
   run(async () => {
-    const text = editable.trim();
     if (text === node.editableName) return;
     // A native folder is not the storage: the rename happens on disk and its watcher brings the new name in.
     if (inSystem(node.relParts)) {
@@ -485,7 +504,6 @@ async function announced(relParts: string[], saved: Promise<boolean>): Promise<b
 
 export const setOutput = (node: TreeNode, output: string | null) => announced(node.relParts, mutate(() => api.setNodeOutput(node.relParts, output), node.relParts));
 
-export const setTags = (node: TreeNode, tags: string[]) => announced(node.relParts, mutate(() => api.setNodeTags(node.relParts, tags), node.relParts));
 
 // Finishing a worknode delivers its output, asking first when none is set (where nothing is a valid answer); reopening it brings the delivery back.
 export async function setDetails(node: TreeNode, status: WkbStatus | null, owner: string | null): Promise<boolean> {
@@ -738,7 +756,7 @@ export const resolveInvalid = (relParts: string[], resolution: Resolution) =>
 
 function deleteFolderLine(name: string, { files, dirs }: { files: number; dirs: number }): string {
   const inside = [files > 0 ? plural(files, "file") : "", dirs > 0 ? plural(dirs, "folder") : ""].filter(Boolean).join(" and ");
-  return inside ? `"${name}" goes to the Recycle Bin with the ${inside} inside` : `"${name}" goes to the Recycle Bin`;
+  return inside ? `"${name}" is deleted with the ${inside} inside` : `"${name}" is deleted`;
 }
 
 // The invalid folder may not be in the loaded tree, so the backend inspects it and the dialog asks like a tree delete does.
@@ -789,7 +807,7 @@ function selectionAfterMoving(moving: string[][]): void {
 
 // Files have no contents to count, so they only need the confirmation and the sibling choice.
 async function removeFile(node: TreeNode): Promise<void> {
-  if (state.settings.confirmDelete && !(await warningConfirmDialog("Delete file", [`"${node.name}" goes to the Recycle Bin`, UNDO_HINT], "Delete", "danger"))) return;
+  if (state.settings.confirmDelete && !(await warningConfirmDialog("Delete file", [`"${node.name}" is deleted`, UNDO_HINT], "Delete", "danger"))) return;
   beginOperationStatus(`Deleting "${node.name}"…`);
   const sibling = nearestSibling(node);
   await applyMutation(await tracked([node.relParts], () => api.deleteFile(node.relParts)), sibling ?? node.relParts.slice(0, -1));
@@ -842,7 +860,7 @@ export const removeMany = (nodes: TreeNode[]) =>
   run(async () => {
     const keep = new Set(outermost(nodes.map((n) => n.relParts)));
     const picked = nodes.filter((n) => keep.has(n.relParts));
-    if (state.settings.confirmDelete && !(await warningConfirmDialog("Delete items", [`${picked.length} items go to the Recycle Bin. Folders go with their contents.`, UNDO_HINT], "Delete", "danger"))) return;
+    if (state.settings.confirmDelete && !(await warningConfirmDialog("Delete items", [`${picked.length} items are deleted. Folders go with their contents.`, UNDO_HINT], "Delete", "danger"))) return;
     beginOperationStatus(`Deleting ${picked.length} items…`);
     const failures: string[] = [];
     await tracked(picked.map((n) => n.relParts), async () => {

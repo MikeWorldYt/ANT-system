@@ -1,6 +1,5 @@
 // Appearance page: theme, accent color, text size, window transparency and side panel layout.
 import { changeSetting } from "../../../../hooks/ops";
-import { quickActionsShown, setQuickActionsShown } from "../../../../services/store/side-layout";
 import { extensionsShown, hiddenItemsShown, setExtensionsShown, setHiddenItemsShown } from "../../../../services/store/view-prefs";
 import { relistLevels } from "../../../../hooks/ops";
 import { animationsOn, setAnimationsOn } from "../../../../services/motion";
@@ -122,15 +121,6 @@ export const appearancePage: SettingsPage = {
       control: () =>
         switchControl("Show animations", animationsOn(), (on) => {
           setAnimationsOn(on);
-          return Promise.resolve(true);
-        }),
-    },
-    {
-      title: "Quick actions",
-      description: "Show Open and favorite in the expanded side panel",
-      control: () =>
-        switchControl("Show quick actions in the side panel", quickActionsShown(), (on) => {
-          setQuickActionsShown(on);
           return Promise.resolve(true);
         }),
     },

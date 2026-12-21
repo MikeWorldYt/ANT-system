@@ -4,7 +4,7 @@ use std::path::Path;
 use serde_yaml::{Mapping, Value};
 
 use super::{child_rel, editable_target, ensure_free, finish, load_synced_at, persist, scope, split, subtrees, Mutation};
-use crate::domain::names::{compose_name, editable_part, is_legacy_support, name_parts, sanitize_train_case, sanitize_upper};
+use crate::domain::names::{shape, compose_name, editable_part, is_legacy_support, name_parts, sanitize_train_case, sanitize_upper};
 use crate::infra::scan::visible_folders;
 use crate::domain::tree_types::type_base;
 use crate::domain::config::{MEDIA_NODES, SUPPORT_NODES};
@@ -27,8 +27,20 @@ pub fn rename_node(root: &Path, rel: &[String], new_editable: &str) -> R<Mutatio
             reason: "name cannot be empty".to_string(),
         });
     }
-    let (fixed, _) = name_parts(old_name, worknode);
-    let new_name = compose_name(&fixed, &editable, worknode);
+    // Legacy workboard names keep the old split until the migration rewrites them.
+    let new_name = if worknode && shape::is_legacy_workboard(old_name) {
+        let (fixed, _) = name_parts(old_name, worknode);
+        compose_name(&fixed, &editable, worknode)
+    } else {
+        let fixed = match worknode.then(|| shape::split_workboard(old_name)).flatten() {
+            Some(s) => s.fixed,
+            None => shape::split_node(old_name).fixed,
+        };
+        if !editable.is_empty() {
+            shape::validate_editable(&editable)?;
+        }
+        shape::compose(&shape::NameShape { fixed, editable: editable.clone() })
+    };
     validate_component(&new_name)?;
     let new_rel = child_rel(parent, &new_name);
     let before = subtrees(&data, &[rel.to_vec()]);
@@ -249,5 +261,37 @@ mod tests {
         let cleared = rename_node(dir.path(), &rel(&["100.A", "PJ.001_Fabi-web"]), "").unwrap();
         assert_eq!(cleared.select, Some(rel_wkb));
         assert_eq!(names(&dir.path().join("100.A")), ["PJ.001"]);
+    }
+
+    #[test]
+    fn rename_keeps_node_id_and_workboard_tracker_prefix() {
+        let dir = storage("shape-rename", &["100.A/07.Old", "100.A/PJ.12_Site"], "100.A:
+  type: NODE-L1
+  07.Old: {type: NODE-L2}
+  PJ.12_Site: {type: WKB-L2}
+");
+        let n = rename_node(dir.path(), &rel(&["100.A", "07.Old"]), "New").unwrap();
+        assert_eq!(n.select, Some(rel(&["100.A", "07.New"])));
+        let w = rename_node(dir.path(), &rel(&["100.A", "PJ.12_Site"]), "Shop").unwrap();
+        assert_eq!(w.select, Some(rel(&["100.A", "PJ.12_Shop"])));
+        assert_eq!(names(&dir.path().join("100.A")), ["07.New", "PJ.12_Shop"]);
+    }
+
+    #[test]
+    fn rename_refuses_a_reserved_device_editable() {
+        let dir = academic("shape-reserved");
+        let err = rename_node(dir.path(), &rel(&["100.ACADEMIC", "02.Bio"]), "con");
+        assert!(matches!(err, Err(FmError::InvalidName { .. })), "{err:?}");
+        assert!(dir.path().join("100.ACADEMIC/02.Bio").is_dir());
+    }
+
+    #[test]
+    fn legacy_workboard_rename_keeps_the_old_behaviour() {
+        let old = "PJ.3_(25-01-02) Plans [Holder]_DOC_Old";
+        let dir = storage("legacy-rename", &[&format!("100.A/{old}")], &format!("100.A:\n  type: NODE-L1\n  \"{old}\": {{type: WKB-L2}}\n"));
+        let (fixed, _) = name_parts(old, true);
+        let expected = compose_name(&fixed, "New", true);
+        let m = rename_node(dir.path(), &rel(&["100.A", old]), "New").unwrap();
+        assert_eq!(m.select, Some(rel(&["100.A", &expected])));
     }
 }

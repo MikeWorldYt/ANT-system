@@ -48,7 +48,6 @@ installShortcuts({
   openSelected,
   toggleSidePanel: panel.toggleCollapsed,
   toggleNavPane: nav.toggle,
-  editDetails: panel.editDetails,
   newTab: () => openTab(),
   closeTab: () => closeTab(),
   nextTab,

@@ -26,7 +26,10 @@ fn retire_tasks(old: &Path) {
 
 fn rename_and_retire(storage: &Storage, stamp: &str, target: impl FnOnce(&Path) -> R<String>, retire: impl FnOnce(&Path)) -> R<PathBuf> {
     let old = storage.root()?;
+    // Taken before the rename, while the old path still resolves as it did when the record was written.
+    let key = crate::services::watch::storage_key(&old);
     let new = rename_flow(storage, stamp, target)?;
+    crate::services::settings_trust::follow(&key, &new);
     retire(&old);
     Ok(new)
 }

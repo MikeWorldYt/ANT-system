@@ -9,6 +9,7 @@ use tauri::{AppHandle, WebviewWindow};
 
 use crate::commands::{run_locked, run_unlocked};
 use crate::domain::validation::valid_backup_folder;
+use crate::services::settings_trust::{self, PendingSetting};
 use crate::services::{agent_trust, backup};
 use crate::services::index::review_index;
 use crate::infra::storage::db::Store;
@@ -134,9 +135,13 @@ pub(crate) fn check(key: &str, value: &str) -> R<()> {
 #[tauri::command]
 pub async fn get_settings(app: AppHandle) -> R<HashMap<String, String>> {
     // A read, so the Settings window opens while a long change holds the lock.
-    let mut saved = run_unlocked(app, |_, root| match Store::open_existing(root)? {
-        Some(store) => store.settings(),
-        None => Ok(HashMap::new()),
+    let mut saved = run_unlocked(app, |_, root| {
+        let mut saved = match Store::open_existing(root)? {
+            Some(store) => store.settings()?,
+            None => HashMap::new(),
+        };
+        settings_trust::effective(root, &mut saved);
+        Ok(saved)
     })
     .await?;
     // Whoever installed a beta keeps getting betas until they turn it off; a stable install gets only stable versions.
@@ -152,6 +157,7 @@ pub async fn set_setting(app: AppHandle, key: String, value: String) -> R<()> {
             backup::confirm_folder(&value)?;
         }
         Store::open_or_create(root)?.set_setting(&key, &value)?;
+        settings_trust::approve(root, &[key.as_str()])?;
         // Shortcut names carry one slot per level, so a new depth renames every review link.
         if key != depth::DEPTH_KEY {
             return Ok(());
@@ -163,6 +169,16 @@ pub async fn set_setting(app: AppHandle, key: String, value: String) -> R<()> {
         Err(FmError::Internal { message: failures.join("; ") })
     })
     .await
+}
+
+#[tauri::command]
+pub async fn pending_settings(app: AppHandle) -> R<Vec<PendingSetting>> {
+    run_unlocked(app, |_, root| settings_trust::pending(root)).await
+}
+
+#[tauri::command]
+pub async fn confirm_settings(app: AppHandle, settings: Vec<PendingSetting>) -> R<()> {
+    run_locked(app, move |root| settings_trust::confirm(root, &settings)).await
 }
 
 fn window_effects(effect: &str) -> R<Option<WindowEffectsConfig>> {
