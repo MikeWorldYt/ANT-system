@@ -7,6 +7,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use super::{off_thread, review_emitter, run_locked, run_unlocked};
 use crate::app::storage_session::Storage;
+use crate::services::folder_info::{self, Info};
 use crate::services::tree::media;
 use crate::domain::model::Copies;
 use crate::domain::error::{FmError, R};
@@ -62,6 +63,11 @@ pub async fn check_root(app: AppHandle) -> R<RootCheck> {
 #[tauri::command]
 pub async fn list_children(app: AppHandle, rel_parts: Vec<String>) -> R<Vec<TreeNode>> {
     run_unlocked(app, move |storage, root| level::children(storage, root, &rel_parts)).await
+}
+
+#[tauri::command]
+pub async fn folder_info(app: AppHandle, rel_parts: Vec<String>) -> R<Option<Info>> {
+    run_unlocked(app, move |_, root| folder_info::read_info(&resolve(root, &rel_parts)?)).await
 }
 
 #[derive(serde::Serialize, Clone)]

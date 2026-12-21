@@ -11,6 +11,7 @@ pub mod downloads;
 pub mod native_guard;
 pub mod edit;
 pub mod extensions;
+pub mod folder_info;
 pub mod folder_size;
 pub mod index;
 pub mod intake;

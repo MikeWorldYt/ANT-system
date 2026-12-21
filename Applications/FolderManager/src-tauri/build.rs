@@ -28,6 +28,7 @@ const COMMANDS: &[&str] = &[
     "check_extra_reviews", "merge_extra_review", "drop_files", "drop_copies", "paste_files", "start_drag_out",
     "create_shortcut_in", "answer_ui_request", "ai_clients", "console_names", "get_custom_commands", "set_custom_commands",
     "run_console_command", "ai_connect", "ai_disconnect", "ai_restart_client", "ai_config_snippet",
+    "folder_info",
 ];
 
 fn main() {

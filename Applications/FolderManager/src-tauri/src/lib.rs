@@ -294,6 +294,7 @@ pub fn run() {
             commands::get_custom_commands,
             commands::set_custom_commands,
             commands::run_console_command,
+            commands::folder_info,
             commands::ai_connect,
             commands::ai_disconnect,
             commands::ai_restart_client,
