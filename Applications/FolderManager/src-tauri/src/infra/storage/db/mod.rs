@@ -2,6 +2,7 @@
 mod files;
 mod lists;
 mod meta;
+mod node_meta;
 mod query;
 mod tree;
 pub(crate) mod tree_cache;
@@ -113,6 +114,7 @@ impl Store {
             _ => {}
         }
         drop_yaml_hash(&conn).map_err(fail)?;
+        conn.execute_batch(node_meta::TABLE).map_err(fail)?;
         Ok(Store { conn, path, wal_left })
     }
 }
