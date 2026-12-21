@@ -11,7 +11,7 @@ import { BOARD_COLUMNS, boardLists, type BoardLists } from "../../../services/st
 import { filterChips, renderBoardFilter } from "../../organisms/bars/board-filter-bar";
 import { resetBoardFilters } from "../../../services/store/board-filter";
 import { boardCategories, virtualNodes } from "../../../services/store/virtual";
-import { isSelected, keyOf, select, state } from "../../../services/store/state";
+import { isSelected, keyOf, select, startEdit, state } from "../../../services/store/state";
 import { goToReal } from "../../../hooks/virtual-nav";
 import { moveCard } from "../../../hooks/board";
 import { installBoardDrag } from "../../../hooks/board-drag";
@@ -23,7 +23,7 @@ import type { BoardColumn, TreeNode } from "../../../services/ipc/types";
 
 const EMPTY_BOARD = "No worknodes yet. Create one from a node's context menu.";
 
-export function createBoardView(host: HTMLElement, editDetails: () => void): { element: HTMLElement; render(): void } {
+export function createBoardView(host: HTMLElement): { element: HTMLElement; render(): void } {
   const columns = el("div", { class: "board-columns" });
   const none = emptyState("board-none", EMPTY_BOARD);
   none.hidden = true;
@@ -49,8 +49,7 @@ export function createBoardView(host: HTMLElement, editDetails: () => void): { e
     const key = keyOf(n.relParts);
     const act = {
       edit: () => {
-        select(n.relParts);
-        editDetails();
+        startEdit(n.relParts);
       },
       moveTo: (to: BoardColumn) => void moveCard(n, to, lists[to].length),
     };

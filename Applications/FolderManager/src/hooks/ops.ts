@@ -504,7 +504,6 @@ async function announced(relParts: string[], saved: Promise<boolean>): Promise<b
 
 export const setOutput = (node: TreeNode, output: string | null) => announced(node.relParts, mutate(() => api.setNodeOutput(node.relParts, output), node.relParts));
 
-export const setTags = (node: TreeNode, tags: string[]) => announced(node.relParts, mutate(() => api.setNodeTags(node.relParts, tags), node.relParts));
 
 // Finishing a worknode delivers its output, asking first when none is set (where nothing is a valid answer); reopening it brings the delivery back.
 export async function setDetails(node: TreeNode, status: WkbStatus | null, owner: string | null): Promise<boolean> {

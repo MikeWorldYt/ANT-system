@@ -1,6 +1,6 @@
 // Commands on the marked items, shared by the side panel and the shortcuts so both read a selection the same way.
 import { actedNodes } from "../services/store/state";
-import { hideNode, remove, removeDownloads, removeMany, setFavorite, setImportant } from "./ops";
+import { remove, removeDownloads, removeMany, setFavorite } from "./ops";
 import { allInSystem } from "../services/store/system-folders";
 import { inSystem, type NodeActions } from "../services/ipc/types";
 
@@ -15,25 +15,6 @@ export function canActOn(action: keyof NodeActions): boolean {
 export function favoriteActed(): void {
   const node = actedNodes()[0];
   if (node && canActOn("favorite")) void setFavorite(node, !node.favorite);
-}
-
-export const canMarkImportant = (): boolean => {
-  const nodes = actedNodes();
-  return nodes.length > 0 && nodes.every((n) => n.actions.important);
-};
-
-export const allImportant = (): boolean => {
-  const nodes = actedNodes();
-  return nodes.length > 0 && nodes.every((n) => n.important);
-};
-
-export function importantActed(): void {
-  if (canMarkImportant()) void setImportant(actedNodes(), !allImportant());
-}
-
-export function hideActed(): void {
-  const node = actedNodes()[0];
-  if (node && canActOn("hide")) void hideNode(node);
 }
 
 export function deleteActed(): void {

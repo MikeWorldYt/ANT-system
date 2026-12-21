@@ -1,36 +1,32 @@
-// Right column: quick actions and details of the selected node, collapsible to an icon rail.
+// Right column: read-only details of the selected node, collapsible to an icon rail.
 import { el } from "../../dom";
 import { iconButton } from "../../atoms/icon-button";
 import { checkbox } from "../../atoms/checkbox";
-import { allImportant, canActOn, canMarkImportant, deleteActed, favoriteActed, hideActed, importantActed } from "../../../hooks/acted-nodes";
 import { setReviewFilter } from "../../../hooks/ops";
 import { reviewFilter } from "../../../services/store/review-list";
 import { readPref, savePref } from "../../../services/store/prefs";
-import { importantLabel, isMainCategory, isReviewRoot, nameWithoutIdentifier } from "../../../services/store/node-info";
-import { quickActionsShown, railLayout, type RailId } from "../../../services/store/side-layout";
+import { isMainCategory, isReviewRoot, nameWithoutIdentifier } from "../../../services/store/node-info";
+import { railLayout, type RailId } from "../../../services/store/side-layout";
 import { selectedNode, state, toggleHidingLinks } from "../../../services/store/state";
 import { toggleBox } from "../../../services/motion";
 import { shownEntry } from "../../molecules/virtual-entry";
 import { roveStrip } from "../../molecules/menu";
-import { canEdit, createDetailsPanel } from "./details-panel";
+import { createDetailsPanel } from "./details-panel";
 import { createBoardFiltersPanel } from "./board-filters-panel";
 import { createPreviewPanel } from "./preview-panel";
 import { slideSwap } from "./side-slide";
 import { createReviewAutomations } from "./review-automations";
 import { toggleBoard } from "../../../hooks/virtual-nav";
 import { aiConnectDialog } from "../dialogs/ai-connect-dialog/ai-connect-dialog";
-import { sideAction } from "../../molecules/side-action";
 import { tourSeen } from "../tour/onboarding-tour";
 import { isField } from "../../../hooks/shortcuts";
 import { refocusSelection } from "../../../hooks/focus-return";
-import type { TreeNode } from "../../../services/ipc/types";
 
 const PANEL_PREF = "fm.details";
-// Function groups of the collapsed rail: view settings, item state, ordering, removal.
-const RAIL_GROUP: Record<RailId, number> = { settings: 0, board: 0, favorite: 1, edit: 1, delete: 2 };
+// Function groups of the collapsed rail.
+const RAIL_GROUP: Record<RailId, number> = { settings: 0, board: 0 };
 
 export interface SidePanelActions {
-  openSelected(): void;
   openSettings(pageId?: string): void;
 }
 
@@ -38,26 +34,15 @@ export interface SidePanel {
   elements: HTMLElement[];
   render(): void;
   toggleCollapsed(): void;
-  editDetails(): void;
 }
 
-const favoriteLabel = (n: TreeNode | null) => (n?.favorite ? "Remove from favorites" : "Add to favorites");
-
-export function createSidePanel({ openSelected, openSettings }: SidePanelActions): SidePanel {
+export function createSidePanel({ openSettings }: SidePanelActions): SidePanel {
   let collapsed = readPref(PANEL_PREF) === "hidden";
-  // Set when the rail pencil expanded the panel, so the end of that edit returns to the rail.
-  let collapseAfterEdit = false;
 
   const reviewTools = createReviewAutomations();
   const preview = createPreviewPanel();
   const boardFilters = createBoardFiltersPanel();
-  const details = createDetailsPanel(() => {
-    if (!collapseAfterEdit) return;
-    collapseAfterEdit = false;
-    const focusLost = document.activeElement === null || document.activeElement === document.body;
-    show(true);
-    if (focusLost) railEdit.focus();
-  });
+  const details = createDetailsPanel();
 
   // ─────────♦ EXPANDED PANEL ───────────────────────────────────────────────────
   const title = el("h2", { class: "side-title" });
@@ -70,19 +55,11 @@ export function createSidePanel({ openSelected, openSettings }: SidePanelActions
   collapse.classList.add("side-collapse");
   const head = el("div", { class: "side-head" }, title, board, collapse);
 
-  const open = sideAction("Open", null, openSelected, "");
-  const favorite = sideAction(favoriteLabel(null), "starred", favoriteActed);
-  const important = sideAction(importantLabel(false), "important", importantActed);
-  const quick = section("side-quick", "Quick actions", open.button, favorite.button, important.button);
-  const hideButton = sideAction("Hide element", "hide", hideActed);
-  const remover = sideAction("Delete", "trash", deleteActed, "danger");
-  // App-wide entries close the panel's foot at the far right, apart from the item tools, as on the collapsed rail.
-  const footTools = el("div", { class: "side-foot-tools" }, hideButton.button, remover.button);
   const appRow = el("div", { class: "side-foot-app" },
     iconButton("Connect AI", "aiConnect", () => void aiConnectDialog()),
     iconButton("About", "pageAbout", () => openSettings("about")),
     settings);
-  const foot = el("div", { class: "side-foot" }, footTools, appRow);
+  const foot = el("div", { class: "side-foot" }, appRow);
   const categories = el("div", { class: "side-categories" });
   const hideLinks = el("a", { href: "#", class: "side-link" }, "Select elements to hide");
   hideLinks.addEventListener("click", (ev) => {
@@ -90,7 +67,7 @@ export function createSidePanel({ openSelected, openSettings }: SidePanelActions
     toggleHidingLinks();
   });
   const categoriesSection = section("side-categories", "Filters", categories, hideLinks);
-  const panel = el("aside", { class: "details-panel", "aria-label": "Side panel" }, head, details.welcome, quick, categoriesSection, boardFilters.element, reviewTools.element, details.element, preview.element, foot);
+  const panel = el("aside", { class: "details-panel", "aria-label": "Side panel" }, head, details.welcome, categoriesSection, boardFilters.element, reviewTools.element, details.element, preview.element, foot);
   // The panel is one Tab stop and the arrows walk its controls head to foot; text fields keep their own Tab stops.
   const PANEL_STOPS = "button, a[href], input[type=\"checkbox\"], select";
   const panelStops = () => [...panel.querySelectorAll<HTMLElement>(PANEL_STOPS)].filter((c) => !c.matches(":disabled") && c.closest("[hidden]") === null);
@@ -120,20 +97,13 @@ export function createSidePanel({ openSelected, openSettings }: SidePanelActions
     collapse.focus();
   });
   railExpand.classList.add("side-rail-expand");
-  const railFavorite = iconButton(favoriteLabel(null), "starred", favoriteActed);
-  const railEdit = iconButton("Edit details", "pencil", editDetails);
   const railBoard = iconButton("Board", "layout", () => void toggleBoard());
-  const railDelete = iconButton("Delete", "trash", deleteActed);
-  railDelete.classList.add("danger");
   const about = iconButton("About", "pageAbout", () => openSettings("about"));
   const connectAi = iconButton("Connect AI", "aiConnect", () => void aiConnectDialog());
   connectAi.classList.add("side-rail-end");
   const railButtons: Record<RailId, HTMLButtonElement> = {
     settings: iconButton("Settings", "settings", () => openSettings()),
     board: railBoard,
-    favorite: railFavorite,
-    edit: railEdit,
-    delete: railDelete,
   };
 
   const rail = el("aside", { class: "side-rail", "aria-label": "Side panel" });
@@ -204,7 +174,6 @@ export function createSidePanel({ openSelected, openSettings }: SidePanelActions
   }
 
   function setCollapsed(on: boolean): void {
-    collapseAfterEdit = false;
     savePref(PANEL_PREF, on ? "hidden" : "shown");
     show(on);
   }
@@ -215,16 +184,6 @@ export function createSidePanel({ openSelected, openSettings }: SidePanelActions
     setCollapsed(!collapsed);
     if (!collapsed) collapse.focus();
     else if (hadFocus) refocusSelection(true);
-  }
-
-  function editDetails(): void {
-    if (!collapsed) {
-      details.startEdit();
-      return;
-    }
-    show(false);
-    if (details.startEdit()) collapseAfterEdit = true;
-    else show(true);
   }
 
   function render(): void {
@@ -246,28 +205,6 @@ export function createSidePanel({ openSelected, openSettings }: SidePanelActions
     toggleBox(boardFilters.element, state.virtual === "board");
     if (state.virtual === "board") boardFilters.render();
     hideLinks.classList.toggle("is-active", state.hidingLinks);
-    toggleBox(quick, n !== null && quickActionsShown());
-    open.setLabel(n?.file ? "Open" : "Open folder location");
-    favorite.setLabel(favoriteLabel(n));
-    const marked = allImportant();
-    important.setLabel(importantLabel(marked));
-    important.button.classList.toggle("is-important", marked);
-    favorite.button.classList.toggle("is-favorite", !!n?.favorite);
-    railFavorite.classList.toggle("is-favorite", !!n?.favorite);
-    railFavorite.setAttribute("aria-label", favoriteLabel(n));
-    railFavorite.title = favoriteLabel(n);
-    const available: [HTMLButtonElement[], boolean][] = [
-      [[open.button], n !== null],
-      [[favorite.button, railFavorite], canActOn("favorite")],
-      [[important.button], canMarkImportant()],
-      [[railEdit], n !== null && canEdit(n)],
-      [[remover.button, railDelete], canActOn("delete")],
-      [[hideButton.button], canActOn("hide")],
-    ];
-    // An action the node does not offer is removed, not greyed out.
-    for (const [buttons, on] of available) for (const b of buttons) b.hidden = !on;
-    // The review root and its links have no delete: their folders are the app's or the owners'.
-    toggleBox(footTools, n !== null && !review && !n.linked && (canActOn("delete") || canActOn("hide")));
     tidySeparators();
     if (!panel.contains(document.activeElement)) panelRove(panelStops()[0]);
   }
@@ -294,11 +231,10 @@ export function createSidePanel({ openSelected, openSettings }: SidePanelActions
   panel.hidden = collapsed;
   rail.hidden = !collapsed;
   // Hidden before the first render, so only a later change animates.
-  quick.hidden = categoriesSection.hidden = boardFilters.element.hidden = footTools.hidden = true;
+  categoriesSection.hidden = boardFilters.element.hidden = true;
   return {
     elements: [panel, rail],
     render,
     toggleCollapsed,
-    editDetails,
   };
 }

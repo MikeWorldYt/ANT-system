@@ -2,7 +2,7 @@
 import { readPref, savePref } from "./prefs";
 import { notify } from "./state";
 
-export const RAIL_IDS = ["settings", "board", "favorite", "edit", "delete"] as const;
+export const RAIL_IDS = ["settings", "board"] as const;
 export type RailId = (typeof RAIL_IDS)[number];
 
 export interface RailItem {
@@ -10,7 +10,6 @@ export interface RailItem {
   readonly shown: boolean;
 }
 
-const QUICK_PREF = "fm.quickActions";
 const RAIL_PREF = "fm.rail";
 
 const RAIL_OFF_BY_DEFAULT: readonly RailId[] = [];
@@ -40,16 +39,7 @@ function readRail(): RailItem[] {
 }
 
 // Kept in memory too, so the layout still changes for this session when storage is blocked.
-let quickActions = readPref(QUICK_PREF) !== "hidden";
 let rail: readonly RailItem[] = readRail();
-
-export const quickActionsShown = (): boolean => quickActions;
-
-export function setQuickActionsShown(on: boolean): void {
-  quickActions = on;
-  savePref(QUICK_PREF, on ? "shown" : "hidden");
-  notify();
-}
 
 export const railLayout = (): readonly RailItem[] => rail;
 
