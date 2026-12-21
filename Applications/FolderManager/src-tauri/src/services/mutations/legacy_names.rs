@@ -130,7 +130,7 @@ pub fn undo_legacy_names(root: &Path) -> R<Vec<String>> {
             continue;
         }
         warnings.extend(rename_one(root, &d.parent, &d.new, &d.old)?);
-        let keys = ["date", "breadcrumb", "holder", "kind"].map(|k| (k, None));
+        let keys = ["created", "breadcrumb", "owner", "kind"].map(|k| (k, None));
         store.set_node_meta(&folder_key(&child_rel(&d.parent, &d.new)), &keys)?;
     }
     fs::remove_file(&path).map_err(|e| io_err("remove the last name migration", &path, &e))?;
@@ -173,7 +173,8 @@ mod tests {
         assert!(dir.path().join("100.WORK/01.Foo/PJ.147_Nested-Project").is_dir());
         let key = folder_key(&["100.WORK".to_string(), "PJ.145_Some-Project-Name".to_string()]);
         let meta = Store::open_existing(dir.path()).unwrap().unwrap().node_meta(&key).unwrap();
-        assert_eq!(meta.get("holder").map(String::as_str), Some("Holder-A"));
+        assert_eq!(meta.get("owner").map(String::as_str), Some("Holder-A"));
+        assert!(!meta.contains_key("date") && !meta.contains_key("holder"));
         for r in &rels {
             let skipped = report.items.iter().any(|i| &i.path == r && matches!(i.status, ApplyStatus::Skipped(_)));
             assert_eq!(dir.path().join(r.join("/")).is_dir(), skipped);

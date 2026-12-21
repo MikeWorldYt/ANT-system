@@ -8,6 +8,7 @@ use std::path::Path;
 
 use serde_yaml::{Mapping, Value};
 
+use crate::domain::names::shape::parse_legacy_workboard;
 use crate::domain::names::{has_node_id, is_worknode_name, sanitize_train_case};
 use crate::domain::tree_types::type_base;
 use crate::services::backup::stamp::local_date;
@@ -130,25 +131,16 @@ fn trimmed(name: &str) -> Option<String> {
 
 // "PJ.111_(23-05MAY-04) Large [c011]_presentation" becomes "PJ.111_Presentation" with its metadata; None leaves the name for the user.
 fn worknode(name: &str) -> Option<(String, Meta)> {
-    let (tracker, rest) = name.split_once('.')?;
-    let id = rest.get(..3).filter(|id| id.bytes().all(|b| b.is_ascii_digit()))?;
-    let tail = &rest[3..];
-    let mut s = if tail.is_empty() { tail } else { tail.strip_prefix('_')? };
-    let mut meta = Meta::default();
-    if let Some(after) = s.strip_prefix('(') {
-        let (created, tail) = after.split_once(')')?;
-        meta.created = Some(short_date(created));
-        s = tail;
+    let l = parse_legacy_workboard(name)?;
+    let fixed = l.fixed.trim_end_matches('_');
+    // Tidy only takes the three-digit tracker ids the app itself writes.
+    if fixed.split_once('.').map_or(0, |(_, id)| id.len()) != 3 {
+        return None;
     }
-    if let Some((tag, after)) = s.split_once('[') {
-        let (owner, tail) = after.split_once(']')?;
-        meta.tag = non_empty(tag);
-        meta.owner = non_empty(owner);
-        s = tail;
-    }
-    let text = s.trim_matches(|c: char| c == '_' || c.is_whitespace()).replace('_', "-");
+    let meta = Meta { created: l.date.map(|d| short_date(&d)), tag: l.breadcrumb.as_deref().and_then(non_empty), owner: l.holder.as_deref().and_then(non_empty) };
+    let text = l.name.trim_matches(|c: char| c == '_' || c.is_whitespace()).replace('_', "-");
     let title = sanitize_train_case(&text);
-    let canonical = if title.is_empty() { format!("{tracker}.{id}") } else { format!("{tracker}.{id}_{title}") };
+    let canonical = if title.is_empty() { fixed.to_string() } else { format!("{fixed}_{title}") };
     Some((canonical, meta))
 }
 

@@ -1,5 +1,5 @@
-// Per-folder metadata (date, breadcrumb, holder, extras) kept as rows instead of being packed into folder names.
-// Added beside the other tables like files; disk stays the source of truth and rows of vanished folders are ghosts.
+// Per-folder metadata (created, owner, breadcrumb, kind, extras) kept as rows instead of being packed into folder names.
+// The source of truth for node metadata, with info.json keys; rows of vanished folders are ghosts.
 use std::collections::HashMap;
 
 use rusqlite::{params, OptionalExtension};

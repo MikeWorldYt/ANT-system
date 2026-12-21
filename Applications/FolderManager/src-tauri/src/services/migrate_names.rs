@@ -28,7 +28,7 @@ pub struct LegacyMeta {
 impl LegacyMeta {
     // Shaped for Store::set_node_meta so the apply step stores it unchanged.
     pub fn changes(&self) -> Vec<(&'static str, Option<&str>)> {
-        vec![("date", self.date.as_deref()), ("breadcrumb", self.breadcrumb.as_deref()), ("holder", self.holder.as_deref()), ("kind", self.kind.as_deref())]
+        vec![("created", self.date.as_deref()), ("breadcrumb", self.breadcrumb.as_deref()), ("owner", self.holder.as_deref()), ("kind", self.kind.as_deref())]
     }
 }
 
